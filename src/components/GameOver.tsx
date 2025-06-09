@@ -1,6 +1,5 @@
-import React from 'react';
-import { Question } from '../types/spotify';
 import { motion } from 'framer-motion';
+import { Question } from '../types/spotify';
 
 interface Props {
   playedSongs: Question[];

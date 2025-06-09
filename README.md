@@ -133,7 +133,7 @@ yarn dev
 {
   "scripts": {
     "dev": "vite",
-    "build": "rm -rf dist && tsc && vite build",
+    "build": "rimraf dist && tsc && vite build",
     "preview": "vite preview"
   }
 }

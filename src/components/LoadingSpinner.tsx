@@ -1,11 +1,10 @@
-import React from 'react';
 import { motion } from 'framer-motion';
 
 interface Props {
   size?: 'small' | 'medium' | 'large';
 }
 
-export default function LoadingSpinner({ size = 'medium' }: Props) {
+const LoadingSpinner = ({ size = 'medium' }: Props) => {
   const sizeClasses = {
     small: 'w-6 h-6',
     medium: 'w-10 h-10',
@@ -21,4 +20,6 @@ export default function LoadingSpinner({ size = 'medium' }: Props) {
       <span className="text-2xl">🎵</span>
     </motion.div>
   );
-} 
+}
+
+export default LoadingSpinner; 
