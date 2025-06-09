@@ -1,4 +1,4 @@
-import { Track, Genre, Artist, SearchItem, Difficulty, GameMode, GameType, Question } from '../types/spotify';
+import { Track, Genre, Artist, SearchItem, Difficulty, GameType, Question } from '../types/spotify';
 import { shuffle } from 'lodash';
 import { API_CONFIG, buildProxyUrl } from '../config/api';
 
@@ -77,9 +77,6 @@ const fetchWithProxy = async (url: string, retryCount = 0): Promise<any> => {
 };
 
 // Helper function to sort tracks by popularity
-const sortTracksByPopularity = (tracks: any[]): any[] => {
-  return tracks.sort((a, b) => (b.rank || 0) - (a.rank || 0));
-};
 
 // Helper function to filter tracks by difficulty
 const filterTracksByDifficulty = (tracks: Track[], difficulty: Difficulty): Track[] => {
@@ -104,9 +101,7 @@ const filterTracksByDifficulty = (tracks: Track[], difficulty: Difficulty): Trac
 // Create questions for a game
 export const createQuestions = async (
   type: GameType,
-  source: Genre | Artist,
-  gameMode: GameMode
-): Promise<Question[]> => {
+  source: Genre | Artist): Promise<Question[]> => {
   // Get tracks for the selected source
   const sourceTracks = await getTracks(type, source.id);
   
@@ -149,7 +144,7 @@ export const getTracks = async (type: GameType, id: string): Promise<Track[]> =>
       const artistsResponse = await fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/genre/${id}/artists`);
       const artists = artistsResponse.data?.slice(0, 3) || []; // Reduced from 5 to 3 artists for faster loading
 
-      const artistTracksPromises = artists.map(artist =>
+      const artistTracksPromises = artists.map((artist: { id: string }) =>
         fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/artist/${artist.id}/top?limit=10`)
       );
 
@@ -235,7 +230,7 @@ export const getTopArtistsByGenre = async (genreId: string): Promise<SearchItem[
         image: artist.picture_medium,
         fans: artist.nb_fan || 0
       }))
-      .sort((a, b) => (b.fans || 0) - (a.fans || 0));
+      .sort((a: SearchItem, b: SearchItem) => (b.fans || 0) - (a.fans || 0));
   } catch (error) {
     console.error('Error fetching genre artists:', error);
     throw error;
@@ -353,14 +348,6 @@ export const GENRES = {
 } as const;
 
 // Utility function to shuffle an array
-const shuffleArray = <T>(array: T[]): T[] => {
-  const shuffled = [...array];
-  for (let i = shuffled.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-  }
-  return shuffled;
-};
 
 // Get top genres
 export const getTopGenres = async (): Promise<Genre[]> => {
@@ -382,89 +369,10 @@ export const getTopGenres = async (): Promise<Genre[]> => {
 };
 
 // Get artist's top tracks
-const getArtistTopTracks = async (artistId: string): Promise<Track[]> => {
-  try {
-    const response = await fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/artist/${artistId}/top?limit=100`);
-    if (!response.data) return [];
-
-    return response.data.map((track: any) => ({
-      id: track.id.toString(),
-      title: track.title,
-      preview: track.preview,
-      artist: {
-        id: track.artist.id.toString(),
-        name: track.artist.name,
-        image: track.artist.picture_medium
-      },
-      album: {
-        id: track.album.id.toString(),
-        title: track.album.title,
-        cover: track.album.cover_medium
-      },
-      popularity: track.rank || 0
-    }));
-  } catch (error) {
-    console.error('Error fetching artist top tracks:', error);
-    throw error;
-  }
-};
 
 // Get playlist tracks
-const getPlaylistTracks = async (playlistId: string): Promise<Track[]> => {
-  try {
-    const response = await fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/playlist/${playlistId}/tracks?limit=100`);
-    if (!response.data) return [];
-
-    return response.data.map((item: any) => {
-      const track = item.track || item;
-      return {
-        id: track.id.toString(),
-        title: track.title,
-        preview: track.preview,
-        artist: {
-          id: track.artist.id.toString(),
-          name: track.artist.name
-        },
-        album: {
-          id: track.album.id.toString(),
-          title: track.album.title,
-          cover: track.album.cover_medium
-        },
-        popularity: track.rank || 0
-      };
-    });
-  } catch (error) {
-    console.error('Error fetching playlist tracks:', error);
-    throw error;
-  }
-};
 
 // Get genre tracks
-const getGenreTracks = async (genreId: string): Promise<Track[]> => {
-  try {
-    const response = await fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/genre/${genreId}/tracks?limit=100`);
-    if (!response.data) return [];
-
-    return response.data.map((track: any) => ({
-      id: track.id.toString(),
-      title: track.title,
-      preview: track.preview,
-      artist: {
-        id: track.artist.id.toString(),
-        name: track.artist.name
-      },
-      album: {
-        id: track.album.id.toString(),
-        title: track.album.title,
-        cover: track.album.cover_medium
-      },
-      popularity: track.rank || 0
-    }));
-  } catch (error) {
-    console.error('Error fetching genre tracks:', error);
-    throw error;
-  }
-};
 
 const DEEZER_API = 'https://api.deezer.com';
 const CORS_PROXIES = [
@@ -536,9 +444,8 @@ export const getTracksForGame = async (item: SearchItem, difficulty: Difficulty)
         const relatedArtistIds = relatedArtists.data
           .slice(0, 3)
           .map((artist: any) => artist.id);
-
         const relatedTracks = await batchRequests<any>(
-          relatedArtistIds.map(id => 
+          relatedArtistIds.map((id: string) => 
             `${API_CONFIG.DEEZER_API_URL}/artist/${id}/top?limit=20`
           )
         );
@@ -597,12 +504,7 @@ export const getTracksForGame = async (item: SearchItem, difficulty: Difficulty)
   }
 };
 
-let currentProxyIndex = 0;
 
-const getNextProxy = () => {
-  currentProxyIndex = (currentProxyIndex + 1) % CORS_PROXIES.length;
-  return CORS_PROXIES[currentProxyIndex];
-};
 
 export async function searchMusic(query: string): Promise<SearchItem[]> {
   if (!query.trim()) {
@@ -667,7 +569,7 @@ export const getRelatedArtists = async (artistId: string): Promise<SearchItem[]>
         image: artist.picture_medium,
         fans: artist.nb_fan || 0
       }))
-      .sort((a, b) => (b.fans || 0) - (a.fans || 0))
+      .sort((a: SearchItem, b: SearchItem) => (b.fans || 0) - (a.fans || 0))
       .slice(0, 4);
   } catch (error) {
     console.error('Error fetching related artists:', error);
