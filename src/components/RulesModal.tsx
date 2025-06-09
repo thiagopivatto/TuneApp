@@ -1,4 +1,5 @@
 import { motion, AnimatePresence } from 'framer-motion';
+import { useLanguage } from '../context/LanguageContext';
 
 interface Props {
   isOpen: boolean;
@@ -6,6 +7,8 @@ interface Props {
 }
 
 export default function RulesModal({ isOpen, onClose }: Props) {
+  const { t } = useLanguage();
+
   return (
     <AnimatePresence>
       {isOpen && (
@@ -17,7 +20,7 @@ export default function RulesModal({ isOpen, onClose }: Props) {
             className="glass-card p-8 rounded-2xl bg-[#ffffff08] backdrop-blur-xl border border-[#ffffff10] max-w-2xl w-full"
           >
             <div className="flex justify-between items-center mb-6">
-              <h2 className="text-3xl font-bold text-white">How to Play</h2>
+              <h2 className="text-3xl font-bold text-white">{t('howToPlay')}</h2>
               <button
                 onClick={onClose}
                 className="text-[#4ff4f980] hover:text-[#4ff4f9] transition-colors"
@@ -30,34 +33,34 @@ export default function RulesModal({ isOpen, onClose }: Props) {
 
             <div className="space-y-6 text-[#4ff4f980]">
               <div>
-                <h3 className="text-xl font-semibold text-white mb-2">Game Objective</h3>
-                <p>Listen to song previews and guess the correct song title. The faster you answer, the more points you earn!</p>
+                <h3 className="text-xl font-semibold text-white mb-2">{t('gameObjective')}</h3>
+                <p>{t('gameObjective')}</p>
               </div>
 
               <div>
-                <h3 className="text-xl font-semibold text-white mb-2">How to Score</h3>
+                <h3 className="text-xl font-semibold text-white mb-2">{t('howToScore')}</h3>
                 <ul className="list-disc list-inside space-y-2">
-                  <li>Correct answer: +100 points</li>
-                  <li>Time bonus: Up to +100 points (faster answers = more points)</li>
-                  <li>Wrong answer: 0 points</li>
+                  <li>{t('correctAnswer')}</li>
+                  <li>{t('timeBonus')}</li>
+                  <li>{t('wrongAnswer')}</li>
                 </ul>
               </div>
 
               <div>
-                <h3 className="text-xl font-semibold text-white mb-2">Game Modes</h3>
+                <h3 className="text-xl font-semibold text-white mb-2">{t('gameModes')}</h3>
                 <ul className="list-disc list-inside space-y-2">
-                  <li><span className="text-white">Easy:</span> More time to answer, popular songs</li>
-                  <li><span className="text-white">Medium:</span> Standard time limit, mixed songs</li>
-                  <li><span className="text-white">Hard:</span> Less time to answer, rare songs</li>
+                  <li><span className="text-white">{t('easy')}:</span> {t('easyDescription')}</li>
+                  <li><span className="text-white">{t('medium')}:</span> {t('mediumDescription')}</li>
+                  <li><span className="text-white">{t('hard')}:</span> {t('hardDescription')}</li>
                 </ul>
               </div>
 
               <div>
-                <h3 className="text-xl font-semibold text-white mb-2">Tips</h3>
+                <h3 className="text-xl font-semibold text-white mb-2">{t('tips')}</h3>
                 <ul className="list-disc list-inside space-y-2">
-                  <li>Listen carefully to the song preview</li>
-                  <li>Watch the timer - faster answers give more points</li>
-                  <li>Choose your favorite genre or artist for better chances</li>
+                  <li>{t('tip1')}</li>
+                  <li>{t('tip2')}</li>
+                  <li>{t('tip3')}</li>
                 </ul>
               </div>
             </div>
@@ -68,7 +71,7 @@ export default function RulesModal({ isOpen, onClose }: Props) {
                 bg-gradient-to-r from-[#4ff4f9] to-[#9c6fff] hover:shadow-[0_0_20px_rgba(79,244,249,0.4)]
                 text-black hover:scale-[1.02]"
             >
-              Got it!
+              {t('gotIt')}
             </button>
           </motion.div>
         </div>

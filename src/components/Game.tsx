@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Question, GameSettings, SearchItem } from '../types/spotify';
 import { useVolume } from '../context/VolumeContext';
+import { useLanguage } from '../context/LanguageContext';
 
 interface Props {
   questions: Question[];
@@ -13,6 +14,7 @@ interface Props {
 
 export default function Game({ questions, settings, source, onGameOver, onQuit }: Props) {
   const { volume, isMuted } = useVolume();
+  const { t } = useLanguage();
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [showAnswer, setShowAnswer] = useState(false);
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
@@ -392,7 +394,7 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
       <div className="min-h-screen bg-gradient-to-br from-[#0f1729] via-[#0a0f1d] to-[#1a0f2e] flex items-center justify-center font-['Outfit']">
         <div className="text-center">
           <div className="w-16 h-16 border-t-2 border-[#4ff4f9] border-solid rounded-full animate-spin mb-6"></div>
-          <div className="text-xl text-[#4ff4f9]">Loading songs...</div>
+          <div className="text-xl text-[#4ff4f9]">{t('loading')}</div>
         </div>
       </div>
     );
@@ -411,7 +413,7 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
           >
             {countdownValue === 0 ? "GO!" : countdownValue}
           </motion.div>
-          <div className="text-2xl font-medium text-[#4ff4f980]">Get ready to guess the song!</div>
+          <div className="text-2xl font-medium text-[#4ff4f980]">{t('getReady')}</div>
         </div>
       </div>
     );
@@ -423,10 +425,10 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
         <div className="flex justify-between items-center mb-8">
           <div>
             <h2 className="text-3xl font-bold mb-3 text-white">
-              Question {currentQuestionIndex + 1} of {questions.length}
+              {t('question')} {currentQuestionIndex + 1} {t('of')} {questions.length}
             </h2>
             <p className="text-xl text-[#4ff4f980]">
-              Score:{" "}
+              {t('score')}:{" "}
               <span className="text-[#4ff4f9]">
                 {questions.slice(0, currentQuestionIndex + 1).reduce((acc, q) => {
                   if (q.isCorrect) {
@@ -442,7 +444,7 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
             onClick={() => setShowQuitConfirm(true)}
             className="px-6 py-3 rounded-xl bg-[#ff4f4f20] text-[#ff4f4f] hover:bg-[#ff4f4f30] transition-all duration-300 font-medium"
           >
-            Quit Game
+            {t('quit')}
           </button>
         </div>
 
@@ -466,7 +468,7 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
               {formatTime(timeLeft)}
             </div>
             <div className="text-xl text-[#4ff4f980]">
-              Guess the song from <span className="text-white font-medium">{source.name}</span>
+              {t('guessFrom')} {source.name}
             </div>
           </div>
 

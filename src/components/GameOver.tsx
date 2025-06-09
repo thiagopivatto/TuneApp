@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion';
 import { Question } from '../types/spotify';
+import { useLanguage } from '../context/LanguageContext';
 
 interface Props {
   playedSongs: Question[];
@@ -8,6 +9,8 @@ interface Props {
 }
 
 export default function GameOver({ playedSongs, onPlayAgain, onBackToHome }: Props) {
+  const { t } = useLanguage();
+  
   // Calculate statistics
   const totalQuestions = playedSongs.length;
   const correctAnswers = playedSongs.filter(song => song.isCorrect).length;
@@ -24,7 +27,7 @@ export default function GameOver({ playedSongs, onPlayAgain, onBackToHome }: Pro
       <div className="container mx-auto max-w-4xl">
         <div className="glass-card p-8 rounded-2xl bg-[#ffffff05] backdrop-blur-xl border border-[#ffffff10] shadow-[0_0_15px_rgba(79,244,249,0.1)]">
           <h1 className="text-5xl font-black text-center mb-12 bg-gradient-to-r from-[#4ff4f9] via-[#4facff] to-[#9c6fff] text-transparent bg-clip-text drop-shadow-[0_0_10px_rgba(79,244,249,0.3)]">
-            Game Over
+            {t('gameOver')}
           </h1>
 
           {/* Statistics Section */}
@@ -35,7 +38,7 @@ export default function GameOver({ playedSongs, onPlayAgain, onBackToHome }: Pro
               transition={{ delay: 0.1 }}
               className="glass-card p-6 rounded-xl bg-[#ffffff08] border border-[#ffffff10] text-center"
             >
-              <h3 className="text-lg text-[#4ff4f980] mb-2">Score</h3>
+              <h3 className="text-lg text-[#4ff4f980] mb-2">{t('score')}</h3>
               <p className="text-4xl font-bold text-[#4ff4f9]">{score}</p>
             </motion.div>
 
@@ -45,14 +48,14 @@ export default function GameOver({ playedSongs, onPlayAgain, onBackToHome }: Pro
               transition={{ delay: 0.2 }}
               className="glass-card p-6 rounded-xl bg-[#ffffff08] border border-[#ffffff10] text-center"
             >
-              <h3 className="text-lg text-[#4ff4f980] mb-2">Correct</h3>
+              <h3 className="text-lg text-[#4ff4f980] mb-2">{t('correct')}</h3>
               <p className="text-4xl font-bold text-[#4ff4f9]">{correctAnswers}/{totalQuestions}</p>
             </motion.div>
           </div>
 
           {/* Songs List */}
           <div className="space-y-6 mb-12">
-            <h2 className="text-2xl font-bold mb-6 text-white">Songs Played:</h2>
+            <h2 className="text-2xl font-bold mb-6 text-white">{t('songsPlayed')}</h2>
             {playedSongs.map((song, index) => (
               <motion.div
                 key={song.track.id}
@@ -98,7 +101,7 @@ export default function GameOver({ playedSongs, onPlayAgain, onBackToHome }: Pro
                 bg-gradient-to-r from-[#4ff4f9] to-[#9c6fff] hover:shadow-[0_0_20px_rgba(79,244,249,0.4)]
                 text-black hover:scale-[1.02]"
             >
-              Play Again
+              {t('playAgain')}
             </button>
             <button
               onClick={onBackToHome}
@@ -106,7 +109,7 @@ export default function GameOver({ playedSongs, onPlayAgain, onBackToHome }: Pro
                 bg-[#ffffff08] border border-[#ffffff20] text-white
                 hover:bg-[#ffffff10] hover:border-[#ffffff30] hover:scale-[1.02]"
             >
-              Back to Home
+              {t('backToHome')}
             </button>
           </div>
         </div>

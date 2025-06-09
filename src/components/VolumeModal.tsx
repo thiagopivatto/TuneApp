@@ -1,5 +1,6 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import { useVolume } from '../context/VolumeContext';
+import { useLanguage } from '../context/LanguageContext';
 
 interface Props {
   isOpen: boolean;
@@ -8,6 +9,7 @@ interface Props {
 
 export default function VolumeModal({ isOpen, onClose }: Props) {
   const { volume, isMuted, setVolume, setIsMuted } = useVolume();
+  const { t } = useLanguage();
 
   const handleVolumeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newVolume = parseInt(e.target.value);
@@ -35,7 +37,7 @@ export default function VolumeModal({ isOpen, onClose }: Props) {
             className="glass-card p-8 rounded-2xl bg-[#ffffff08] backdrop-blur-xl border border-[#ffffff10] max-w-md w-full"
           >
             <div className="flex justify-between items-center mb-6">
-              <h2 className="text-3xl font-bold text-white">Volume Settings</h2>
+              <h2 className="text-3xl font-bold text-white">{t('volumeSettings')}</h2>
               <button
                 onClick={onClose}
                 className="text-[#4ff4f980] hover:text-[#4ff4f9] transition-colors"
@@ -89,8 +91,8 @@ export default function VolumeModal({ isOpen, onClose }: Props) {
               </div>
 
               <div className="text-[#4ff4f980] text-sm space-y-2">
-                <p>Adjust the volume for song previews and sound effects.</p>
-                <p>Click the speaker icon to quickly mute/unmute.</p>
+                <p>{t('volumeDescription')}</p>
+                <p>{t('muteDescription')}</p>
               </div>
             </div>
 
@@ -100,7 +102,7 @@ export default function VolumeModal({ isOpen, onClose }: Props) {
                 bg-gradient-to-r from-[#4ff4f9] to-[#9c6fff] hover:shadow-[0_0_20px_rgba(79,244,249,0.4)]
                 text-black hover:scale-[1.02]"
             >
-              Save Settings
+              {t('saveSettings')}
             </button>
           </motion.div>
         </div>
