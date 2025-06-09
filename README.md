@@ -1,125 +1,109 @@
-# Tune App - Music Guessing Game
+# TuneApp - Jogo de Adivinhação Musical
 
-A fun and interactive music guessing game built with React, TypeScript, and the Deezer API.
+TuneApp é um jogo de adivinhação musical onde os jogadores tentam adivinhar o nome da música que está tocando. O jogo oferece uma experiência interativa e divertida com uma interface moderna e animações suaves.
 
-## Features
+## 🚀 Tecnologias
 
-- Search for genres, playlists, or artists
-- Play music guessing game with 10 songs
-- Time-based scoring system (5 seconds per question)
-- Beautiful animations and transitions
-- Star rating system based on performance
-- Modern UI with glassmorphism effects
+- [React](https://reactjs.org/)
+- [TypeScript](https://www.typescriptlang.org/)
+- [Tailwind CSS](https://tailwindcss.com/)
+- [Framer Motion](https://www.framer.com/motion/)
+- [Vite](https://vitejs.dev/)
 
-## Installation
+## 📋 Pré-requisitos
 
-1. Clone the repository:
+- [Node.js](https://nodejs.org/) (versão 14 ou superior)
+- [npm](https://www.npmjs.com/) ou [yarn](https://yarnpkg.com/)
+
+## 🔧 Configuração do Projeto
+
+1. Clone o repositório:
 ```bash
-git clone <your-repo-url>
-cd tune-app
+git clone https://github.com/thiagopivatto/TuneApp.git
+cd TuneApp
 ```
 
-2. Install the base dependencies:
+2. Instale as dependências:
 ```bash
 npm install
+# ou
+yarn install
 ```
 
-3. Install additional required dependencies:
-```bash
-npm install framer-motion@11.0.3 lodash@4.17.21 @types/lodash@4.14.202
-```
+## 🎮 Desenvolvimento Local
 
-4. Install development dependencies:
-```bash
-npm install -D tailwindcss@3.4.1 postcss@8.4.33 autoprefixer@10.4.17
-```
-
-5. Initialize Tailwind CSS:
-```bash
-npx tailwindcss init -p
-```
-
-## Development
-
-Run the development server:
+1. Inicie o servidor de desenvolvimento:
 ```bash
 npm run dev
+# ou
+yarn dev
 ```
 
-## Project Structure
+2. Abra [http://localhost:5173](http://localhost:5173) no seu navegador.
+
+## 🚀 Deploy na Vercel
+
+1. Acesse [Vercel](https://vercel.com) e crie uma conta se ainda não tiver
+
+2. Na dashboard da Vercel, clique em "Add New..." e selecione "Project"
+
+3. Importe o projeto do GitHub:
+   - Conecte sua conta GitHub se ainda não estiver conectada
+   - Selecione o repositório `thiagopivatto/TuneApp`
+   - A Vercel detectará automaticamente as configurações do projeto
+
+4. Configure o projeto:
+   - Framework Preset: Vite
+   - Root Directory: ./
+   - Build Command: `npm run build` (já configurado automaticamente)
+   - Output Directory: dist (já configurado automaticamente)
+
+5. Clique em "Deploy"
+
+A Vercel irá automaticamente:
+- Fazer build do projeto
+- Gerar a versão de produção
+- Fazer deploy e fornecer uma URL para acesso
+
+Cada novo commit no repositório resultará em um novo deploy automático.
+
+## 🎮 Como Jogar
+
+1. Escolha um artista ou playlist
+2. Selecione a dificuldade
+3. Escute a música e tente adivinhar o nome correto
+4. Ganhe pontos por respostas corretas e bônus por tempo
+
+## 🏗️ Estrutura do Projeto
 
 ```
-src/
-├── components/
-│   ├── Search.tsx       # Unified search component
-│   ├── Game.tsx        # Main game component
-│   └── Countdown.tsx   # Countdown timer component
-├── services/
-│   └── music.ts        # Deezer API integration
-├── types/
-│   └── spotify.ts      # TypeScript interfaces
-└── App.tsx            # Main application component
+TuneApp/
+├── src/
+│   ├── components/     # Componentes React
+│   ├── services/      # Serviços e APIs
+│   ├── styles/        # Estilos globais
+│   └── types/         # Definições de tipos TypeScript
+├── public/           # Arquivos estáticos
+└── package.json     # Dependências e scripts
 ```
 
-## Game Rules
+## 🤝 Contribuindo
 
-1. Search for a genre, playlist, or artist
-2. The game will load 10 random songs
-3. For each song:
-   - You have 5 seconds to guess the correct title
-   - Score is based on how quickly you answer
-   - Maximum 1000 points per question
-4. Final rating:
-   - ⭐⭐⭐⭐⭐ Perfect score (10/10)
-   - ⭐⭐⭐⭐½ 8+ correct with high speed
-   - ⭐⭐⭐⭐ 8+ correct
-   - ⭐⭐⭐½ 6+ correct with good speed
-   - ⭐⭐⭐ 6+ correct
-   - ⭐⭐½ 4+ correct with decent speed
-   - ⭐⭐ 4+ correct
-   - ⭐ 2+ correct
-   - No stars for less than 2 correct answers
+1. Faça um fork do projeto
+2. Crie uma branch para sua feature (`git checkout -b feature/AmazingFeature`)
+3. Commit suas mudanças (`git commit -m 'Add some AmazingFeature'`)
+4. Push para a branch (`git push origin feature/AmazingFeature`)
+5. Abra um Pull Request
 
-## Dependencies
+## 📝 Licença
 
-Main dependencies in package.json:
-```json
-{
-  "dependencies": {
-    "@types/lodash": "^4.14.202",
-    "framer-motion": "^11.0.3",
-    "lodash": "^4.17.21",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
-  },
-  "devDependencies": {
-    "@types/react": "^18.2.43",
-    "@types/react-dom": "^18.2.17",
-    "@typescript-eslint/eslint-plugin": "^6.14.0",
-    "@typescript-eslint/parser": "^6.14.0",
-    "@vitejs/plugin-react": "^4.2.1",
-    "autoprefixer": "^10.4.17",
-    "eslint": "^8.55.0",
-    "eslint-plugin-react-hooks": "^4.6.0",
-    "eslint-plugin-react-refresh": "^0.4.5",
-    "postcss": "^8.4.33",
-    "tailwindcss": "^3.4.1",
-    "typescript": "^5.2.2",
-    "vite": "^5.0.8"
-  }
-}
-```
+Este projeto está sob a licença MIT. Veja o arquivo [LICENSE](LICENSE) para mais detalhes.
 
-## CORS Proxy
+## 👥 Autores
 
-The app uses a CORS proxy to access the Deezer API. If you encounter CORS issues, you may need to:
-1. Visit https://cors-anywhere.herokuapp.com/corsdemo
-2. Click the button to temporarily unlock access to the demo server
+- Thiago Pivatto - [GitHub](https://github.com/thiagopivatto)
 
-## Contributing
+## 🙏 Agradecimentos
 
-Feel free to open issues and pull requests for any improvements you'd like to add.
-
-## License
-
-MIT License - feel free to use this project for learning or building your own version!
+- Comunidade Open Source
+- Todos os contribuidores
