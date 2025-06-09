@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Question, GameSettings, SearchItem } from '../types/spotify';
+import { useVolume } from '../context/VolumeContext';
 
 interface Props {
   questions: Question[];
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export default function Game({ questions, settings, source, onGameOver, onQuit }: Props) {
+  const { volume, isMuted } = useVolume();
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [showAnswer, setShowAnswer] = useState(false);
   const [selectedAnswer, setSelectedAnswer] = useState<string | null>(null);
@@ -27,12 +29,35 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
   const fadeOutRef = useRef<NodeJS.Timeout | null>(null);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const countdownSoundRef = useRef<HTMLAudioElement | null>(null);
 
   const currentQuestion = questions[currentQuestionIndex];
 
   // Sound effects
-  const tickSound = new Audio('/sounds/tick.mp3');
-  const startSound = new Audio('/sounds/start.mp3');
+  const tickSound = useRef<HTMLAudioElement | null>(null);
+  const startSound = useRef<HTMLAudioElement | null>(null);
+
+  // Initialize sound effects
+  useEffect(() => {
+    tickSound.current = new Audio('/sounds/tick.mp3');
+    startSound.current = new Audio('/sounds/start.mp3');
+
+    return () => {
+      // Cleanup sound effects
+      if (tickSound.current) {
+        tickSound.current.pause();
+        tickSound.current.src = '';
+      }
+      if (startSound.current) {
+        startSound.current.pause();
+        startSound.current.src = '';
+      }
+      if (countdownSoundRef.current) {
+        countdownSoundRef.current.pause();
+        countdownSoundRef.current.src = '';
+      }
+    };
+  }, []);
 
   const formatTime = (ms: number) => {
     const seconds = Math.floor(ms / 1000);
@@ -56,6 +81,10 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
     if (timerRef.current) {
       clearInterval(timerRef.current);
       timerRef.current = null;
+    }
+    if (countdownSoundRef.current) {
+      countdownSoundRef.current.pause();
+      countdownSoundRef.current.currentTime = 0;
     }
   };
 
@@ -111,6 +140,23 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
       setLoadedAudios([]);
     };
   }, [questions]);
+
+  // Update audio volume when volume context changes
+  useEffect(() => {
+    const audioElements = [
+      currentAudioRef.current,
+      tickSound.current,
+      startSound.current,
+      countdownSoundRef.current,
+      ...loadedAudios
+    ].filter(Boolean);
+
+    audioElements.forEach(audio => {
+      if (audio) {
+        audio.volume = isMuted ? 0 : volume / 100;
+      }
+    });
+  }, [volume, isMuted, loadedAudios]);
 
   const startNewQuestion = async () => {
     if (!currentQuestion) return;
@@ -283,15 +329,41 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
   useEffect(() => {
     if (!showCountdown) return;
 
-    const startCountdown = () => {
+    const playCountdownSound = async () => {
       if (countdownValue > 0) {
-        tickSound.play();
+        // Stop previous sound if playing
+        if (countdownSoundRef.current) {
+          countdownSoundRef.current.pause();
+          countdownSoundRef.current.currentTime = 0;
+        }
+
+        // Play tick sound
+        if (tickSound.current) {
+          countdownSoundRef.current = tickSound.current;
+          try {
+            countdownSoundRef.current.currentTime = 0;
+            await countdownSoundRef.current.play();
+          } catch (error) {
+            console.error('Error playing tick sound:', error);
+          }
+        }
+
         const timer = setTimeout(() => {
           setCountdownValue(prev => prev - 1);
         }, 1000);
         return () => clearTimeout(timer);
       } else if (countdownValue === 0) {
-        startSound.play();
+        // Play start sound
+        if (startSound.current) {
+          countdownSoundRef.current = startSound.current;
+          try {
+            countdownSoundRef.current.currentTime = 0;
+            await countdownSoundRef.current.play();
+          } catch (error) {
+            console.error('Error playing start sound:', error);
+          }
+        }
+
         const timer = setTimeout(() => {
           setShowCountdown(false);
           startNewQuestion();
@@ -300,7 +372,7 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
       }
     };
 
-    return startCountdown();
+    playCountdownSound();
   }, [showCountdown, countdownValue]);
 
   useEffect(() => {
@@ -317,10 +389,10 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
 
   if (isPreloading) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-purple-900 via-spotify-black to-blue-900 flex items-center justify-center">
+      <div className="min-h-screen bg-gradient-to-br from-[#0f1729] via-[#0a0f1d] to-[#1a0f2e] flex items-center justify-center font-['Outfit']">
         <div className="text-center">
-          <div className="animate-spin rounded-full h-16 w-16 border-t-2 border-b-2 border-white mb-4"></div>
-          <div className="text-xl text-gray-300">Loading songs...</div>
+          <div className="w-16 h-16 border-t-2 border-[#4ff4f9] border-solid rounded-full animate-spin mb-6"></div>
+          <div className="text-xl text-[#4ff4f9]">Loading songs...</div>
         </div>
       </div>
     );
@@ -328,62 +400,73 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
 
   if (showCountdown) {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-purple-900 via-spotify-black to-blue-900 flex items-center justify-center">
+      <div className="min-h-screen bg-gradient-to-br from-[#0f1729] via-[#0a0f1d] to-[#1a0f2e] flex items-center justify-center font-['Outfit']">
         <div className="text-center">
-          <div className="text-8xl font-bold text-white mb-8">
+          <motion.div
+            key={countdownValue}
+            initial={{ scale: 0.5, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0.5, opacity: 0 }}
+            className="text-9xl font-black mb-8 bg-gradient-to-r from-[#4ff4f9] via-[#4facff] to-[#9c6fff] text-transparent bg-clip-text drop-shadow-[0_0_10px_rgba(79,244,249,0.3)]"
+          >
             {countdownValue === 0 ? "GO!" : countdownValue}
-          </div>
-          <div className="text-xl text-gray-300">Get ready to guess the song!</div>
+          </motion.div>
+          <div className="text-2xl font-medium text-[#4ff4f980]">Get ready to guess the song!</div>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-900 via-spotify-black to-blue-900">
+    <div className="min-h-screen bg-gradient-to-br from-[#0f1729] via-[#0a0f1d] to-[#1a0f2e] font-['Outfit']">
       <div className="container mx-auto max-w-4xl min-h-screen p-4 md:p-8">
         <div className="flex justify-between items-center mb-8">
           <div>
-            <h2 className="text-2xl font-bold mb-2">
+            <h2 className="text-3xl font-bold mb-3 text-white">
               Question {currentQuestionIndex + 1} of {questions.length}
             </h2>
-            <p className="text-gray-300">
-              Score: {questions.slice(0, currentQuestionIndex + 1).reduce((acc, q) => {
-                if (q.isCorrect) {
-                  const timeBonus = Math.floor((q.timeLeft / settings.timeLimit) * 100);
-                  return acc + 100 + timeBonus;
-                }
-                return acc;
-              }, 0)}
+            <p className="text-xl text-[#4ff4f980]">
+              Score:{" "}
+              <span className="text-[#4ff4f9]">
+                {questions.slice(0, currentQuestionIndex + 1).reduce((acc, q) => {
+                  if (q.isCorrect) {
+                    const timeBonus = Math.floor((q.timeLeft / settings.timeLimit) * 100);
+                    return acc + 100 + timeBonus;
+                  }
+                  return acc;
+                }, 0)}
+              </span>
             </p>
           </div>
           <button
             onClick={() => setShowQuitConfirm(true)}
-            className="px-4 py-2 rounded-lg bg-red-500/20 text-red-400 hover:bg-red-500/30 transition-colors"
+            className="px-6 py-3 rounded-xl bg-[#ff4f4f20] text-[#ff4f4f] hover:bg-[#ff4f4f30] transition-all duration-300 font-medium"
           >
             Quit Game
           </button>
         </div>
 
-        <div className="glass-card p-6 rounded-xl mb-8">
+        <div className="glass-card p-8 rounded-2xl bg-[#ffffff05] backdrop-blur-xl border border-[#ffffff10] shadow-[0_0_15px_rgba(79,244,249,0.1)] mb-8">
           <div className="flex items-center justify-center mb-8">
-            <div className="w-32 h-32 relative">
+            <div className="w-40 h-40 relative rounded-2xl overflow-hidden shadow-[0_0_20px_rgba(79,244,249,0.2)]">
               {source.image && (
                 <img
                   src={source.image}
                   alt={source.name}
-                  className="w-full h-full object-cover rounded-lg"
+                  className="w-full h-full object-cover"
                 />
               )}
             </div>
           </div>
 
-          <div className="text-center mb-8">
-            <div className={`font-mono text-4xl mb-2 ${timeLeft <= 3000 ? 'text-red-500 animate-pulse' : ''}`}>
+          <div className="text-center mb-12">
+            <div className={`font-mono text-5xl mb-3 transition-colors duration-300 ${
+              timeLeft <= 3000 ? 'text-[#ff4f4f] animate-pulse' : 'text-[#4ff4f9]'
+            }`}>
               {formatTime(timeLeft)}
             </div>
-            <div className="text-gray-400">
-              Guess the song from {source.name}
+            <div className="text-xl text-[#4ff4f980]">
+              Guess the song from <span className="text-white font-medium">{source.name}</span>
             </div>
           </div>
 
@@ -393,14 +476,14 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
                 key={option}
                 onClick={() => !showAnswer && !isTransitioning && handleAnswer(option)}
                 className={`
-                  p-4 rounded-xl text-center transition-colors text-lg
+                  p-6 rounded-xl text-center transition-all duration-300 text-lg font-medium
                   ${showAnswer
                     ? option === currentQuestion.track.title
-                      ? 'bg-green-500/20 text-green-400 border-2 border-green-500'
+                      ? 'bg-[#4ff94f20] border-2 border-[#4ff94f] text-[#4ff94f] shadow-[0_0_15px_rgba(79,249,79,0.2)]'
                       : option === selectedAnswer
-                        ? 'bg-red-500/20 text-red-400 border-2 border-red-500'
-                        : 'bg-gray-800/50 text-gray-400'
-                    : 'bg-purple-500/10 hover:bg-purple-500/20 text-white'
+                        ? 'bg-[#ff4f4f20] border-2 border-[#ff4f4f] text-[#ff4f4f] shadow-[0_0_15px_rgba(255,79,79,0.2)]'
+                        : 'bg-[#ffffff08] border border-[#ffffff10] text-[#ffffff60]'
+                    : 'bg-[#ffffff08] border border-[#ffffff10] text-white hover:bg-[#ffffff10] hover:shadow-[0_0_15px_rgba(79,244,249,0.1)]'
                   }
                   ${isTransitioning ? 'cursor-not-allowed opacity-50' : ''}
                 `}
@@ -416,27 +499,27 @@ export default function Game({ questions, settings, source, onGameOver, onQuit }
 
         <AnimatePresence>
           {showQuitConfirm && (
-            <div className="fixed inset-0 bg-black/80 flex items-center justify-center p-4 z-50">
+            <div className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center p-4 z-50">
               <motion.div
                 initial={{ scale: 0.9, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
                 exit={{ scale: 0.9, opacity: 0 }}
-                className="glass-card p-6 rounded-xl max-w-md w-full"
+                className="glass-card p-8 rounded-2xl bg-[#ffffff08] backdrop-blur-xl border border-[#ffffff10] max-w-md w-full"
               >
-                <h3 className="text-xl font-bold mb-4">Quit Game?</h3>
-                <p className="text-gray-300 mb-6">
+                <h3 className="text-2xl font-bold mb-4 text-white">Quit Game?</h3>
+                <p className="text-[#4ff4f980] mb-8 text-lg">
                   Are you sure you want to quit? Your progress will be lost.
                 </p>
                 <div className="flex justify-end gap-4">
                   <button
                     onClick={() => setShowQuitConfirm(false)}
-                    className="px-4 py-2 rounded-lg bg-gray-800 text-gray-300 hover:bg-gray-700"
+                    className="px-6 py-3 rounded-xl bg-[#ffffff08] border border-[#ffffff10] text-white hover:bg-[#ffffff10] transition-all duration-300"
                   >
                     Cancel
                   </button>
                   <button
                     onClick={onQuit}
-                    className="px-4 py-2 rounded-lg bg-red-500 text-white hover:bg-red-600"
+                    className="px-6 py-3 rounded-xl bg-[#ff4f4f20] text-[#ff4f4f] hover:bg-[#ff4f4f30] transition-all duration-300"
                   >
                     Quit Game
                   </button>

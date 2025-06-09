@@ -4,8 +4,9 @@ import Home from './components/Home';
 import Game from './components/Game';
 import GameOver from './components/GameOver';
 import LoadingSpinner from './components/LoadingSpinner';
-import { Difficulty, GameMode } from './types/spotify';
+import { Difficulty } from './types/spotify';
 import { getArtistTracks } from './services/music';
+import { VolumeProvider } from './context/VolumeContext';
 
 function App() {
   const [gameState, setGameState] = useState<'home' | 'loading' | 'playing' | 'over'>('home');
@@ -14,7 +15,6 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [currentSettings, setCurrentSettings] = useState<GameSettings>({
     difficulty: Difficulty.Medium,
-    mode: GameMode.SinglePlayer,
     questionsCount: 10,
     timeLimit: 10000
   });
@@ -159,41 +159,43 @@ function App() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-900 via-spotify-black to-blue-900">
-      {gameState === 'home' && (
-        <Home onGameStart={handleGameStart} />
-      )}
+    <VolumeProvider>
+      <div className="min-h-screen bg-gradient-to-br from-purple-900 via-spotify-black to-blue-900">
+        {gameState === 'home' && (
+          <Home onGameStart={handleGameStart} />
+        )}
 
-      {gameState === 'loading' && (
-        <div className="min-h-screen flex items-center justify-center">
-          <LoadingSpinner />
-        </div>
-      )}
+        {gameState === 'loading' && (
+          <div className="min-h-screen flex items-center justify-center">
+            <LoadingSpinner />
+          </div>
+        )}
 
-      {gameState === 'playing' && selectedItem && (
-        <Game
-          questions={questions}
-          settings={currentSettings}
-          source={selectedItem}
-          onGameOver={handleGameOver}
-          onQuit={handleHome}
-        />
-      )}
+        {gameState === 'playing' && selectedItem && (
+          <Game
+            questions={questions}
+            settings={currentSettings}
+            source={selectedItem}
+            onGameOver={handleGameOver}
+            onQuit={handleHome}
+          />
+        )}
 
-      {gameState === 'over' && selectedItem && (
-        <GameOver
-          playedSongs={questions}
-          onPlayAgain={handlePlayAgain}
-          onBackToHome={handleHome}
-        />
-      )}
+        {gameState === 'over' && selectedItem && (
+          <GameOver
+            playedSongs={questions}
+            onPlayAgain={handlePlayAgain}
+            onBackToHome={handleHome}
+          />
+        )}
 
-      {error && (
-        <div className="fixed top-4 right-4 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg">
-          {error}
-        </div>
-      )}
-    </div>
+        {error && (
+          <div className="fixed top-4 right-4 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg">
+            {error}
+          </div>
+        )}
+      </div>
+    </VolumeProvider>
   );
 }
 

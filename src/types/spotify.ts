@@ -112,7 +112,6 @@ export interface SpotifyAuthResponse {
 
 export interface GameSettings {
   difficulty: Difficulty;
-  mode: GameMode;
   questionsCount: number;
   timeLimit: number;
 } 

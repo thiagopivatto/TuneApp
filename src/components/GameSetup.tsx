@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion } from 'framer-motion';
-import { GameSettings, Difficulty, GameMode } from '../types/spotify';
+import { GameSettings, Difficulty } from '../types/spotify';
 
 interface Props {
   onComplete: (playerName: string, settings: GameSettings) => void;
@@ -10,7 +10,6 @@ export default function GameSetup({ onComplete }: Props) {
   const [playerName, setPlayerName] = useState('');
   const [settings, setSettings] = useState<GameSettings>({
     difficulty: Difficulty.Medium,
-    mode: GameMode.SinglePlayer,
     questionsCount: 10,
     timeLimit: 10000
   });
