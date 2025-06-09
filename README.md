@@ -43,25 +43,48 @@ yarn dev
 
 ## 🚀 Deploy na Vercel
 
-1. Acesse [Vercel](https://vercel.com) e crie uma conta se ainda não tiver
+1. Certifique-se de que o arquivo `vercel.json` está na raiz do projeto com a seguinte configuração:
+```json
+{
+  "version": 2,
+  "builds": [
+    {
+      "src": "package.json",
+      "use": "@vercel/static-build",
+      "config": {
+        "buildCommand": "npm run build",
+        "outputDirectory": "dist"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "/"
+    }
+  ]
+}
+```
 
-2. Na dashboard da Vercel, clique em "Add New..." e selecione "Project"
+2. Acesse [Vercel](https://vercel.com) e crie uma conta se ainda não tiver
 
-3. Importe o projeto do GitHub:
+3. Na dashboard da Vercel, clique em "Add New..." e selecione "Project"
+
+4. Importe o projeto do GitHub:
    - Conecte sua conta GitHub se ainda não estiver conectada
    - Selecione o repositório `thiagopivatto/TuneApp`
    - A Vercel detectará automaticamente as configurações do projeto
 
-4. Configure o projeto:
+5. Na seção de configuração do projeto:
    - Framework Preset: Vite
    - Root Directory: ./
-   - Build Command: `npm run build` (já configurado automaticamente)
-   - Output Directory: dist (já configurado automaticamente)
+   - Build Command: deixe em branco (será usado o do vercel.json)
+   - Output Directory: deixe em branco (será usado o do vercel.json)Rea
 
-5. Clique em "Deploy"
+6. Clique em "Deploy"
 
 A Vercel irá automaticamente:
-- Fazer build do projeto
+- Fazer build do projeto usando as configurações do vercel.json
 - Gerar a versão de produção
 - Fazer deploy e fornecer uma URL para acesso
 
