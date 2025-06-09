@@ -1,29 +1,30 @@
 import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { SearchItem, GameSettings, Question, Difficulty, GameMode } from './types/spotify';
-import Game from './components/Game';
+import { SearchItem, GameSettings, Question } from './types/spotify';
 import Home from './components/Home';
+import Game from './components/Game';
 import GameOver from './components/GameOver';
+import LoadingSpinner from './components/LoadingSpinner';
+import { Difficulty, GameMode } from './types/spotify';
 import { getArtistTracks } from './services/music';
 
-const App = () => {
-  const [gameState, setGameState] = useState<'home' | 'game' | 'gameover' | 'loading'>('home');
-  const [currentItem, setCurrentItem] = useState<SearchItem | null>(null);
-  const [currentSettings, setCurrentSettings] = useState<GameSettings>({
-    difficulty: Difficulty.Easy,
-    mode: GameMode.SinglePlayer,
-    questionsCount: 10,
-    timeLimit: 30000
-  });
+function App() {
+  const [gameState, setGameState] = useState<'home' | 'loading' | 'playing' | 'over'>('home');
+  const [selectedItem, setSelectedItem] = useState<SearchItem | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [currentSettings, setCurrentSettings] = useState<GameSettings>({
+    difficulty: Difficulty.Medium,
+    mode: GameMode.SinglePlayer,
+    questionsCount: 10,
+    timeLimit: 10000
+  });
 
   const handleGameStart = async (item: SearchItem, settings: GameSettings, tracks: any[]) => {
     try {
       setGameState('loading');
       setError(null);
       setCurrentSettings(settings);
-      setCurrentItem(item);
+      setSelectedItem(item);
 
       if (!tracks || tracks.length === 0) {
         throw new Error('No tracks found for this selection. Please try another one.');
@@ -84,7 +85,7 @@ const App = () => {
       await Promise.all(audioPreloadPromises);
 
       setQuestions(questions);
-      setGameState('game');
+      setGameState('playing');
     } catch (error) {
       console.error('Error starting game:', error);
       setError(error instanceof Error ? error.message : 'Failed to start game. Please try again.');
@@ -94,16 +95,16 @@ const App = () => {
 
   const handleGameOver = (playedQuestions: Question[]) => {
     setQuestions(playedQuestions);
-    setGameState('gameover');
+    setGameState('over');
   };
 
   const handlePlayAgain = async () => {
-    if (currentItem) {
+    if (selectedItem) {
       try {
         setGameState('loading');
         setError(null);
         
-        const tracks = await getArtistTracks(currentItem.id);
+        const tracks = await getArtistTracks(selectedItem.id);
         
         if (!tracks || tracks.length === 0) {
           throw new Error('No tracks found for this selection. Please try another one.');
@@ -142,11 +143,11 @@ const App = () => {
         }
 
         setQuestions(questions);
-        setGameState('game');
+        setGameState('playing');
       } catch (error) {
         console.error('Error restarting game:', error);
         setError(error instanceof Error ? error.message : 'Failed to restart game. Please try again.');
-        setGameState('gameover');
+        setGameState('over');
       }
     }
   };
@@ -154,62 +155,46 @@ const App = () => {
   const handleHome = () => {
     setGameState('home');
     setQuestions([]);
-    setCurrentItem(null);
+    setSelectedItem(null);
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-purple-900 to-black">
-      <AnimatePresence mode="wait">
-        {gameState === 'home' && (
-          <motion.div
-            key="home"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            <Home onGameStart={handleGameStart} />
-          </motion.div>
-        )}
+    <div className="min-h-screen bg-gradient-to-br from-purple-900 via-spotify-black to-blue-900">
+      {gameState === 'home' && (
+        <Home onGameStart={handleGameStart} />
+      )}
 
-        {gameState === 'game' && currentItem && (
-          <motion.div
-            key="game"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            <Game
-              item={currentItem}
-              questions={questions}
-              onGameOver={handleGameOver}
-              onQuit={handleHome}
-            />
-          </motion.div>
-        )}
+      {gameState === 'loading' && (
+        <div className="min-h-screen flex items-center justify-center">
+          <LoadingSpinner />
+        </div>
+      )}
 
-        {gameState === 'gameover' && (
-          <motion.div
-            key="gameover"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-          >
-            <GameOver
-              playedSongs={questions}
-              onPlayAgain={handlePlayAgain}
-              onBackToHome={handleHome}
-            />
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {gameState === 'playing' && selectedItem && (
+        <Game
+          questions={questions}
+          settings={currentSettings}
+          source={selectedItem}
+          onGameOver={handleGameOver}
+          onQuit={handleHome}
+        />
+      )}
+
+      {gameState === 'over' && selectedItem && (
+        <GameOver
+          playedSongs={questions}
+          onPlayAgain={handlePlayAgain}
+          onBackToHome={handleHome}
+        />
+      )}
 
       {error && (
-        <div className="fixed top-4 right-4 bg-red-500 text-white px-4 py-2 rounded-lg">
+        <div className="fixed top-4 right-4 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg">
           {error}
         </div>
       )}
     </div>
   );
-};
+}
 
 export default App; 

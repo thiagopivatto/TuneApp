@@ -4,7 +4,7 @@ interface Props {
   size?: 'small' | 'medium' | 'large';
 }
 
-const LoadingSpinner = ({ size = 'medium' }: Props) => {
+export default function LoadingSpinner({ size = 'medium' }: Props) {
   const sizeClasses = {
     small: 'w-6 h-6',
     medium: 'w-10 h-10',
@@ -20,6 +20,4 @@ const LoadingSpinner = ({ size = 'medium' }: Props) => {
       <span className="text-2xl">🎵</span>
     </motion.div>
   );
-}
-
-export default LoadingSpinner; 
+} 

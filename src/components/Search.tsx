@@ -1,6 +1,6 @@
-import { useState, useCallback } from 'react';
-import { searchItems } from '../services/music';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { SearchItem } from '../types/spotify';
+import { searchItems } from '../services/music';
 import { debounce } from 'lodash';
 import LoadingSpinner from './LoadingSpinner';
 
@@ -9,11 +9,23 @@ interface Props {
   includePlaylist?: boolean;
 }
 
-const Search = ({ onSelect, includePlaylist = false }: Props) => {
+export default function Search({ onSelect, includePlaylist = false }: Props) {
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<SearchItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const searchRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
+        setResults([]);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   const handleSearch = useCallback(
     debounce(async (searchQuery: string) => {
@@ -28,7 +40,7 @@ const Search = ({ onSelect, includePlaylist = false }: Props) => {
         const searchResults = await searchItems(searchQuery, includePlaylist);
         setResults(searchResults);
       } catch (error) {
-        console.error('Error searching:', error);
+        console.error('Search error:', error);
         setError('Failed to search. Please try again.');
       } finally {
         setIsLoading(false);
@@ -37,60 +49,89 @@ const Search = ({ onSelect, includePlaylist = false }: Props) => {
     [includePlaylist]
   );
 
-  const handleInputChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const value = event.target.value;
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const value = e.target.value;
     setQuery(value);
     handleSearch(value);
   };
 
+  const handleItemSelect = (item: SearchItem) => {
+    onSelect(item);
+    setQuery(item.name);
+    setResults([]);
+  };
+
   return (
-    <div className="relative">
+    <div ref={searchRef} className="relative">
       <div className="relative">
         <input
           type="text"
           value={query}
           onChange={handleInputChange}
-          placeholder="Search for artists or playlists..."
-          className="w-full p-3 rounded-lg bg-purple-900 bg-opacity-30 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-purple-500"
+          placeholder={`Search for ${includePlaylist ? 'artist or playlist' : 'artist'}`}
+          className="w-full bg-purple-900 bg-opacity-30 rounded-lg p-3 pl-10 outline-none focus:ring-2 focus:ring-purple-500"
         />
+        <div className="absolute left-3 top-1/2 -translate-y-1/2">
+          <svg
+            className="w-5 h-5 text-gray-400"
+            fill="none"
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"
+            />
+          </svg>
+        </div>
         {isLoading && (
-          <div className="absolute right-3 top-1/2 transform -translate-y-1/2">
+          <div className="absolute right-3 top-1/2 -translate-y-1/2">
             <LoadingSpinner size="small" />
           </div>
         )}
       </div>
 
-      {error && (
-        <div className="mt-2 text-red-400 text-sm">{error}</div>
-      )}
-
       {results.length > 0 && (
-        <div className="absolute w-full mt-2 bg-purple-900 bg-opacity-95 rounded-lg shadow-xl max-h-60 overflow-y-auto">
+        <div className="absolute z-10 w-full mt-2 bg-purple-900 bg-opacity-95 rounded-lg shadow-xl max-h-60 overflow-y-auto">
           {results.map((item) => (
             <button
               key={item.id}
-              onClick={() => onSelect(item)}
-              className="w-full p-3 flex items-center gap-3 hover:bg-purple-800 transition-colors"
+              onClick={() => handleItemSelect(item)}
+              className="w-full flex items-center space-x-3 p-3 hover:bg-purple-800 transition-colors"
             >
               {item.image && (
-                <img
-                  src={item.image}
-                  alt={item.name}
-                  className="w-10 h-10 rounded object-cover"
-                />
+                <img src={item.image} alt={item.name} className="w-10 h-10 rounded object-cover" />
               )}
-              <div className="text-left">
-                <div className="font-medium">{item.name}</div>
+              <div className="flex-1 text-left">
+                <div className="font-medium line-clamp-1">{item.name}</div>
                 <div className="text-sm text-gray-400">
-                  {item.type === 'artist' ? 'Artist' : 'Playlist'}
+                  {item.type.charAt(0).toUpperCase() + item.type.slice(1)}
+                  {item.type === 'artist' && item.fans && (
+                    <span> • {formatNumber(item.fans)} fans</span>
+                  )}
+                  {item.type === 'playlist' && item.tracksCount && (
+                    <span> • {item.tracksCount} tracks</span>
+                  )}
                 </div>
               </div>
             </button>
           ))}
         </div>
       )}
+
+      {error && <div className="mt-2 text-red-400 text-sm">{error}</div>}
     </div>
   );
-};
+}
 
-export default Search; 
+function formatNumber(num: number): string {
+  if (num >= 1000000) {
+    return (num / 1000000).toFixed(1) + 'M';
+  }
+  if (num >= 1000) {
+    return (num / 1000).toFixed(1) + 'K';
+  }
+  return num.toString();
+} 

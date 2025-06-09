@@ -1,5 +1,5 @@
-import { motion } from 'framer-motion';
 import { Question } from '../types/spotify';
+import { motion } from 'framer-motion';
 
 interface Props {
   playedSongs: Question[];

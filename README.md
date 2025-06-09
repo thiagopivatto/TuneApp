@@ -1,219 +1,125 @@
-# TuneApp - Jogo de Adivinhação Musical
+# Tune App - Music Guessing Game
 
-TuneApp é um jogo de adivinhação musical onde os jogadores tentam adivinhar o nome da música que está tocando. O jogo oferece uma experiência interativa e divertida com uma interface moderna e animações suaves.
+A fun and interactive music guessing game built with React, TypeScript, and the Deezer API.
 
-## 🚀 Tecnologias
+## Features
 
-- [React](https://reactjs.org/)
-- [TypeScript](https://www.typescriptlang.org/)
-- [Tailwind CSS](https://tailwindcss.com/)
-- [Framer Motion](https://www.framer.com/motion/)
-- [Vite](https://vitejs.dev/)
+- Search for genres, playlists, or artists
+- Play music guessing game with 10 songs
+- Time-based scoring system (5 seconds per question)
+- Beautiful animations and transitions
+- Star rating system based on performance
+- Modern UI with glassmorphism effects
 
-## 📋 Pré-requisitos
+## Installation
 
-- [Node.js](https://nodejs.org/) (versão 14 ou superior)
-- [npm](https://www.npmjs.com/) ou [yarn](https://yarnpkg.com/)
-- [Git](https://git-scm.com/)
-
-## 🔧 Configuração do Projeto
-
-1. Clone o repositório:
+1. Clone the repository:
 ```bash
-git clone https://github.com/thiagopivatto/TuneApp.git
-cd TuneApp
+git clone <your-repo-url>
+cd tune-app
 ```
 
-2. Instale as dependências:
+2. Install the base dependencies:
 ```bash
 npm install
-# ou
-yarn install
 ```
 
-## 📁 Arquivos de Configuração Necessários
-
-Certifique-se de que os seguintes arquivos estão presentes na raiz do projeto com as configurações corretas:
-
-1. `tsconfig.json`:
-```json
-{
-  "compilerOptions": {
-    "target": "ES2020",
-    "useDefineForClassFields": true,
-    "lib": ["ES2020", "DOM", "DOM.Iterable"],
-    "module": "ESNext",
-    "skipLibCheck": true,
-
-    /* Bundler mode */
-    "moduleResolution": "bundler",
-    "allowImportingTsExtensions": true,
-    "resolveJsonModule": true,
-    "isolatedModules": true,
-    "noEmit": true,
-    "jsx": "react-jsx",
-
-    /* Linting */
-    "strict": true,
-    "noUnusedLocals": true,
-    "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true
-  },
-  "include": ["src"],
-  "references": [{ "path": "./tsconfig.node.json" }]
-}
+3. Install additional required dependencies:
+```bash
+npm install framer-motion@11.0.3 lodash@4.17.21 @types/lodash@4.14.202
 ```
 
-2. `tsconfig.node.json`:
-```json
-{
-  "compilerOptions": {
-    "composite": true,
-    "skipLibCheck": true,
-    "module": "ESNext",
-    "moduleResolution": "bundler",
-    "allowSyntheticDefaultImports": true
-  },
-  "include": ["vite.config.ts"]
-}
+4. Install development dependencies:
+```bash
+npm install -D tailwindcss@3.4.1 postcss@8.4.33 autoprefixer@10.4.17
 ```
 
-3. `vite.config.ts`:
-```typescript
-import { defineConfig } from 'vite'
-import react from '@vitejs/plugin-react'
-
-export default defineConfig({
-  plugins: [react()]
-})
+5. Initialize Tailwind CSS:
+```bash
+npx tailwindcss init -p
 ```
 
-4. `vercel.json`:
-```json
-{
-  "version": 2,
-  "builds": [
-    {
-      "src": "package.json",
-      "use": "@vercel/static-build",
-      "config": {
-        "buildCommand": "npm run build",
-        "outputDirectory": "dist"
-      }
-    }
-  ],
-  "routes": [
-    {
-      "src": "/(.*)",
-      "dest": "/"
-    }
-  ]
-}
-```
+## Development
 
-## 🎮 Desenvolvimento Local
-
-1. Inicie o servidor de desenvolvimento:
+Run the development server:
 ```bash
 npm run dev
-# ou
-yarn dev
 ```
 
-2. Abra [http://localhost:5173](http://localhost:5173) no seu navegador.
+## Project Structure
 
-## 🚀 Deploy na Vercel
+```
+src/
+├── components/
+│   ├── Search.tsx       # Unified search component
+│   ├── Game.tsx        # Main game component
+│   └── Countdown.tsx   # Countdown timer component
+├── services/
+│   └── music.ts        # Deezer API integration
+├── types/
+│   └── spotify.ts      # TypeScript interfaces
+└── App.tsx            # Main application component
+```
 
-### Preparação do Projeto
+## Game Rules
 
-1. Certifique-se de que todos os arquivos de configuração listados acima estão presentes no seu projeto.
+1. Search for a genre, playlist, or artist
+2. The game will load 10 random songs
+3. For each song:
+   - You have 5 seconds to guess the correct title
+   - Score is based on how quickly you answer
+   - Maximum 1000 points per question
+4. Final rating:
+   - ⭐⭐⭐⭐⭐ Perfect score (10/10)
+   - ⭐⭐⭐⭐½ 8+ correct with high speed
+   - ⭐⭐⭐⭐ 8+ correct
+   - ⭐⭐⭐½ 6+ correct with good speed
+   - ⭐⭐⭐ 6+ correct
+   - ⭐⭐½ 4+ correct with decent speed
+   - ⭐⭐ 4+ correct
+   - ⭐ 2+ correct
+   - No stars for less than 2 correct answers
 
-2. Verifique se o `package.json` tem os scripts corretos:
+## Dependencies
+
+Main dependencies in package.json:
 ```json
 {
-  "scripts": {
-    "dev": "vite",
-    "build": "rimraf dist && tsc && vite build",
-    "preview": "vite preview"
+  "dependencies": {
+    "@types/lodash": "^4.14.202",
+    "framer-motion": "^11.0.3",
+    "lodash": "^4.17.21",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "devDependencies": {
+    "@types/react": "^18.2.43",
+    "@types/react-dom": "^18.2.17",
+    "@typescript-eslint/eslint-plugin": "^6.14.0",
+    "@typescript-eslint/parser": "^6.14.0",
+    "@vitejs/plugin-react": "^4.2.1",
+    "autoprefixer": "^10.4.17",
+    "eslint": "^8.55.0",
+    "eslint-plugin-react-hooks": "^4.6.0",
+    "eslint-plugin-react-refresh": "^0.4.5",
+    "postcss": "^8.4.33",
+    "tailwindcss": "^3.4.1",
+    "typescript": "^5.2.2",
+    "vite": "^5.0.8"
   }
 }
 ```
 
-3. Faça commit de todas as alterações:
-```bash
-git add .
-git commit -m "Configuração para deploy na Vercel"
-git push
-```
+## CORS Proxy
 
-### Deploy na Vercel
+The app uses a CORS proxy to access the Deezer API. If you encounter CORS issues, you may need to:
+1. Visit https://cors-anywhere.herokuapp.com/corsdemo
+2. Click the button to temporarily unlock access to the demo server
 
-1. Acesse [Vercel](https://vercel.com) e crie uma conta se ainda não tiver
+## Contributing
 
-2. Na dashboard da Vercel, clique em "Add New..." e selecione "Project"
+Feel free to open issues and pull requests for any improvements you'd like to add.
 
-3. Importe o projeto do GitHub:
-   - Conecte sua conta GitHub se ainda não estiver conectada
-   - Selecione o repositório `thiagopivatto/TuneApp`
-   - A Vercel detectará automaticamente as configurações do projeto
+## License
 
-4. Na seção de configuração do projeto:
-   - Framework Preset: Vite
-   - Root Directory: ./
-   - Build Command: deixe em branco (será usado o do vercel.json)
-   - Output Directory: deixe em branco (será usado o do vercel.json)
-
-5. Clique em "Deploy"
-
-### Verificação do Deploy
-
-1. Aguarde o processo de build e deploy completar
-2. A Vercel fornecerá uma URL para acesso ao seu projeto
-3. Verifique se a aplicação está funcionando corretamente na URL fornecida
-
-### Deploys Automáticos
-
-- Cada novo commit no repositório resultará em um novo deploy automático
-- Você pode verificar o status dos deploys na dashboard da Vercel
-- Para forçar um novo deploy, você pode usar o botão "Redeploy" na dashboard da Vercel
-
-## 🎮 Como Jogar
-
-1. Escolha um artista ou playlist
-2. Selecione a dificuldade
-3. Escute a música e tente adivinhar o nome correto
-4. Ganhe pontos por respostas corretas e bônus por tempo
-
-## 🏗️ Estrutura do Projeto
-
-```
-TuneApp/
-├── src/
-│   ├── components/     # Componentes React
-│   ├── services/      # Serviços e APIs
-│   ├── styles/        # Estilos globais
-│   └── types/         # Definições de tipos TypeScript
-├── public/           # Arquivos estáticos
-└── package.json     # Dependências e scripts
-```
-
-## 🤝 Contribuindo
-
-1. Faça um fork do projeto
-2. Crie uma branch para sua feature (`git checkout -b feature/AmazingFeature`)
-3. Commit suas mudanças (`git commit -m 'Add some AmazingFeature'`)
-4. Push para a branch (`git push origin feature/AmazingFeature`)
-5. Abra um Pull Request
-
-## 📝 Licença
-
-Este projeto está sob a licença MIT. Veja o arquivo [LICENSE](LICENSE) para mais detalhes.
-
-## 👥 Autores
-
-- Thiago Pivatto - [GitHub](https://github.com/thiagopivatto)
-
-## 🙏 Agradecimentos
-
-- Comunidade Open Source
-- Todos os contribuidores
+MIT License - feel free to use this project for learning or building your own version!
