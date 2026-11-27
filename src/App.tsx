@@ -1,205 +1,365 @@
-import { useState } from 'react';
-import { SearchItem, GameSettings, Question } from './types/spotify';
-import Home from './components/Home';
+import { useCallback, useEffect, useState } from 'react';
+import { GameSettings, Source } from './types/game';
+import { OnlineQueueType, RegionId } from './types/online';
+import Home, { OnlineLaunchRequest } from './components/Home';
 import Game from './components/Game';
 import GameOver from './components/GameOver';
 import LoadingSpinner from './components/LoadingSpinner';
-import { Difficulty } from './types/spotify';
-import { getArtistTracks } from './services/music';
+import Background from './components/Background';
+import AuthModal from './components/auth/AuthModal';
+import OnlineLobby from './components/online/OnlineLobby';
+import OnlineGame from './components/online/OnlineGame';
+import Profile from './components/Profile';
+import { buildQuestions, getTracksForSource } from './services/music';
+import { buildTasteCandidates } from './services/profile';
+import { createRoom, joinRoom } from './online/matchmaking';
+import { GameSession, GameSummary } from './game/summary';
+import { GameRecordResult, addRecent, recordGame } from './storage/progress';
+import { unlockAudio } from './audio/context';
+import { audioEngine } from './audio/audioEngine';
 import { VolumeProvider } from './context/VolumeContext';
-import { LanguageProvider } from './context/LanguageContext';
+import { LanguageProvider, useLanguage } from './context/LanguageContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
+
+type Screen = 'home' | 'loading' | 'playing' | 'online_lobby' | 'online_playing' | 'over';
+
+interface ActiveLobbyState {
+  mode: 'queue' | 'room';
+  matchId: string | null;
+  queuePlaylist: Exclude<OnlineQueueType, 'private'>;
+  regions: RegionId[];
+  preferredSource: Source | null;
+}
+
+function AppContent() {
+  const { t } = useLanguage();
+  const auth = useAuth();
+
+  const [screen, setScreen] = useState<Screen>('home');
+  const [session, setSession] = useState<GameSession | null>(null);
+  const [gameKey, setGameKey] = useState(0);
+  const [lobbyState, setLobbyState] = useState<ActiveLobbyState | null>(null);
+  const [onlineMatchId, setOnlineMatchId] = useState<string | null>(null);
+  const [lastOnlineReq, setLastOnlineReq] = useState<OnlineLaunchRequest | null>(null);
+  const [result, setResult] = useState<{ summary: GameSummary; record: GameRecordResult } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const [inspectUserId, setInspectUserId] = useState<string | null>(null);
+  const [inviteModalRoomCode, setInviteModalRoomCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => setError(null), 6000);
+    return () => clearTimeout(timer);
+  }, [error]);
+
+  const handleOnlineStart = useCallback(
+    async (req: OnlineLaunchRequest) => {
+      unlockAudio();
+      setError(null);
+      setLastOnlineReq(req);
+
+      if (!auth.isConfigured) {
+        auth.openAuthModal('signup', t('supabaseMissingHint'));
+        return;
+      }
+
+      const tasteCandidates = buildTasteCandidates(auth.taste);
+
+      try {
+        if (req.kind === 'create_room') {
+          setScreen('loading');
+          const id = await createRoom({
+            actorKey: auth.actorKey,
+            displayName: auth.displayName,
+            avatarUrl: auth.avatarUrl,
+            titleId: auth.titleId,
+            region: req.regions[0] ?? auth.region,
+            mode: req.mode,
+            difficulty: req.difficulty,
+            questionsCount: req.questionsCount,
+            tasteCandidates,
+          });
+          setLobbyState({
+            mode: 'room',
+            matchId: id,
+            queuePlaylist: 'casual',
+            regions: req.regions,
+            preferredSource: req.preferredSource,
+          });
+          setScreen('online_lobby');
+          return;
+        }
+
+        if (req.kind === 'join_room') {
+          if (!req.roomCode) return;
+          setScreen('loading');
+          const id = await joinRoom({
+            code: req.roomCode,
+            actorKey: auth.actorKey,
+            displayName: auth.displayName,
+            avatarUrl: auth.avatarUrl,
+            titleId: auth.titleId,
+          });
+          setLobbyState({
+            mode: 'room',
+            matchId: id,
+            queuePlaylist: 'casual',
+            regions: req.regions,
+            preferredSource: null,
+          });
+          setScreen('online_lobby');
+          return;
+        }
+
+        setLobbyState({
+          mode: 'queue',
+          matchId: null,
+          queuePlaylist: req.playlist === 'private' ? 'casual' : req.playlist,
+          regions: req.regions,
+          preferredSource: null,
+        });
+        setScreen('online_lobby');
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : '';
+        setError(msg.includes('ROOM_NOT_FOUND') ? t('roomNotFoundError') : t('startGameError'));
+        setScreen('home');
+      }
+    },
+    [auth, t]
+  );
+
+  /* --------- Auto-entrar quando abrir link compartilhado ?room=CODIGO ----- */
+  useEffect(() => {
+    if (auth.loading) return;
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    if (!roomParam) return;
+
+    window.history.replaceState({}, '', window.location.pathname);
+    if (auth.isConfigured) {
+      void handleOnlineStart({
+        kind: 'join_room',
+        playlist: 'private',
+        regions: [auth.region],
+        roomCode: roomParam.trim().toUpperCase(),
+        mode: 'classic',
+        difficulty: 'medium',
+        questionsCount: 10,
+        preferredSource: null,
+      });
+    }
+  }, [auth.loading, auth.isConfigured, auth.region, handleOnlineStart]);
+
+  const startGame = async (source: Source, settings: GameSettings, fallback: 'home' | 'over') => {
+    unlockAudio();
+
+    try {
+      setScreen('loading');
+      setError(null);
+
+      const loaded = await getTracksForSource(source, settings.mode);
+      const { questions, spares } = buildQuestions(loaded.tracks, settings);
+
+      setSession({ source, label: loaded.label, image: loaded.image, settings, questions, spares });
+      setGameKey((key) => key + 1);
+      addRecent(source);
+      setScreen('playing');
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      const message =
+        code === 'NOT_ENOUGH_TRACKS'
+          ? t('notEnoughTracks')
+          : code === 'NOT_ENOUGH_ARTISTS'
+            ? t('notEnoughArtists')
+            : t('startGameError');
+      setError(message);
+      setScreen(fallback);
+    }
+  };
+
+  const handleGameStart = (source: Source, settings: GameSettings) => startGame(source, settings, 'home');
+
+  const handlePlayAgain = () => {
+    if (result?.summary.online && lastOnlineReq) {
+      return handleOnlineStart(
+        lastOnlineReq.kind === 'join_room' ? { ...lastOnlineReq, kind: 'queue', playlist: 'casual' } : lastOnlineReq
+      );
+    }
+    if (!session) return Promise.resolve();
+    return startGame(session.source, session.settings, 'over');
+  };
+
+  const handleFinish = useCallback(
+    (summary: GameSummary) => {
+      const record = recordGame(summary);
+      void auth.recordMatchTaste(summary);
+      if (auth.isAuthenticated && record.newAchievements.length > 0) {
+        const merged = Array.from(new Set([...(auth.profile?.achievements ?? []), ...record.progress.achievements]));
+        void auth.updateProfile({ achievements: merged });
+      }
+      setResult({ summary, record });
+      setScreen('over');
+    },
+    [auth]
+  );
+
+  const handleHome = useCallback(() => {
+    audioEngine.stopAll();
+    auth.setPresenceActivity('online');
+    setScreen('home');
+    setSession(null);
+    setLobbyState(null);
+    setOnlineMatchId(null);
+    setResult(null);
+    setError(null);
+  }, [auth]);
+
+  return (
+    <div className="relative h-screen-safe overflow-hidden">
+      <Background />
+      <div className="relative z-10 h-full">
+        {screen === 'home' && (
+          <Home
+            onGameStart={handleGameStart}
+            onOnlineStart={handleOnlineStart}
+            isLoading={false}
+            inspectUserId={inspectUserId}
+            onClearInspectUser={() => setInspectUserId(null)}
+          />
+        )}
+
+        {screen === 'loading' && (
+          <div className="h-full flex flex-col items-center justify-center gap-4 font-['Outfit']">
+            <LoadingSpinner size="large" />
+            <p className="text-[#4ff4f9] text-lg">{t('loading')}</p>
+          </div>
+        )}
+
+        {screen === 'online_lobby' && lobbyState && (
+          <OnlineLobby
+            mode={lobbyState.mode}
+            initialMatchId={lobbyState.matchId}
+            queuePlaylist={lobbyState.queuePlaylist}
+            regions={lobbyState.regions}
+            tasteCandidates={buildTasteCandidates(auth.taste)}
+            preferredSource={lobbyState.preferredSource}
+            onMatchPlaying={(mId) => {
+              setOnlineMatchId(mId);
+              setScreen('online_playing');
+            }}
+            onCancel={handleHome}
+            onOpenFriendsInvite={(code) => setInviteModalRoomCode(code)}
+            onInspectProfile={(uid) => setInspectUserId(uid)}
+          />
+        )}
+
+        {screen === 'online_playing' && onlineMatchId && (
+          <OnlineGame matchId={onlineMatchId} onFinish={handleFinish} onQuit={handleHome} />
+        )}
+
+        {screen === 'playing' && session && (
+          <Game key={gameKey} session={session} onFinish={handleFinish} onQuit={handleHome} />
+        )}
+
+        {screen === 'over' && result && (
+          <GameOver
+            summary={result.summary}
+            record={result.record}
+            onPlayAgain={handlePlayAgain}
+            onBackToHome={handleHome}
+            onInspectProfile={(uid) => setInspectUserId(uid)}
+          />
+        )}
+      </div>
+
+      {/* Perfil aberto fora da Home (no Lobby ou GameOver) */}
+      {screen !== 'home' && (inspectUserId !== null || inviteModalRoomCode !== null) && (
+        <Profile
+          isOpen
+          inspectUserId={inspectUserId}
+          activeRoomCode={inviteModalRoomCode}
+          onClose={() => {
+            setInspectUserId(null);
+            setInviteModalRoomCode(null);
+          }}
+        />
+      )}
+
+      <AuthModal />
+
+      {/* Toast em tempo real de convite de sala */}
+      {auth.incomingInvite && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-xs w-full p-3 rounded-2xl bg-[#0f1729]/95 border border-[#4ff4f9] shadow-2xl font-['Outfit'] flex items-center gap-3">
+          <span className="text-2xl">
+            {auth.incomingInvite.fromAvatar.startsWith('http') ? '🎧' : auth.incomingInvite.fromAvatar}
+          </span>
+          <div className="min-w-0 flex-1 leading-tight">
+            <div className="text-xs font-extrabold text-white truncate">{auth.incomingInvite.fromName}</div>
+            <div className="text-[0.7rem] text-[#4ff4f9] truncate">
+              {t('invitedYouToRoom')} ({auth.incomingInvite.roomCode})
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              const code = auth.incomingInvite!.roomCode;
+              auth.dismissInvite();
+              void handleOnlineStart({
+                kind: 'join_room',
+                playlist: 'private',
+                regions: [auth.region],
+                roomCode: code,
+                mode: 'classic',
+                difficulty: 'medium',
+                questionsCount: 10,
+                preferredSource: null,
+              });
+            }}
+            className="px-2.5 py-1.5 rounded-lg bg-[#4ff4f9] text-[#0f1729] text-xs font-extrabold"
+          >
+            {t('joinRoomBtn')}
+          </button>
+          <button
+            type="button"
+            onClick={auth.dismissInvite}
+            className="text-xs text-[#ffffff80] hover:text-white"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <div
+          role="alert"
+          className="fixed top-4 right-4 left-4 sm:left-auto sm:max-w-md z-50 bg-red-500/95 text-white px-5 py-3 rounded-xl shadow-lg flex items-center justify-between gap-4 font-['Outfit']"
+        >
+          <span className="text-sm font-medium">{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            aria-label={t('cancel')}
+            className="text-white/80 hover:text-white font-bold text-lg leading-none"
+          >
+            ×
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 function App() {
-  const [gameState, setGameState] = useState<'home' | 'loading' | 'playing' | 'over'>('home');
-  const [selectedItem, setSelectedItem] = useState<SearchItem | null>(null);
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [currentSettings, setCurrentSettings] = useState<GameSettings>({
-    difficulty: Difficulty.Medium,
-    questionsCount: 10,
-    timeLimit: 10000
-  });
-
-  const handleGameStart = async (item: SearchItem, settings: GameSettings, tracks: any[]) => {
-    try {
-      setGameState('loading');
-      setError(null);
-      setCurrentSettings(settings);
-      setSelectedItem(item);
-
-      if (!tracks || tracks.length === 0) {
-        throw new Error('No tracks found for this selection. Please try another one.');
-      }
-
-      if (tracks.length < settings.questionsCount * 4) {
-        throw new Error('Not enough tracks found. Please try another selection.');
-      }
-
-      const questions: Question[] = [];
-      const usedTracks = new Set<string>();
-      const audioPreloadPromises: Promise<void>[] = [];
-
-      // Create questions and start preloading audio
-      for (let i = 0; i < settings.questionsCount; i++) {
-        const availableCorrectTracks = tracks.filter(t => !usedTracks.has(t.id));
-        if (availableCorrectTracks.length === 0) break;
-
-        const correctTrack = availableCorrectTracks[Math.floor(Math.random() * availableCorrectTracks.length)];
-        usedTracks.add(correctTrack.id);
-
-        const wrongOptions = tracks
-          .filter(t => t.id !== correctTrack.id)
-          .sort(() => Math.random() - 0.5)
-          .slice(0, 3)
-          .map(t => t.title);
-
-        questions.push({
-          track: correctTrack,
-          options: [correctTrack.title, ...wrongOptions].sort(() => Math.random() - 0.5),
-          correctAnswer: correctTrack.title,
-          answered: false,
-          isCorrect: false,
-          startTime: 0,
-          endTime: 0,
-          timeLeft: settings.timeLimit
-        });
-
-        // Preload audio for this track
-        const preloadPromise = new Promise<void>((resolve, reject) => {
-          const audio = new Audio(correctTrack.preview);
-          audio.addEventListener('loadeddata', () => {
-            audio.pause();
-            audio.currentTime = 0;
-            resolve();
-          });
-          audio.addEventListener('error', reject);
-          audio.load();
-        }).catch(error => {
-          console.error(`Failed to preload audio for track ${correctTrack.title}:`, error);
-          // Resolve anyway to not block the game from starting
-        });
-
-        audioPreloadPromises.push(preloadPromise);
-      }
-
-      // Wait for all audio files to be preloaded
-      await Promise.all(audioPreloadPromises);
-
-      setQuestions(questions);
-      setGameState('playing');
-    } catch (error) {
-      console.error('Error starting game:', error);
-      setError(error instanceof Error ? error.message : 'Failed to start game. Please try again.');
-      setGameState('home');
-    }
-  };
-
-  const handleGameOver = (playedQuestions: Question[]) => {
-    setQuestions(playedQuestions);
-    setGameState('over');
-  };
-
-  const handlePlayAgain = async () => {
-    if (selectedItem) {
-      try {
-        setGameState('loading');
-        setError(null);
-        
-        const tracks = await getArtistTracks(selectedItem.id);
-        
-        if (!tracks || tracks.length === 0) {
-          throw new Error('No tracks found for this selection. Please try another one.');
-        }
-
-        if (tracks.length < currentSettings.questionsCount * 4) {
-          throw new Error('Not enough tracks found. Please try another selection.');
-        }
-
-        const questions: Question[] = [];
-        const usedTracks = new Set<string>();
-
-        for (let i = 0; i < currentSettings.questionsCount; i++) {
-          const availableCorrectTracks = tracks.filter(t => !usedTracks.has(t.id));
-          if (availableCorrectTracks.length === 0) break;
-
-          const correctTrack = availableCorrectTracks[Math.floor(Math.random() * availableCorrectTracks.length)];
-          usedTracks.add(correctTrack.id);
-
-          const wrongOptions = tracks
-            .filter(t => t.id !== correctTrack.id)
-            .sort(() => Math.random() - 0.5)
-            .slice(0, 3)
-            .map(t => t.title);
-
-          questions.push({
-            track: correctTrack,
-            options: [correctTrack.title, ...wrongOptions].sort(() => Math.random() - 0.5),
-            correctAnswer: correctTrack.title,
-            answered: false,
-            isCorrect: false,
-            startTime: 0,
-            endTime: 0,
-            timeLeft: currentSettings.timeLimit
-          });
-        }
-
-        setQuestions(questions);
-        setGameState('playing');
-      } catch (error) {
-        console.error('Error restarting game:', error);
-        setError(error instanceof Error ? error.message : 'Failed to restart game. Please try again.');
-        setGameState('over');
-      }
-    }
-  };
-
-  const handleHome = () => {
-    setGameState('home');
-    setQuestions([]);
-    setSelectedItem(null);
-  };
-
   return (
     <LanguageProvider>
       <VolumeProvider>
-        <div className="min-h-screen bg-gradient-to-br from-purple-900 via-spotify-black to-blue-900">
-          {gameState === 'home' && (
-            <Home onGameStart={handleGameStart} />
-          )}
-
-          {gameState === 'loading' && (
-            <div className="min-h-screen flex items-center justify-center">
-              <LoadingSpinner />
-            </div>
-          )}
-
-          {gameState === 'playing' && selectedItem && (
-            <Game
-              questions={questions}
-              settings={currentSettings}
-              source={selectedItem}
-              onGameOver={handleGameOver}
-              onQuit={handleHome}
-            />
-          )}
-
-          {gameState === 'over' && selectedItem && (
-            <GameOver
-              playedSongs={questions}
-              onPlayAgain={handlePlayAgain}
-              onBackToHome={handleHome}
-            />
-          )}
-
-          {error && (
-            <div className="fixed top-4 right-4 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg">
-              {error}
-            </div>
-          )}
-        </div>
+        <AuthProvider>
+          <AppContent />
+        </AuthProvider>
       </VolumeProvider>
     </LanguageProvider>
   );
 }
 
-export default App; 
+export default App;

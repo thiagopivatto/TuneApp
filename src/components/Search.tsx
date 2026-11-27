@@ -1,77 +1,194 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
-import { SearchItem } from '../types/spotify';
-import { searchItems } from '../services/music';
-import { debounce } from 'lodash';
+import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
+import { Source } from '../types/game';
+import { searchCatalog } from '../services/music';
+import { debounce } from '../utils/debounce';
 import LoadingSpinner from './LoadingSpinner';
 import { useLanguage } from '../context/LanguageContext';
 
 interface Props {
-  onSelect: (item: SearchItem) => void;
+  onSelect: (item: Source) => void;
   includePlaylist?: boolean;
 }
 
-export default function Search({ onSelect, includePlaylist = false }: Props) {
+const MAX_RESULTS = 6;
+
+interface Position {
+  left: number;
+  width: number;
+  top?: number;
+  bottom?: number;
+}
+
+/** Mistura artistas e playlists para caber em 6 resultados sem rolagem. */
+function pickVisible(results: Source[]): Source[] {
+  const artists = results.filter((r) => r.type === 'artist');
+  const others = results.filter((r) => r.type !== 'artist');
+  const artistCount = Math.min(artists.length, MAX_RESULTS - Math.min(others.length, 2));
+  const otherCount = Math.min(others.length, MAX_RESULTS - artistCount);
+  return [...artists.slice(0, artistCount), ...others.slice(0, otherCount)];
+}
+
+export default function Search({ onSelect, includePlaylist = true }: Props) {
   const [searchTerm, setSearchTerm] = useState('');
-  const [results, setResults] = useState<SearchItem[]>([]);
+  const [results, setResults] = useState<Source[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const searchRef = useRef<HTMLDivElement>(null);
+  const [activeIndex, setActiveIndex] = useState(-1);
+  const [position, setPosition] = useState<Position | null>(null);
+  const wrapperRef = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const latestQueryRef = useRef('');
   const { t } = useLanguage();
 
-  useEffect(() => {
-    const handleClickOutside = (event: MouseEvent) => {
-      if (searchRef.current && !searchRef.current.contains(event.target as Node)) {
-        setResults([]);
-      }
-    };
+  const visible = useMemo(() => pickVisible(results), [results]);
+  const open = visible.length > 0;
 
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+  const closeResults = useCallback(() => {
+    setResults([]);
+    setHasSearched(false);
+    setActiveIndex(-1);
   }, []);
 
-  const handleSearch = useCallback(
-    debounce(async (searchQuery: string) => {
-      if (!searchQuery.trim()) {
-        setResults([]);
-        return;
-      }
+  // Fecha ao clicar fora (o dropdown fica em um portal, fora do wrapper).
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      const target = event.target as Node;
+      if (wrapperRef.current?.contains(target) || dropdownRef.current?.contains(target)) return;
+      closeResults();
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [closeResults]);
 
-      try {
-        setIsLoading(true);
-        setError(null);
-        const searchResults = await searchItems(searchQuery, includePlaylist);
-        setResults(searchResults);
-      } catch (error) {
-        console.error('Search error:', error);
-        setError('Failed to search. Please try again.');
-      } finally {
-        setIsLoading(false);
-      }
-    }, 300),
-    [includePlaylist]
+  // Posiciona o dropdown (fixed) em relacao ao campo, acima ou abaixo conforme o espaco.
+  const updatePosition = useCallback(() => {
+    const input = wrapperRef.current;
+    // Defensivo: o wrapper sempre esta montado quando o dropdown e posicionado.
+    /* v8 ignore next -- @preserve */
+    if (!input) return;
+    const rect = input.getBoundingClientRect();
+    const needed = 260;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const width = Math.min(Math.max(rect.width, 280), window.innerWidth - 16);
+    const left = Math.min(Math.max(8, rect.left), window.innerWidth - width - 8);
+
+    if (spaceBelow < needed && rect.top > spaceBelow) {
+      setPosition({ left, width, bottom: window.innerHeight - rect.top + 6 });
+    } else {
+      setPosition({ left, width, top: rect.bottom + 6 });
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    return () => {
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+    };
+  }, [open, updatePosition]);
+
+  const debouncedSearch = useMemo(
+    () =>
+      debounce(async (searchQuery: string) => {
+        const trimmed = searchQuery.trim();
+        // Defensivo: handleInputChange ja cancela e nao dispara a busca com texto vazio.
+        /* v8 ignore start -- @preserve */
+        if (!trimmed) {
+          setResults([]);
+          setHasSearched(false);
+          setError(null);
+          return;
+        }
+        /* v8 ignore stop -- @preserve */
+
+        latestQueryRef.current = trimmed;
+        try {
+          setIsLoading(true);
+          setError(null);
+          const searchResults = await searchCatalog(trimmed, includePlaylist);
+          if (latestQueryRef.current === trimmed) {
+            setResults(searchResults);
+            setActiveIndex(-1);
+            setHasSearched(true);
+          }
+        } catch {
+          if (latestQueryRef.current === trimmed) {
+            setResults([]);
+            setError(t('searchError'));
+          }
+        } finally {
+          if (latestQueryRef.current === trimmed) {
+            setIsLoading(false);
+          }
+        }
+      }, 300),
+    [includePlaylist, t]
   );
+
+  useEffect(() => {
+    return () => debouncedSearch.cancel();
+  }, [debouncedSearch]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
     setSearchTerm(value);
-    handleSearch(value);
+    if (!value.trim()) {
+      debouncedSearch.cancel();
+      latestQueryRef.current = '';
+      setResults([]);
+      setHasSearched(false);
+      setError(null);
+      setIsLoading(false);
+      return;
+    }
+    debouncedSearch(value);
   };
 
-  const handleItemSelect = (item: SearchItem) => {
+  const handleItemSelect = (item: Source) => {
+    debouncedSearch.cancel();
     onSelect(item);
     setSearchTerm(item.name);
-    setResults([]);
+    closeResults();
+    setError(null);
+  };
+
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!open) return;
+    if (event.key === 'Escape') {
+      event.stopPropagation();
+      closeResults();
+    } else if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setActiveIndex((index) => (index + 1) % visible.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setActiveIndex((index) => (index <= 0 ? visible.length - 1 : index - 1));
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      handleItemSelect(visible[activeIndex >= 0 ? activeIndex : 0]);
+    }
   };
 
   return (
-    <div ref={searchRef} className="relative">
+    <div ref={wrapperRef} className="relative">
       <div className="relative">
         <input
           type="text"
           value={searchTerm}
           onChange={handleInputChange}
+          onKeyDown={handleKeyDown}
+          onFocus={() => open && updatePosition()}
           placeholder={t('searchPlaceholder')}
-          className="w-full py-3 px-4 rounded-xl bg-[#ffffff08] border border-[#ffffff20] text-white placeholder-[#ffffff40]
+          aria-label={t('searchPlaceholder')}
+          aria-expanded={open}
+          aria-autocomplete="list"
+          role="combobox"
+          className="w-full py-3 px-4 pr-12 rounded-xl bg-[#ffffff08] border border-[#ffffff20] text-white placeholder-[#ffffff40]
             focus:outline-none focus:border-[#4ff4f940] focus:ring-2 focus:ring-[#4ff4f940] transition-all duration-300"
         />
         {isLoading && (
@@ -81,34 +198,58 @@ export default function Search({ onSelect, includePlaylist = false }: Props) {
         )}
       </div>
 
-      {results.length > 0 && (
-        <div className="absolute left-0 right-0 mt-2 py-2 bg-[#1a1f2e] border border-[#ffffff20] rounded-xl shadow-lg z-30
-          max-h-[300px] overflow-y-auto custom-scrollbar">
-          {results.map((item) => (
-            <button
-              key={item.id}
-              onClick={() => handleItemSelect(item)}
-              className="w-full px-4 py-3 flex items-center gap-3 hover:bg-[#ffffff08] transition-colors duration-300"
-            >
-              {item.image && (
-                <img
-                  src={item.image}
-                  alt={item.name}
-                  className="w-12 h-12 rounded-lg object-cover flex-shrink-0"
-                />
-              )}
-              <div className="text-left overflow-hidden">
-                <div className="font-medium text-white truncate">{item.name}</div>
-                <div className="text-sm text-[#ffffff60]">
-                  {item.type === 'artist' ? t('selectedArtist') : t('selectedPlaylist')}
+      {open &&
+        position &&
+        createPortal(
+          <div
+            ref={dropdownRef}
+            role="listbox"
+            style={{
+              position: 'fixed',
+              left: position.left,
+              width: position.width,
+              top: position.top,
+              bottom: position.bottom,
+              zIndex: 1000,
+            }}
+            className="p-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-[#141a2b] border border-[#4ff4f940] rounded-xl shadow-[0_12px_40px_rgba(0,0,0,0.6)]"
+          >
+            {visible.map((item, index) => (
+              <button
+                key={`${item.type}-${item.id}`}
+                type="button"
+                role="option"
+                aria-selected={index === activeIndex}
+                onMouseEnter={() => setActiveIndex(index)}
+                onClick={() => handleItemSelect(item)}
+                className={`flex items-center gap-2.5 p-2 rounded-lg text-left transition-colors ${
+                  index === activeIndex ? 'bg-[#4ff4f922]' : 'hover:bg-[#ffffff10]'
+                }`}
+              >
+                {item.image ? (
+                  <img src={item.image} alt="" className="w-10 h-10 rounded-md object-cover flex-shrink-0" />
+                ) : (
+                  <div className="w-10 h-10 rounded-md bg-[#ffffff10] flex items-center justify-center flex-shrink-0 text-[#4ff4f9]">
+                    ♪
+                  </div>
+                )}
+                <div className="min-w-0">
+                  <div className="font-medium text-white truncate text-sm">{item.name}</div>
+                  <div className="text-xs text-[#ffffff70]">
+                    {item.type === 'artist' ? t('selectedArtist') : t('selectedPlaylist')}
+                  </div>
                 </div>
-              </div>
-            </button>
-          ))}
-        </div>
+              </button>
+            ))}
+          </div>,
+          document.body
+        )}
+
+      {!isLoading && hasSearched && results.length === 0 && !error && (
+        <div className="mt-2 text-sm text-[#ffffff70]">{t('noResults')}</div>
       )}
 
       {error && <div className="mt-2 text-red-400 text-sm">{error}</div>}
     </div>
   );
-} 
+}

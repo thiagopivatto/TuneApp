@@ -23,6 +23,11 @@ dist-ssr
 *.sln
 *.sw?
 
+# Supabase CLI (estado local) e relatorios de teste
+supabase/.temp
+supabase/.branches
+coverage
+
 # Environment variables
 .env
 .env.*

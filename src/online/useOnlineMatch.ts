@@ -1,0 +1,485 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { supabase } from '../lib/supabase';
+import { audioEngine } from '../audio/audioEngine';
+import { Question, TrackDetails } from '../types/game';
+import {
+  OnlineMatch,
+  OnlineMatchPlayer,
+  OnlineRoundPublic,
+  OnlineRoundReveal,
+  RANKED_PLAYLISTS,
+  RankedPlaylist,
+} from '../types/online';
+import {
+  advanceOnlineMatchRound,
+  fetchMatchBundle,
+  fetchOnlineRoundReveal,
+  finalizeOnlineMatch,
+  submitOnlineRoundAnswer,
+} from './matchmaking';
+import { GameSummary } from '../game/summary';
+import { LastResult, PlayerState, RoundAnswer, RoundRecord } from '../game/gameReducer';
+import { reactionFor } from '../game/scoring';
+import { REVEAL_MS } from '../game/rules';
+import { useAuth } from '../context/AuthContext';
+
+export type OnlinePhase = 'loading' | 'countdown' | 'question' | 'reveal' | 'finished';
+
+export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary) => void) {
+  const auth = useAuth();
+
+  const [phase, setPhase] = useState<OnlinePhase>('loading');
+  const [countdown, setCountdown] = useState(3);
+  const [match, setMatch] = useState<OnlineMatch | null>(null);
+  const [players, setPlayers] = useState<OnlineMatchPlayer[]>([]);
+  const [rounds, setRounds] = useState<OnlineRoundPublic[]>([]);
+  const [roundIndex, setRoundIndex] = useState(0);
+
+  const [audioStatus, setAudioStatus] = useState<'loading' | 'running' | 'blocked'>('loading');
+  const [buffering, setBuffering] = useState(false);
+  const [timeLeftMs, setTimeLeftMs] = useState(10000);
+  const [myPick, setMyPick] = useState<string | null>(null);
+  const [answeredActors, setAnsweredActors] = useState<string[]>([]);
+  const [reveal, setReveal] = useState<OnlineRoundReveal | null>(null);
+  const [lastResult, setLastResult] = useState<LastResult | null>(null);
+  const [resultSeq, setResultSeq] = useState(0);
+
+  const elapsedRef = useRef(0);
+  const historyRef = useRef<RoundRecord[]>([]);
+  const detailsMapRef = useRef<Record<string, TrackDetails>>({});
+  const channelRef = useRef<RealtimeChannel | null>(null);
+  const revealTriggeredRef = useRef<number>(-1);
+  const finishTriggeredRef = useRef(false);
+  // Espelha `myPick` de forma sincrona: o relogio da rodada (timeout) precisa saber se o jogador
+  // ja respondeu sem depender do fechamento do render em que a rodada comecou.
+  const myPickRef = useRef<string | null>(null);
+
+  const currentRound = rounds[roundIndex] ?? null;
+  const limitMs = currentRound?.limitMs ?? 10000;
+
+  const refreshPlayers = useCallback(async () => {
+    const bundle = await fetchMatchBundle(matchId);
+    if (bundle.players.length > 0) setPlayers(bundle.players);
+    if (bundle.match) setMatch(bundle.match);
+  }, [matchId]);
+
+  /* --------------------- Carregamento inicial + Realtime ------------------ */
+  useEffect(() => {
+    let active = true;
+    void fetchMatchBundle(matchId).then((bundle) => {
+      if (!active || !bundle.match) return;
+      setMatch(bundle.match);
+      setPlayers(bundle.players);
+      setRounds(bundle.rounds);
+      setRoundIndex(bundle.match.currentRound ?? 0);
+      bundle.rounds.slice(0, 3).forEach((r) => audioEngine.preload(r.previewUrl));
+      if (bundle.rounds[0]) void audioEngine.warm(bundle.rounds[0].previewUrl);
+      setPhase('countdown');
+    });
+
+    if (!supabase) return;
+    const channel = supabase
+      .channel(`match-play:${matchId}`)
+      .on('broadcast', { event: 'player_answered' }, ({ payload }) => {
+        const actor = String((payload as { actorKey?: string })?.actorKey ?? '');
+        if (actor) {
+          setAnsweredActors((prev) => (prev.includes(actor) ? prev : [...prev, actor]));
+        }
+      })
+      .on('broadcast', { event: 'round_reveal' }, ({ payload }) => {
+        const data = payload as { roundIndex: number; reveal: OnlineRoundReveal };
+        if (data && typeof data.roundIndex === 'number') {
+          // Sempre a versao mais recente: o canal e registrado uma unica vez por partida.
+          applyRevealRef.current(data.reveal);
+        }
+      })
+      .on('broadcast', { event: 'round_advance' }, ({ payload }) => {
+        const nextIdx = Number((payload as { nextRound?: number })?.nextRound ?? 0);
+        moveToRoundRef.current(nextIdx);
+      })
+      .subscribe();
+
+    channelRef.current = channel;
+    return () => {
+      active = false;
+      channelRef.current = null;
+      audioEngine.stopAll();
+      if (supabase) void supabase.removeChannel(channel);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matchId]);
+
+  /* -------------------------- Contagem inicial ---------------------------- */
+  useEffect(() => {
+    if (phase !== 'countdown') return;
+    if (countdown > 0) {
+      const id = setTimeout(() => setCountdown((c) => c - 1), 850);
+      return () => clearTimeout(id);
+    }
+    const id = setTimeout(() => setPhase('question'), 400);
+    return () => clearTimeout(id);
+  }, [phase, countdown]);
+
+  /* -------------------- Revelacao e Historico da Rodada ------------------- */
+  const applyReveal = useCallback(
+    (rev: OnlineRoundReveal) => {
+      // Revelacao ja aplicada (ex.: broadcast do outro jogador chegando depois da nossa).
+      if (revealTriggeredRef.current === rev.roundIndex && phase === 'reveal') return;
+      revealTriggeredRef.current = rev.roundIndex;
+      setReveal(rev);
+      setPhase('reveal');
+      void refreshPlayers();
+
+      const rd = rounds[rev.roundIndex];
+      if (rd) {
+        detailsMapRef.current[rd.trackId] = {
+          albumTitle: rev.albumTitle,
+          albumCover: rd.coverUrl,
+          year: rev.releaseYear ?? undefined,
+        };
+
+        const qObj: Question = {
+          id: `${rd.trackId}-${rev.roundIndex}`,
+          kind: rd.kind,
+          options: rd.options,
+          correctAnswer: rev.correctAnswer,
+          track: {
+            id: rd.trackId,
+            title: rev.title,
+            preview: rd.previewUrl,
+            artist: { id: '0', name: rev.artistName },
+            album: { id: '0', title: rev.albumTitle, cover: rd.coverUrl },
+            rank: 0,
+          },
+        };
+
+        const mappedAnswers: RoundAnswer[] = players.map((p, idx) => {
+          const found = rev.answers.find((a) => a.actorKey === p.actorKey);
+          return {
+            playerId: idx,
+            answer: found?.answer ?? null,
+            correct: Boolean(found?.correct),
+            timedOut: !found || found.answer === null,
+            points: Number(found?.points ?? 0),
+            multiplier: Number(found?.multiplier ?? 1),
+            timeLeftMs: Math.max(0, rd.limitMs - Number(found?.elapsedMs ?? rd.limitMs)),
+            elapsedMs: Number(found?.elapsedMs ?? rd.limitMs),
+          };
+        });
+
+        const existingIdx = historyRef.current.findIndex((h) => h.question.id === qObj.id);
+        if (existingIdx >= 0) {
+          historyRef.current[existingIdx] = { question: qObj, answers: mappedAnswers };
+        } else {
+          historyRef.current.push({ question: qObj, answers: mappedAnswers });
+        }
+
+        const myEntry = rev.answers.find((a) => a.actorKey === auth.actorKey);
+        const myIndex = Math.max(0, players.findIndex((p) => p.actorKey === auth.actorKey));
+        const myCombo = myEntry?.correct ? (players[myIndex]?.combo ?? 0) + 1 : 0;
+        const elapsed = myEntry?.elapsedMs ?? rd.limitMs;
+        const left = Math.max(0, rd.limitMs - elapsed);
+
+        setResultSeq((seq) => {
+          const nextSeq = seq + 1;
+          setLastResult({
+            id: nextSeq,
+            playerId: myIndex,
+            correct: Boolean(myEntry?.correct),
+            timedOut: !myEntry || myEntry.answer === null,
+            points: Number(myEntry?.points ?? 0),
+            multiplier: Number(myEntry?.multiplier ?? 1),
+            combo: myCombo,
+            reaction: reactionFor(
+              Boolean(myEntry?.correct),
+              !myEntry || myEntry.answer === null,
+              left,
+              rd.limitMs,
+              myCombo
+            ),
+          });
+          return nextSeq;
+        });
+      }
+    },
+    [phase, refreshPlayers, rounds, players, auth.actorKey]
+  );
+  const applyRevealRef = useRef(applyReveal);
+  applyRevealRef.current = applyReveal;
+
+  const triggerReveal = useCallback(
+    async (idx: number) => {
+      try {
+        const rev = await fetchOnlineRoundReveal(matchId, idx);
+        applyReveal(rev);
+        await channelRef.current?.send({
+          type: 'broadcast',
+          event: 'round_reveal',
+          payload: { roundIndex: idx, reveal: rev },
+        });
+      } catch {
+        // Outra instancia ja revelou ou rede oscilou.
+      }
+    },
+    [matchId, applyReveal]
+  );
+
+  /* --------------------- Reproducao de Audio + Relogio -------------------- */
+  useEffect(() => {
+    if (phase !== 'question' || !currentRound) return;
+
+    elapsedRef.current = 0;
+    setTimeLeftMs(currentRound.limitMs);
+    setMyPick(null);
+    myPickRef.current = null;
+    setAnsweredActors([]);
+    setReveal(null);
+    setAudioStatus('loading');
+    setBuffering(false);
+
+    rounds.slice(roundIndex + 1, roundIndex + 3).forEach((r) => audioEngine.preload(r.previewUrl));
+
+    let cancelled = false;
+    let clockId: ReturnType<typeof setInterval> | null = null;
+    let lastTick = performance.now();
+    let isBuffering = false;
+    let currentAudio: HTMLAudioElement | null = null;
+
+    const onWaiting = () => {
+      isBuffering = true;
+      if (!cancelled) setBuffering(true);
+    };
+    const onPlaying = () => {
+      isBuffering = false;
+      if (!cancelled) setBuffering(false);
+    };
+
+    audioEngine.stopAll();
+    void audioEngine
+      .prepare(currentRound.previewUrl)
+      .then(async (audio) => {
+        if (cancelled) return;
+        currentAudio = audio;
+        audio.addEventListener('waiting', onWaiting);
+        audio.addEventListener('playing', onPlaying);
+        await audioEngine.play(audio);
+        if (cancelled) return;
+        setAudioStatus('running');
+        lastTick = performance.now();
+        clockId = setInterval(() => {
+          const now = performance.now();
+          const dt = now - lastTick;
+          lastTick = now;
+          if (isBuffering) return;
+          elapsedRef.current = Math.min(currentRound.limitMs, elapsedRef.current + dt);
+          const remaining = Math.max(0, currentRound.limitMs - elapsedRef.current);
+          setTimeLeftMs(remaining);
+          if (remaining <= 0) {
+            if (clockId) clearInterval(clockId);
+            void handleTimeout(roundIndex, currentRound.limitMs);
+          }
+        }, 16);
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const blocked = err instanceof DOMException && err.name === 'NotAllowedError';
+        setAudioStatus(blocked ? 'blocked' : 'running');
+      });
+
+    return () => {
+      cancelled = true;
+      if (clockId) clearInterval(clockId);
+      if (currentAudio) {
+        currentAudio.removeEventListener('waiting', onWaiting);
+        currentAudio.removeEventListener('playing', onPlaying);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, roundIndex, currentRound?.trackId]);
+
+  const handleTimeout = async (idx: number, maxMs: number) => {
+    if (myPickRef.current === null) {
+      try {
+        await submitOnlineRoundAnswer({
+          matchId,
+          roundIndex: idx,
+          actorKey: auth.actorKey,
+          answer: null,
+          clientElapsedMs: maxMs,
+        });
+      } catch {
+        // Ignora se ja submeteu.
+      }
+    }
+    await triggerReveal(idx);
+  };
+
+  const selectOption = useCallback(
+    async (option: string) => {
+      if (phase !== 'question' || !currentRound || myPick !== null) return;
+      const snapMs = Math.round(elapsedRef.current);
+      setMyPick(option);
+      myPickRef.current = option;
+      setAnsweredActors((prev) => (prev.includes(auth.actorKey) ? prev : [...prev, auth.actorKey]));
+
+      void channelRef.current?.send({
+        type: 'broadcast',
+        event: 'player_answered',
+        payload: { actorKey: auth.actorKey },
+      });
+
+      try {
+        const res = await submitOnlineRoundAnswer({
+          matchId,
+          roundIndex,
+          actorKey: auth.actorKey,
+          answer: option,
+          clientElapsedMs: snapMs,
+        });
+        if (res.allAnswered) {
+          await triggerReveal(roundIndex);
+        }
+      } catch {
+        // Falha pontual de rede.
+      }
+    },
+    [phase, currentRound, myPick, auth.actorKey, matchId, roundIndex, triggerReveal]
+  );
+
+  /* ---------------------- Avanco de Rodada e Finalizacao ------------------ */
+  const moveToRound = useCallback(
+    (nextIdx: number) => {
+      if (nextIdx >= rounds.length) {
+        if (finishTriggeredRef.current) return;
+        finishTriggeredRef.current = true;
+        setPhase('finished');
+        audioEngine.stopAll();
+
+        void (async () => {
+          const finalPlayers = await finalizeOnlineMatch(matchId);
+          await auth.refreshProfile();
+          auth.setPresenceActivity('online');
+
+          const effectivePlayers = finalPlayers.length > 0 ? finalPlayers : players;
+          const playerStates: PlayerState[] = effectivePlayers.map((p, idx) => ({
+            id: idx,
+            name: p.displayName,
+            score: p.score,
+            combo: p.combo,
+            bestCombo: p.bestCombo,
+            correct: p.correct,
+            wrong: Math.max(0, rounds.length - p.correct),
+            answered: rounds.length,
+            lives: 0,
+            powerUps: { fifty: 0, skip: 0, time: 0, double: 0 },
+            doubleNext: false,
+            fastestMs: p.fastestMs,
+          }));
+
+          const plKey = match?.playlist;
+          const prevMatches =
+            plKey && RANKED_PLAYLISTS.includes(plKey as RankedPlaylist)
+              ? auth.ratings[plKey as RankedPlaylist].matchesPlayed
+              : 0;
+
+          const src = match?.selectedSource ?? { id: '0', type: 'chart', name: 'Online Match' };
+          const summary: GameSummary = {
+            session: {
+              source: src,
+              label: src.name,
+              image: src.image,
+              settings: {
+                mode: match?.mode ?? 'classic',
+                difficulty: match?.difficulty ?? 'medium',
+                questionsCount: rounds.length,
+                multiplayer: 'duel',
+                playerNames: effectivePlayers.map((p) => p.displayName),
+              },
+              questions: historyRef.current.map((h) => h.question),
+              spares: [],
+            },
+            players: playerStates,
+            history: historyRef.current,
+            perfect: false,
+            perfectBonus: 0,
+            winnerId: effectivePlayers.findIndex((p) => p.placement === 1),
+            totalQuestions: rounds.length,
+            details: detailsMapRef.current,
+            online: {
+              matchId,
+              code: match?.code ?? '',
+              playlist: match?.playlist ?? 'casual',
+              isRanked: Boolean(match?.isRanked),
+              selfActorKey: auth.actorKey,
+              players: effectivePlayers,
+              matchesPlayedAfter: prevMatches + 1,
+            },
+          };
+
+          onFinish(summary);
+        })();
+        return;
+      }
+
+      setRoundIndex((cur) => (cur < nextIdx ? nextIdx : cur));
+      setPhase('question');
+    },
+    [rounds.length, matchId, auth, players, match, onFinish]
+  );
+  const moveToRoundRef = useRef(moveToRound);
+  moveToRoundRef.current = moveToRound;
+
+  const requestNextRound = useCallback(async () => {
+    const nextIdx = roundIndex + 1;
+    if (nextIdx < rounds.length) {
+      await advanceOnlineMatchRound(matchId, nextIdx);
+    }
+    await channelRef.current?.send({
+      type: 'broadcast',
+      event: 'round_advance',
+      payload: { nextRound: nextIdx },
+    });
+    moveToRound(nextIdx);
+  }, [roundIndex, rounds.length, matchId, moveToRound]);
+
+  useEffect(() => {
+    if (phase !== 'reveal') return;
+    const id = setTimeout(() => {
+      if (!match || match.hostActorKey === auth.actorKey || roundIndex + 1 >= rounds.length) {
+        void requestNextRound();
+      }
+    }, REVEAL_MS);
+    return () => clearTimeout(id);
+  }, [phase, match, auth.actorKey, roundIndex, rounds.length, requestNextRound]);
+
+  const resumeBlockedAudio = useCallback(async () => {
+    if (!currentRound) return;
+    const audio = await audioEngine.prepare(currentRound.previewUrl);
+    await audioEngine.play(audio);
+    setAudioStatus('running');
+  }, [currentRound]);
+
+  return {
+    phase,
+    countdown,
+    match,
+    players,
+    rounds,
+    roundIndex,
+    currentRound,
+    limitMs,
+    timeLeftMs,
+    audioStatus,
+    buffering,
+    myPick,
+    answeredActors,
+    reveal,
+    lastResult,
+    resultSeq,
+    getElapsed: () => elapsedRef.current,
+    selectOption,
+    requestNextRound,
+    resumeBlockedAudio,
+  };
+}

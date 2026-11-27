@@ -1,0 +1,60 @@
+import { useEffect } from 'react';
+import { useReducedMotion } from 'framer-motion';
+import { audioEngine } from '../audio/audioEngine';
+
+/**
+ * Fundo animado com orbes de gradiente. Alem de flutuar, o brilho reage aos graves da
+ * musica: a energia (0..1) e publicada na variavel CSS `--bass` do <html>, que outros
+ * componentes (capa, orbes) usam para "pulsar" no ritmo.
+ */
+export default function Background() {
+  const reduceMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (reduceMotion) return;
+    const root = document.documentElement;
+    let raf = 0;
+    let level = 0;
+    let data: Uint8Array | null = null;
+
+    const tick = () => {
+      const analyser = audioEngine.getAnalyser();
+      let target = 0;
+      if (analyser) {
+        if (!data || data.length !== analyser.frequencyBinCount) {
+          data = new Uint8Array(analyser.frequencyBinCount);
+        }
+        analyser.getByteFrequencyData(data);
+        let sum = 0;
+        const bins = Math.min(5, data.length);
+        for (let i = 0; i < bins; i++) sum += data[i];
+        target = bins > 0 ? Math.min(1, Math.pow(sum / bins / 255, 1.6) * 1.4) : 0;
+      }
+      level += (target - level) * 0.25;
+      root.style.setProperty('--bass', level.toFixed(3));
+      raf = requestAnimationFrame(tick);
+    };
+
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      root.style.setProperty('--bass', '0');
+    };
+  }, [reduceMotion]);
+
+  const pulse = { transform: 'scale(calc(1 + var(--bass, 0) * 0.35))', transition: 'transform 80ms linear' };
+
+  return (
+    <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-gradient-to-br from-[#0f1729] via-[#0a0f1d] to-[#1a0f2e]">
+      <div className="absolute -top-[10%] -left-[8%] w-[45vmax] h-[45vmax]" style={pulse}>
+        <div className="orb w-full h-full bg-[#4facff]" />
+      </div>
+      <div className="absolute -bottom-[15%] -right-[10%] w-[50vmax] h-[50vmax]" style={pulse}>
+        <div className="orb w-full h-full bg-[#9c6fff]" style={{ animationDelay: '-6s' }} />
+      </div>
+      <div className="absolute top-[35%] left-[40%] w-[28vmax] h-[28vmax]" style={pulse}>
+        <div className="orb w-full h-full bg-[#4ff4f9] opacity-20" style={{ animationDelay: '-11s' }} />
+      </div>
+    </div>
+  );
+}

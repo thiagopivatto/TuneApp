@@ -1,0 +1,646 @@
+// Testes de regressao da tela de fim de jogo (GameOver).
+import { act, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import GameOver from '../../src/components/GameOver';
+import { setReducedMotion } from '../mocks/motionState';
+import {
+  makeDetails,
+  makeGameState,
+  makeOnlineMeta,
+  makeOnlinePlayer,
+  makePlayerState,
+  makeRecord,
+  makeRound,
+  makeRoundAnswer,
+  makeSession,
+  makeSettings,
+  makeSummary,
+  renderWithProviders,
+} from '../helpers/g7-fixtures';
+import { buildSummary } from '../../src/game/summary';
+import type { GameSummary } from '../../src/game/summary';
+import { recordGame, loadProgress } from '../../src/storage/progress';
+import { ACHIEVEMENTS } from '../../src/game/achievements';
+import type { AchievementDef } from '../../src/game/achievements';
+import { playFinishSound } from '../../src/utils/sound';
+
+vi.mock('../../src/utils/sound', () => ({ playFinishSound: vi.fn() }));
+
+// Confete falso: expoe a chave/quantidade para validar quando a explosao e disparada.
+vi.mock('../../src/components/game/Confetti', () => ({
+  default: ({ burstKey, amount }: { burstKey: number; amount?: number }) => (
+    <div data-testid="confetti" data-burst={burstKey} data-amount={amount} />
+  ),
+}));
+
+// Permite adicionar conquistas "sinteticas" (ex.: sem icone) mantendo as reais.
+vi.mock('../../src/game/achievements', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/game/achievements')>();
+  return { ...actual, ACHIEVEMENTS: [...actual.ACHIEVEMENTS] };
+});
+
+const clientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight');
+const clientWidth = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientWidth');
+
+beforeAll(() => {
+  // O PagedGrid mede o container; no jsdom tudo e 0, entao damos um tamanho generoso.
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { configurable: true, get: () => 1000 });
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => 1000 });
+});
+
+afterAll(() => {
+  if (clientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', clientHeight);
+  if (clientWidth) Object.defineProperty(HTMLElement.prototype, 'clientWidth', clientWidth);
+});
+
+beforeEach(() => {
+  setReducedMotion(true);
+});
+
+interface RenderOptions {
+  summary?: GameSummary;
+  record?: ReturnType<typeof makeRecord>;
+  withInspect?: boolean;
+}
+
+function renderGameOver({ summary = makeSummary(), record = makeRecord(), withInspect = false }: RenderOptions = {}) {
+  const onPlayAgain = vi.fn();
+  const onBackToHome = vi.fn();
+  const onInspectProfile = vi.fn();
+  const utils = renderWithProviders(
+    <GameOver
+      summary={summary}
+      record={record}
+      onPlayAgain={onPlayAgain}
+      onBackToHome={onBackToHome}
+      onInspectProfile={withInspect ? onInspectProfile : undefined}
+    />
+  );
+  return { ...utils, onPlayAgain, onBackToHome, onInspectProfile };
+}
+
+function multiSummary(
+  multiplayer: 'duel' | 'turns',
+  scores: [number, number],
+  overrides: Partial<GameSummary> = {}
+): GameSummary {
+  const settings = makeSettings({ multiplayer, playerNames: ['Alice', 'Bob'] });
+  const session = makeSession({ settings });
+  const winnerId = scores[0] === scores[1] ? null : scores[0] > scores[1] ? 0 : 1;
+  return makeSummary({
+    session,
+    players: [
+      makePlayerState(0, { score: scores[0], correct: 2, answered: 3, bestCombo: 2 }),
+      makePlayerState(1, { score: scores[1], correct: 1, answered: 3, bestCombo: 1 }),
+    ],
+    history: [
+      makeRound(session.questions[0], [
+        makeRoundAnswer({ playerId: 0, points: 300 }),
+        makeRoundAnswer({ playerId: 1, correct: false, points: 0 }),
+      ]),
+    ],
+    winnerId,
+    ...overrides,
+  });
+}
+
+describe('GameOver - solo', () => {
+  it('mostra titulo, rotulo da fonte, modo e dificuldade', () => {
+    renderGameOver();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Game Over');
+    expect(screen.getByText('Minha Lista · Classic · Medium')).toBeInTheDocument();
+  });
+
+  it('mostra pontuacao final, acertos, precisao e melhor combo', () => {
+    renderGameOver();
+    expect(screen.getByText('Final score')).toBeInTheDocument();
+    expect(screen.getByText('1234')).toBeInTheDocument();
+    expect(screen.getByText('2/3')).toBeInTheDocument(); // acertos/total
+    expect(screen.getByText('Correct')).toBeInTheDocument();
+    expect(screen.getByText('67%')).toBeInTheDocument(); // round(2/3*100)
+    expect(screen.getByText('🔥 2')).toBeInTheDocument();
+    expect(screen.getByText('Best combo')).toBeInTheDocument();
+  });
+
+  it('precisao e 0% quando nenhuma pergunta foi respondida', () => {
+    renderGameOver({
+      summary: makeSummary({ players: [makePlayerState(0, { score: 0, correct: 0, answered: 0 })], history: [], totalQuestions: 0 }),
+    });
+    expect(screen.getByText('0%')).toBeInTheDocument();
+    expect(screen.getByText('0/0')).toBeInTheDocument();
+  });
+
+  it('modo sobrevivencia troca o rotulo para "Songs survived"', () => {
+    const session = makeSession({ settings: makeSettings({ mode: 'survival', difficulty: 'hard' }) });
+    renderGameOver({ summary: makeSummary({ session }) });
+    expect(screen.getByText('Songs survived')).toBeInTheDocument();
+    expect(screen.queryByText('Correct')).not.toBeInTheDocument();
+    expect(screen.getByText('Minha Lista · Survival · Hard')).toBeInTheDocument();
+  });
+
+  it('exibe selo de novo recorde e nao mostra o melhor pessoal anterior', () => {
+    renderGameOver({ record: makeRecord({ newRecord: true, previousBest: 900 }) });
+    expect(screen.getByText('🏆 New record!')).toBeInTheDocument();
+    expect(screen.queryByText(/Personal best/)).not.toBeInTheDocument();
+  });
+
+  it('sem recorde: mostra o melhor pessoal anterior quando maior que 0', () => {
+    renderGameOver({ record: makeRecord({ newRecord: false, previousBest: 2500 }) });
+    expect(screen.queryByText(/New record!/)).not.toBeInTheDocument();
+    expect(screen.getByText('Personal best: 2500')).toBeInTheDocument();
+  });
+
+  it('sem recorde e sem melhor anterior: nao mostra a linha de melhor pessoal', () => {
+    renderGameOver({ record: makeRecord({ newRecord: false, previousBest: 0 }) });
+    expect(screen.queryByText(/Personal best/)).not.toBeInTheDocument();
+  });
+
+  it('exibe a posicao no ranking local apenas quando existe', () => {
+    const { unmount } = renderGameOver({ record: makeRecord({ rank: 3 }) });
+    expect(screen.getByText('Local ranking: #3')).toBeInTheDocument();
+    unmount();
+    renderGameOver({ record: makeRecord({ rank: null }) });
+    expect(screen.queryByText(/Local ranking/)).not.toBeInTheDocument();
+  });
+
+  it('exibe o bonus de partida perfeita apenas quando perfect', () => {
+    const { unmount } = renderGameOver({ summary: makeSummary({ perfect: true, perfectBonus: 500 }) });
+    expect(screen.getByText('💎 Perfect game! +500')).toBeInTheDocument();
+    unmount();
+    renderGameOver({ summary: makeSummary({ perfect: false }) });
+    expect(screen.queryByText(/Perfect game/)).not.toBeInTheDocument();
+  });
+
+  it('exibe o selo de nivel apenas quando subiu de nivel', () => {
+    const { unmount } = renderGameOver({ record: makeRecord({ levelBefore: 2, levelAfter: 3 }) });
+    expect(screen.getByText('⭐ Level 3 reached!')).toBeInTheDocument();
+    unmount();
+    renderGameOver({ record: makeRecord({ levelBefore: 2, levelAfter: 2 }) });
+    expect(screen.queryByText(/reached!/)).not.toBeInTheDocument();
+  });
+
+  it('a pontuacao final sobe animada de 0 ate o valor (sem reduced motion)', () => {
+    setReducedMotion(false);
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'performance', 'Date'],
+    });
+    renderGameOver();
+    expect(screen.queryByText('1234')).not.toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(1500);
+    });
+    expect(screen.getByText('1234')).toBeInTheDocument();
+  });
+});
+
+describe('GameOver - efeitos de entrada (som e confete)', () => {
+  it('solo com novo recorde: toca som de comemoracao e dispara confete (130 pecas)', () => {
+    renderGameOver({ record: makeRecord({ newRecord: true }) });
+    expect(playFinishSound).toHaveBeenCalledTimes(1);
+    expect(playFinishSound).toHaveBeenCalledWith(70, false, true);
+    const confetti = screen.getByTestId('confetti');
+    expect(confetti).toHaveAttribute('data-burst', '1');
+    expect(confetti).toHaveAttribute('data-amount', '130');
+  });
+
+  it('solo sem recorde mas com precisao >= 70%: comemora', () => {
+    const summary = makeSummary({
+      players: [makePlayerState(0, { score: 500, correct: 7, answered: 10 })],
+    });
+    renderGameOver({ summary, record: makeRecord({ newRecord: false }) });
+    expect(playFinishSound).toHaveBeenCalledWith(70, false, true);
+    expect(screen.getByTestId('confetti')).toHaveAttribute('data-burst', '1');
+  });
+
+  it('solo sem recorde e precisao < 70%: nao comemora e nao ha confete', () => {
+    renderGameOver({ record: makeRecord({ newRecord: false }) }); // 2/3 = 67%
+    expect(playFinishSound).toHaveBeenCalledWith(70, false, false);
+    expect(screen.getByTestId('confetti')).toHaveAttribute('data-burst', '0');
+  });
+
+  it('respeita volume e mudo salvos ao tocar o som final', () => {
+    localStorage.setItem('volume', '35');
+    localStorage.setItem('isMuted', 'true');
+    renderGameOver();
+    expect(playFinishSound).toHaveBeenCalledWith(35, true, false);
+  });
+
+  it('multijogador local com vencedor comemora com 160 pecas de confete', () => {
+    renderGameOver({ summary: multiSummary('duel', [500, 200]) });
+    expect(playFinishSound).toHaveBeenCalledWith(70, false, true);
+    const confetti = screen.getByTestId('confetti');
+    expect(confetti).toHaveAttribute('data-burst', '1');
+    expect(confetti).toHaveAttribute('data-amount', '160');
+  });
+
+  it('multijogador local empatado nao comemora', () => {
+    renderGameOver({ summary: multiSummary('turns', [300, 300]) });
+    expect(playFinishSound).toHaveBeenCalledWith(70, false, false);
+    expect(screen.getByTestId('confetti')).toHaveAttribute('data-burst', '0');
+  });
+
+  it('toca o som somente uma vez, mesmo apos re-render', () => {
+    const { rerender } = renderGameOver();
+    rerender(<div />);
+    expect(playFinishSound).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GameOver - multijogador local', () => {
+  it('vencedor: titulo "<nome> wins!", coroa e cartoes de cada jogador', () => {
+    renderGameOver({ summary: multiSummary('duel', [500, 200]) });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Alice wins!');
+    expect(screen.getByText('Alice')).toBeInTheDocument();
+    expect(screen.getByText('Bob')).toBeInTheDocument();
+    expect(screen.getByText('500')).toBeInTheDocument();
+    expect(screen.getByText('200')).toBeInTheDocument();
+    expect(screen.getAllByText('👑')).toHaveLength(1);
+    // O resumo solo nao aparece em multijogador.
+    expect(screen.queryByText('Final score')).not.toBeInTheDocument();
+  });
+
+  it('o segundo jogador pode vencer', () => {
+    renderGameOver({ summary: multiSummary('turns', [100, 400]) });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Bob wins!');
+  });
+
+  it('empate: titulo "It\'s a tie!" e nenhuma coroa', () => {
+    renderGameOver({ summary: multiSummary('duel', [300, 300]) });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent("It's a tie!");
+    expect(screen.queryByText('👑')).not.toBeInTheDocument();
+  });
+
+  it('historico mostra o nome do jogador em cada resposta', () => {
+    renderGameOver({ summary: multiSummary('duel', [500, 200]) });
+    expect(screen.getByText('Alice:')).toBeInTheDocument();
+    expect(screen.getByText('Bob:')).toBeInTheDocument();
+  });
+
+  it('resumo gerado por buildSummary (integracao) mantem o vencedor', () => {
+    const base = multiSummary('duel', [0, 0]);
+    const state = makeGameState({
+      settings: base.session.settings,
+      players: [makePlayerState(0, { score: 100 }), makePlayerState(1, { score: 900 })],
+      history: base.history,
+    });
+    renderGameOver({ summary: buildSummary(state, base.session) });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Bob wins!');
+  });
+});
+
+describe('GameOver - sem reduced motion', () => {
+  it('multijogador local e conquistas renderizam o mesmo conteudo com animacoes ativas', () => {
+    setReducedMotion(false);
+    renderGameOver({
+      summary: multiSummary('duel', [500, 200]),
+      record: makeRecord({ newAchievements: ['first_game'] }),
+    });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Alice wins!');
+    expect(screen.getByText('500')).toBeInTheDocument();
+    expect(screen.getByText('First Notes')).toBeInTheDocument();
+  });
+});
+
+describe('GameOver - historico de musicas', () => {
+  it('lista musica, artista e album com a resposta de cada rodada', () => {
+    renderGameOver();
+    expect(screen.getByText('Songs Played')).toBeInTheDocument();
+    expect(screen.getByText('Song 1')).toBeInTheDocument();
+    expect(screen.getByText('Artist 1')).toBeInTheDocument();
+    expect(screen.getByText('Album 1')).toBeInTheDocument();
+    expect(screen.getByText('+280')).toBeInTheDocument();
+    expect(screen.getByText('· 3.210s')).toBeInTheDocument();
+  });
+
+  it('erro mostra "Missed" e timeout mostra "Time\'s up!" sem tempo', () => {
+    renderGameOver();
+    expect(screen.getByText('Missed')).toBeInTheDocument();
+    const timeUp = screen.getByText("Time's up!");
+    // Resposta com timeout nao exibe o tempo decorrido.
+    expect(timeUp.textContent).toBe("Time's up!");
+    expect(within(timeUp).queryByText(/s$/)).not.toBeInTheDocument();
+  });
+
+  it('usa album e ano dos detalhes quando disponiveis', () => {
+    const base = makeSummary();
+    renderGameOver({
+      summary: makeSummary({
+        details: { t1: makeDetails({ albumTitle: 'Album Oficial', year: 2005 }) },
+        history: base.history,
+      }),
+    });
+    expect(screen.getByText('Album Oficial · 2005')).toBeInTheDocument();
+    expect(screen.queryByText('Album 1')).not.toBeInTheDocument();
+  });
+
+  it('detalhes sem album/ano caem para o album da faixa e omitem o ano', () => {
+    renderGameOver({
+      summary: makeSummary({ details: { t1: { year: undefined, albumTitle: undefined } } }),
+    });
+    expect(screen.getByText('Album 1')).toBeInTheDocument();
+  });
+
+  it('mostra no maximo 2 respostas por rodada', () => {
+    const session = makeSession();
+    const history = [
+      makeRound(session.questions[0], [
+        makeRoundAnswer({ playerId: 0, points: 111 }),
+        makeRoundAnswer({ playerId: 1, points: 222 }),
+        makeRoundAnswer({ playerId: 2, points: 333 }),
+      ]),
+    ];
+    renderGameOver({ summary: makeSummary({ session, history }) });
+    expect(screen.getByText('+111')).toBeInTheDocument();
+    expect(screen.getByText('+222')).toBeInTheDocument();
+    expect(screen.queryByText('+333')).not.toBeInTheDocument();
+  });
+
+  it('em solo nao prefixa o nome do jogador nas respostas', () => {
+    renderGameOver();
+    expect(screen.queryByText('Alice:')).not.toBeInTheDocument();
+  });
+});
+
+describe('GameOver - conquistas', () => {
+  it('lista conquistas desbloqueadas com nome, icone e descricao no title', () => {
+    renderGameOver({ record: makeRecord({ newAchievements: ['first_game'] }) });
+    expect(screen.getByText('Achievement unlocked!')).toBeInTheDocument();
+    const item = screen.getByText('First Notes');
+    expect(item).toHaveAttribute('title', 'Finish your first game.');
+    expect(item).toHaveTextContent('🎵');
+  });
+
+  it('ignora ids de conquistas desconhecidos', () => {
+    renderGameOver({ record: makeRecord({ newAchievements: ['nao_existe'] }) });
+    expect(screen.queryByText('Achievement unlocked!')).not.toBeInTheDocument();
+  });
+
+  it('nao mostra o bloco quando nao ha conquistas novas', () => {
+    renderGameOver();
+    expect(screen.queryByText('Achievement unlocked!')).not.toBeInTheDocument();
+  });
+
+  it('conquista sem icone usa o icone padrao de medalha', () => {
+    const synthetic = { id: 'sem_icone', check: () => false } as unknown as AchievementDef;
+    ACHIEVEMENTS.push(synthetic);
+    try {
+      renderGameOver({ record: makeRecord({ newAchievements: ['sem_icone'] }) });
+      expect(screen.getByText('🏅')).toBeInTheDocument();
+    } finally {
+      ACHIEVEMENTS.splice(ACHIEVEMENTS.indexOf(synthetic), 1);
+    }
+  });
+
+  it('conquistas aparecem tambem em multijogador local', () => {
+    renderGameOver({
+      summary: multiSummary('duel', [500, 200]),
+      record: makeRecord({ newAchievements: ['first_game', 'duelist'] }),
+    });
+    expect(screen.getByText('First Notes')).toBeInTheDocument();
+    expect(screen.getByText('Duelist')).toBeInTheDocument();
+  });
+});
+
+describe('GameOver - botoes', () => {
+  it('"Play Again" e "Back to Home" chamam os callbacks', async () => {
+    const user = userEvent.setup();
+    const { onPlayAgain, onBackToHome } = renderGameOver();
+    await user.click(screen.getByRole('button', { name: 'Play Again' }));
+    expect(onPlayAgain).toHaveBeenCalledTimes(1);
+    expect(onBackToHome).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Back to Home' }));
+    expect(onBackToHome).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('GameOver - partida online', () => {
+  function onlineSummary(meta = makeOnlineMeta(), overrides: Partial<GameSummary> = {}): GameSummary {
+    const session = makeSession({ settings: makeSettings({ multiplayer: 'solo' }) });
+    return makeSummary({ session, online: meta, ...overrides });
+  }
+
+  it('vitoria do proprio jogador: titulo "Victory!" e botao "Find Next Match"', async () => {
+    const user = userEvent.setup();
+    const { onPlayAgain } = renderGameOver({ summary: onlineSummary() });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Victory!');
+    await user.click(screen.getByRole('button', { name: 'Find Next Match' }));
+    expect(onPlayAgain).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Play Again' })).not.toBeInTheDocument();
+    expect(playFinishSound).toHaveBeenCalledWith(70, false, true);
+    expect(screen.getByTestId('confetti')).toHaveAttribute('data-amount', '160');
+  });
+
+  it('derrota: titulo com o nome do vencedor e sem comemoracao', () => {
+    const meta = makeOnlineMeta({
+      players: [
+        makeOnlinePlayer({ placement: 2 }),
+        makeOnlinePlayer({ actorKey: 'u:rival', userId: 'rival', displayName: 'Rival', placement: 1 }),
+      ],
+    });
+    renderGameOver({ summary: onlineSummary(meta) });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Rival wins!');
+    expect(playFinishSound).toHaveBeenCalledWith(70, false, false);
+    expect(screen.getByTestId('confetti')).toHaveAttribute('data-burst', '0');
+  });
+
+  it('sem nenhum primeiro lugar: titulo generico "Game Over"', () => {
+    const meta = makeOnlineMeta({
+      players: [
+        makeOnlinePlayer({ placement: 2 }),
+        makeOnlinePlayer({ actorKey: 'u:rival', userId: 'rival', displayName: 'Rival', placement: 3 }),
+      ],
+    });
+    renderGameOver({ summary: onlineSummary(meta) });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Game Over');
+  });
+
+  it('jogador proprio ausente da lista: nao comemora e nao mostra o banner de rank', () => {
+    const meta = makeOnlineMeta({ selfActorKey: 'u:fantasma' });
+    renderGameOver({ summary: onlineSummary(meta) });
+    expect(playFinishSound).toHaveBeenCalledWith(70, false, false);
+    expect(screen.queryByText(/Season Reward/)).not.toBeInTheDocument();
+    // Ainda existe um vencedor (placement 1), logo o titulo cita o nome dele.
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Eu wins!');
+  });
+
+  it('ranqueada: mostra RankProgressBanner e emblema de rank de cada jogador', () => {
+    const { container } = renderGameOver({ summary: onlineSummary() });
+    expect(screen.getByText(/Season Reward/)).toBeInTheDocument();
+    expect(screen.getByText('730 MMR (+30)')).toBeInTheDocument();
+    // Emblemas: banner (md, tier 11) + 2 jogadores (xs; tierAfter ?? tierBefore).
+    const gradients = Array.from(container.querySelectorAll('linearGradient')).map((g) => g.getAttribute('id'));
+    expect(gradients).toEqual(expect.arrayContaining(['rk-grad-11-md', 'rk-grad-11-xs', 'rk-grad-10-xs']));
+  });
+
+  it('ranqueada: usa tierBefore quando tierAfter e nulo', () => {
+    const meta = makeOnlineMeta({
+      players: [
+        makeOnlinePlayer({ tierBefore: 7, tierAfter: null }),
+        makeOnlinePlayer({ actorKey: 'u:rival', userId: 'rival', displayName: 'Rival', placement: 2, tierBefore: 3, tierAfter: 4 }),
+      ],
+    });
+    const { container } = renderGameOver({ summary: onlineSummary(meta) });
+    const ids = Array.from(container.querySelectorAll('linearGradient')).map((g) => g.getAttribute('id'));
+    expect(ids).toContain('rk-grad-7-xs');
+    expect(ids).toContain('rk-grad-4-xs');
+  });
+
+  it('nao ranqueada: sem banner/emblema; mostra avatar emoji ou icone para URL http', () => {
+    const meta = makeOnlineMeta({
+      isRanked: false,
+      playlist: 'casual',
+      players: [
+        makeOnlinePlayer({ avatarUrl: '🎸' }),
+        makeOnlinePlayer({
+          actorKey: 'u:rival',
+          userId: 'rival',
+          displayName: 'Rival',
+          placement: 2,
+          avatarUrl: 'https://cdn.test/avatar.png',
+        }),
+      ],
+    });
+    const { container } = renderGameOver({ summary: onlineSummary(meta) });
+    expect(screen.queryByText(/Season Reward/)).not.toBeInTheDocument();
+    expect(container.querySelector('linearGradient')).toBeNull();
+    expect(screen.getByText('🎸')).toBeInTheDocument();
+    expect(screen.getByText('🎧')).toBeInTheDocument();
+  });
+
+  it('mostra colocacao, nome, acertos/total, combo e pontuacao de cada jogador', () => {
+    renderGameOver({ summary: onlineSummary() });
+    expect(screen.getByText('#1')).toBeInTheDocument();
+    expect(screen.getByText('#2')).toBeInTheDocument();
+    expect(screen.getByText('4/3 · 🔥 3')).toBeInTheDocument();
+    expect(screen.getByText('3/3 · 🔥 2')).toBeInTheDocument();
+    expect(screen.getByText('900')).toBeInTheDocument();
+    expect(screen.getByText('700')).toBeInTheDocument();
+  });
+
+  it('colocacao nula e exibida como #1', () => {
+    const meta = makeOnlineMeta({
+      players: [makeOnlinePlayer({ placement: null }), makeOnlinePlayer({ actorKey: 'u:b', userId: null, displayName: 'B', placement: 2 })],
+    });
+    renderGameOver({ summary: onlineSummary(meta) });
+    expect(screen.getByText('#1')).toBeInTheDocument();
+  });
+
+  it('limita a lista a 6 jogadores', () => {
+    const players = Array.from({ length: 8 }, (_, i) =>
+      makeOnlinePlayer({
+        actorKey: `u:${i}`,
+        userId: `id${i}`,
+        displayName: `Jogador${i}`,
+        placement: i + 1,
+        tierBefore: 3,
+        tierAfter: 3,
+      })
+    );
+    renderGameOver({ summary: onlineSummary(makeOnlineMeta({ players, selfActorKey: 'u:0' })), withInspect: true });
+    expect(screen.getByText('Jogador5')).toBeInTheDocument();
+    expect(screen.queryByText('Jogador6')).not.toBeInTheDocument();
+    expect(screen.queryByText('Jogador7')).not.toBeInTheDocument();
+  });
+
+  it('cores de borda: equipes em 2v2, campeao dourado, demais neutros; destaque do proprio jogador', () => {
+    const doubles = makeOnlineMeta({
+      playlist: 'doubles_2v2',
+      players: [
+        makeOnlinePlayer({ team: 0, placement: 1 }),
+        makeOnlinePlayer({ actorKey: 'u:b', userId: 'b', displayName: 'Blue2', team: 0, placement: 1 }),
+        makeOnlinePlayer({ actorKey: 'u:c', userId: 'c', displayName: 'Orange1', team: 1, placement: 2 }),
+      ],
+    });
+    const { container, unmount } = renderGameOver({ summary: onlineSummary(doubles) });
+    const card = (name: string) => screen.getByText(name).closest('div.rounded-xl') as HTMLElement;
+    expect(card('Eu').className).toContain('border-[#38bdf8]');
+    expect(card('Eu').className).toContain('bg-[#4ff4f915]'); // proprio jogador
+    expect(card('Blue2').className).toContain('border-[#38bdf8]');
+    expect(card('Blue2').className).toContain('bg-[#ffffff08]');
+    expect(card('Orange1').className).toContain('border-[#fb923c]');
+    expect(container).toBeTruthy();
+    unmount();
+
+    renderGameOver({ summary: onlineSummary(makeOnlineMeta()) });
+    const duelCard = (name: string) => screen.getByText(name).closest('div.rounded-xl') as HTMLElement;
+    expect(duelCard('Eu').className).toContain('border-[#ffd166]'); // campeao
+    expect(duelCard('Rival').className).toContain('border-[#ffffff18]'); // demais
+  });
+
+  it('perfis clicaveis: botao chama onInspectProfile com o userId', async () => {
+    const user = userEvent.setup();
+    const { onInspectProfile } = renderGameOver({ summary: onlineSummary(), withInspect: true });
+    await user.click(screen.getByRole('button', { name: 'Rival' }));
+    expect(onInspectProfile).toHaveBeenCalledTimes(1);
+    expect(onInspectProfile).toHaveBeenCalledWith('rival');
+    await user.click(screen.getByRole('button', { name: 'Eu' }));
+    expect(onInspectProfile).toHaveBeenLastCalledWith('me');
+  });
+
+  it('sem callback de inspecao, o nome nao e um botao', () => {
+    renderGameOver({ summary: onlineSummary(), withInspect: false });
+    expect(screen.queryByRole('button', { name: 'Rival' })).not.toBeInTheDocument();
+    expect(screen.getByText('Rival')).toBeInTheDocument();
+  });
+
+  it('jogador sem userId (convidado/bot) nao e clicavel mesmo com callback', () => {
+    const meta = makeOnlineMeta({
+      players: [
+        makeOnlinePlayer(),
+        makeOnlinePlayer({ actorKey: 'g:1', userId: null, displayName: 'Convidado', placement: 2 }),
+      ],
+    });
+    renderGameOver({ summary: onlineSummary(meta), withInspect: true });
+    expect(screen.queryByRole('button', { name: 'Convidado' })).not.toBeInTheDocument();
+    expect(screen.getByText('Convidado')).toBeInTheDocument();
+  });
+
+  it('historico online prefixa o nome apenas se o jogador existe no resumo local', () => {
+    const session = makeSession({ settings: makeSettings({ multiplayer: 'solo' }) });
+    const history = [
+      makeRound(session.questions[0], [
+        makeRoundAnswer({ playerId: 0, points: 111 }),
+        makeRoundAnswer({ playerId: 5, points: 222 }), // sem jogador local correspondente
+      ]),
+    ];
+    renderGameOver({ summary: onlineSummary(makeOnlineMeta(), { session, history }) });
+    expect(screen.getByText('Alice:')).toBeInTheDocument();
+    expect(screen.getByText('+222')).toBeInTheDocument();
+    expect(screen.getAllByText(/:$/)).toHaveLength(1);
+  });
+
+  it('nao exibe o resumo solo nem os cartoes locais em partida online', () => {
+    renderGameOver({ summary: onlineSummary() });
+    expect(screen.queryByText('Final score')).not.toBeInTheDocument();
+    expect(screen.queryByText('👑')).not.toBeInTheDocument();
+  });
+});
+
+describe('GameOver - persistencia (integracao com storage/progress)', () => {
+  it('recordGame persiste a partida e o resultado alimenta a tela', () => {
+    const session = makeSession({ settings: makeSettings({ mode: 'classic', difficulty: 'easy' }) });
+    const summary = makeSummary({
+      session,
+      players: [makePlayerState(0, { score: 4200, correct: 3, answered: 3, bestCombo: 3 })],
+      history: [
+        makeRound(session.questions[0], [makeRoundAnswer({ points: 1400 })]),
+        makeRound(session.questions[1], [makeRoundAnswer({ points: 1400 })]),
+        makeRound(session.questions[2], [makeRoundAnswer({ points: 1400 })]),
+      ],
+    });
+    const record = recordGame(summary);
+
+    // Estado salvo no localStorage reflete a partida.
+    const saved = JSON.parse(localStorage.getItem('tuneapp.progress.v1') ?? '{}');
+    expect(saved.gamesPlayed).toBe(1);
+    expect(saved.bestScores['classic:easy']).toBe(4200);
+    expect(loadProgress().totalScore).toBe(4200);
+
+    renderGameOver({ summary, record });
+    expect(screen.getByText('🏆 New record!')).toBeInTheDocument();
+    expect(screen.getByText('Local ranking: #1')).toBeInTheDocument();
+    expect(screen.getByText('⭐ Level 3 reached!')).toBeInTheDocument();
+    expect(screen.getByText('First Notes')).toBeInTheDocument();
+    expect(screen.getByText('4200')).toBeInTheDocument();
+  });
+});

@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { audioEngine } from '../audio/audioEngine';
 
 interface VolumeContextType {
   volume: number;
@@ -11,24 +12,19 @@ const VolumeContext = createContext<VolumeContextType | undefined>(undefined);
 
 export function VolumeProvider({ children }: { children: ReactNode }) {
   const [volume, setVolume] = useState(() => {
-    const savedVolume = localStorage.getItem('volume');
-    return savedVolume ? parseInt(savedVolume) : 50;
+    const saved = localStorage.getItem('volume');
+    const parsed = saved ? parseInt(saved, 10) : 70;
+    return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100 ? parsed : 70;
   });
-  
+
   const [isMuted, setIsMuted] = useState(() => {
-    const savedMuted = localStorage.getItem('isMuted');
-    return savedMuted ? savedMuted === 'true' : false;
+    return localStorage.getItem('isMuted') === 'true';
   });
 
   useEffect(() => {
     localStorage.setItem('volume', volume.toString());
     localStorage.setItem('isMuted', isMuted.toString());
-
-    // Update all audio elements' volume
-    const audioElements = document.getElementsByTagName('audio');
-    for (let i = 0; i < audioElements.length; i++) {
-      audioElements[i].volume = isMuted ? 0 : volume / 100;
-    }
+    audioEngine.setVolume(volume, isMuted);
   }, [volume, isMuted]);
 
   return (
@@ -44,4 +40,4 @@ export function useVolume() {
     throw new Error('useVolume must be used within a VolumeProvider');
   }
   return context;
-} 
+}

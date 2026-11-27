@@ -1,718 +1,456 @@
-import { Track, Genre, Artist, SearchItem, Difficulty, GameType, Question } from '../types/spotify';
-import { shuffle } from 'lodash';
-import { API_CONFIG, buildProxyUrl } from '../config/api';
+import { Difficulty, GameMode, GameSettings, Question, Source, Track, TrackDetails } from '../types/game';
+import { countLetters, normalizeText } from '../game/text';
 
-const cache = new Map<string, { data: any; timestamp: number; hits: number }>();
-const CACHE_DURATION = {
-  SHORT: 5 * 60 * 1000,  // 5 minutes
-  MEDIUM: 30 * 60 * 1000,  // 30 minutes
-  LONG: 2 * 60 * 60 * 1000  // 2 hours
-};
+const DEEZER_PROXY_BASE = '/api/deezer';
+const CACHE_TTL_MS = 5 * 60 * 1000;
+const REQUEST_TIMEOUT_MS = 12000;
+const MAX_SPARES = 3;
 
-// Helper function to get cache duration based on endpoint and hits
-const getCacheDuration = (url: string, hits: number): number => {
-  if (url.includes('/genre') || url.includes('/top')) {
-    return CACHE_DURATION.LONG; // Cache genres and top lists longer
-  }
-  if (hits > 5) {
-    return CACHE_DURATION.MEDIUM; // Frequently accessed data
-  }
-  return CACHE_DURATION.SHORT;
-};
+interface CacheEntry<T> {
+  data: T;
+  timestamp: number;
+}
 
-// Helper function to use CORS proxy with caching and retries
-const fetchWithProxy = async (url: string, retryCount = 0): Promise<any> => {
-  const cacheEntry = cache.get(url);
-  
-  // Check cache with dynamic duration
-  if (cacheEntry) {
-    const duration = getCacheDuration(url, cacheEntry.hits);
-    if (Date.now() - cacheEntry.timestamp < duration) {
-      cache.set(url, { ...cacheEntry, hits: cacheEntry.hits + 1 });
-      return cacheEntry.data;
-    }
+const responseCache = new Map<string, CacheEntry<unknown>>();
+
+export function shuffleArray<T>(items: T[]): T[] {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
   }
+  return result;
+}
+
+async function fetchDeezer<T>(endpoint: string): Promise<T> {
+  const cached = responseCache.get(endpoint);
+  if (cached && Date.now() - cached.timestamp < CACHE_TTL_MS) {
+    return cached.data as T;
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
   try {
-    const proxyUrl = buildProxyUrl(url, retryCount);
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), API_CONFIG.TIMEOUT);
-
-    console.log(`Fetching (attempt ${retryCount + 1}):`, proxyUrl);
-    const response = await fetch(proxyUrl, { 
+    const response = await fetch(`${DEEZER_PROXY_BASE}${endpoint}`, {
       signal: controller.signal,
-      headers: {
-        'Accept': 'application/json'
-      }
+      headers: { Accept: 'application/json' },
     });
-    clearTimeout(timeoutId);
 
     if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`);
+      throw new Error(`HTTP ${response.status}`);
     }
 
     const data = await response.json();
-    
-    // Check if the response contains an error message from Deezer
-    if (data.error) {
-      throw new Error(data.error.message || 'API error');
+    if (data?.error) {
+      throw new Error(data.error.message || 'Deezer API error');
     }
 
-    // Store in cache with hit counter
-    cache.set(url, { data, timestamp: Date.now(), hits: 1 });
-    
-    return data;
-  } catch (error) {
-    console.error(`Fetch error (attempt ${retryCount + 1}):`, error);
-
-    // Retry with a different proxy if available
-    if (retryCount < API_CONFIG.RETRY_ATTEMPTS) {
-      console.log(`Retrying with different proxy (attempt ${retryCount + 2})...`);
-      await new Promise(resolve => setTimeout(resolve, API_CONFIG.RETRY_DELAY));
-      return fetchWithProxy(url, retryCount + 1);
-    }
-
-    throw error;
-  }
-};
-
-// Helper function to sort tracks by popularity
-
-// Helper function to filter tracks by difficulty
-const filterTracksByDifficulty = (tracks: Track[], difficulty: Difficulty): Track[] => {
-  // Sort tracks by popularity (rank)
-  const sortedTracks = [...tracks].sort((a, b) => (b.rank || 0) - (a.rank || 0));
-  const totalTracks = sortedTracks.length;
-
-  switch (difficulty) {
-    case Difficulty.Easy:
-      // Return top 33% most popular tracks
-      return sortedTracks.slice(0, Math.floor(totalTracks * 0.33));
-    case Difficulty.Hard:
-      // Return bottom 33% least popular tracks
-      return sortedTracks.slice(Math.floor(totalTracks * 0.67));
-    case Difficulty.Medium:
-    default:
-      // Return all tracks for medium difficulty
-      return sortedTracks;
-  }
-};
-
-// Create questions for a game
-export const createQuestions = async (
-  type: GameType,
-  source: Genre | Artist): Promise<Question[]> => {
-  // Get tracks for the selected source
-  const sourceTracks = await getTracks(type, source.id);
-  
-  // Shuffle and get 10 tracks
-  const selectedTracks = shuffle(sourceTracks).slice(0, 10);
-  
-  // Create questions
-  return selectedTracks.map(track => {
-    // Get 3 random tracks for wrong answers
-    const otherTracks = sourceTracks.filter(t => t.id !== track.id);
-    const wrongAnswers = shuffle(otherTracks)
-      .slice(0, 3)
-      .map(t => t.title);
-    
-    // Add correct answer and shuffle options
-    const correctAnswer = track.title;
-    const options = shuffle([...wrongAnswers, correctAnswer]);
-    
-    return {
-      track,
-      options,
-      correctAnswer,
-      answered: false,
-      startTime: 0,
-      endTime: 0,
-      timeLeft: 5000,
-      isCorrect: false
-    };
-  });
-};
-
-// Get tracks based on selected item with optimized fetching
-export const getTracks = async (type: GameType, id: string): Promise<Track[]> => {
-  try {
-    let tracks: Track[] = [];
-    const usedTrackIds = new Set<string>();
-
-    if (type === 'genre') {
-      // For genres, fetch artists and their tracks in parallel
-      const artistsResponse = await fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/genre/${id}/artists`);
-      const artists = artistsResponse.data?.slice(0, 3) || []; // Reduced from 5 to 3 artists for faster loading
-
-      const artistTracksPromises = artists.map((artist: { id: string }) =>
-        fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/artist/${artist.id}/top?limit=10`)
-      );
-
-      const artistTracksResponses = await Promise.all(artistTracksPromises);
-
-      artistTracksResponses.forEach(response => {
-        if (response.data) {
-          const newTracks = response.data
-            .filter((track: any) => track.preview && !usedTrackIds.has(track.id.toString()))
-            .map((track: any) => {
-              usedTrackIds.add(track.id.toString());
-              return {
-                id: track.id.toString(),
-                title: track.title,
-                artist: {
-                  id: track.artist.id.toString(),
-                  name: track.artist.name
-                },
-                preview: track.preview,
-                album: {
-                  id: track.album.id.toString(),
-                  title: track.album.title,
-                  cover: track.album.cover_medium
-                }
-              };
-            });
-          tracks.push(...newTracks);
-        }
-      });
-    } else {
-      const endpoint = type === 'playlist' 
-        ? `/playlist/${id}/tracks`
-        : `/artist/${id}/top`;
-
-      const response = await fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}${endpoint}?limit=25`);
-      
-      if (response.data) {
-        tracks = response.data
-          .filter((track: any) => track.preview && !usedTrackIds.has(track.id.toString()))
-          .map((track: any) => {
-            usedTrackIds.add(track.id.toString());
-            return {
-              id: track.id.toString(),
-              title: track.title,
-              artist: {
-                id: track.artist.id.toString(),
-                name: track.artist.name
-              },
-              preview: track.preview,
-              album: {
-                id: track.album.id.toString(),
-                title: track.album.title,
-                cover: track.album.cover_medium
-              }
-            };
-          });
-      }
-    }
-
-    if (tracks.length === 0) {
-      throw new Error('No tracks found with preview URLs. Please try another selection.');
-    }
-
-    return shuffle(tracks).slice(0, 10);
-  } catch (error) {
-    console.error('Error fetching tracks:', error);
-    throw error;
-  }
-};
-
-// Get top artists by genre
-export const getTopArtistsByGenre = async (genreId: string): Promise<SearchItem[]> => {
-  try {
-    const response = await fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/genre/${genreId}/artists`);
-    if (!response.data) return [];
-
-    return response.data
-      .filter((artist: any) => artist.picture_medium) // Only return artists with images
-      .map((artist: any) => ({
-        id: artist.id.toString(),
-        name: artist.name,
-        type: 'artist',
-        image: artist.picture_medium,
-        fans: artist.nb_fan || 0
-      }))
-      .sort((a: SearchItem, b: SearchItem) => (b.fans || 0) - (a.fans || 0));
-  } catch (error) {
-    console.error('Error fetching genre artists:', error);
-    throw error;
-  }
-};
-
-// Get similar artists
-export const getSimilarArtists = async (artistId: string): Promise<Artist[]> => {
-  try {
-    const response = await fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/artist/${artistId}/related`);
-    if (!response.data) return [];
-
-    return response.data
-      .slice(0, 5)
-      .map((artist: any) => ({
-        id: artist.id.toString(),
-        name: artist.name,
-        picture: artist.picture_medium,
-        nbFans: artist.nb_fan
-      }));
-  } catch (error) {
-    console.error('Error fetching similar artists:', error);
-    return [];
-  }
-};
-
-// Batch request helper for multiple artists/tracks
-const batchRequests = async <T>(
-  urls: string[],
-  maxBatchSize: number = 3
-): Promise<T[]> => {
-  const results: T[] = [];
-  
-  for (let i = 0; i < urls.length; i += maxBatchSize) {
-    const batch = urls.slice(i, i + maxBatchSize);
-    const batchResults = await Promise.all(
-      batch.map(url => fetchWithProxy(url).catch(error => {
-        console.error('Batch request error:', error);
-        return null;
-      }))
-    );
-    results.push(...batchResults.filter(Boolean));
-  }
-  
-  return results;
-};
-
-// Optimized search function with caching and batching
-export const searchAll = async (query: string): Promise<SearchItem[]> => {
-  if (!query.trim()) return [];
-
-  try {
-    // Perform artist and playlist searches in parallel
-    const [artistSearch, playlistSearch] = await Promise.all([
-      fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/search/artist?q=${encodeURIComponent(query)}&limit=10`),
-      fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/search/playlist?q=${encodeURIComponent(query)}&limit=10`)
-    ]);
-
-    const artists: SearchItem[] = (artistSearch?.data || [])
-      .filter((artist: any) => artist && artist.id && artist.name && artist.picture_medium)
-      .map((artist: any) => ({
-        id: artist.id.toString(),
-        name: artist.name,
-        type: 'artist',
-        image: artist.picture_medium,
-        fans: artist.nb_fan || 0
-      }));
-
-    const playlists: SearchItem[] = (playlistSearch?.data || [])
-      .filter((playlist: any) => playlist && playlist.id && playlist.title && playlist.picture_medium)
-      .map((playlist: any) => ({
-        id: playlist.id.toString(),
-        name: playlist.title,
-        type: 'playlist',
-        image: playlist.picture_medium,
-        tracksCount: playlist.nb_tracks || 0
-      }));
-
-    const results = [...artists, ...playlists];
-    
-    if (results.length === 0) {
-      throw new Error('No results found. Try a different search term.');
-    }
-
-    // Optimized sorting
-    return results.sort((a, b) => {
-      if (a.type !== b.type) return a.type === 'artist' ? -1 : 1;
-      if (a.type === 'artist' && b.type === 'artist') return (b.fans || 0) - (a.fans || 0);
-      return (b.tracksCount || 0) - (a.tracksCount || 0);
-    });
-
-  } catch (error) {
-    console.error('Search error:', error);
-    throw error instanceof Error ? error : new Error('Search failed');
-  }
-};
-
-// Define genres with emojis
-export const GENRES = {
-  rock: { id: '152', name: 'Rock', picture: '🎸' },
-  metal: { id: '464', name: 'Metal', picture: '🤘' },
-  pop: { id: '132', name: 'Pop', picture: '🎵' },
-  hiphop: { id: '116', name: 'Hip-Hop', picture: '🎤' },
-  electronic: { id: '106', name: 'Electronic', picture: '🎹' },
-  jazz: { id: '129', name: 'Jazz', picture: '🎷' },
-  latin: { id: '197', name: 'Latin', picture: '💃' },
-  classical: { id: '98', name: 'Classical', picture: '🎻' },
-  blues: { id: '153', name: 'Blues', picture: '🎸' },
-  country: { id: '84', name: 'Country', picture: '🤠' },
-  reggae: { id: '144', name: 'Reggae', picture: '🌴' },
-  folk: { id: '466', name: 'Folk', picture: '🪕' },
-  rnb: { id: '165', name: 'R&B', picture: '🎵' },
-  soul: { id: '169', name: 'Soul', picture: '🎤' },
-  punk: { id: '155', name: 'Punk', picture: '🤘' }
-} as const;
-
-// Utility function to shuffle an array
-
-// Get top genres
-export const getTopGenres = async (): Promise<Genre[]> => {
-  try {
-    const response = await fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/genre`);
-    if (!response.data) return [];
-
-    return response.data
-      .filter((genre: any) => genre.picture_medium) // Only return genres with images
-      .map((genre: any) => ({
-        id: genre.id.toString(),
-        name: genre.name,
-        image: genre.picture_medium
-      }));
-  } catch (error) {
-    console.error('Error fetching top genres:', error);
-    throw error;
-  }
-};
-
-// Get artist's top tracks
-
-// Get playlist tracks
-
-// Get genre tracks
-
-const DEEZER_API = 'https://api.deezer.com';
-const CORS_PROXIES = [
-  'https://api.allorigins.win/raw?url=',
-  'https://corsproxy.io/?',
-  'https://cors-anywhere.herokuapp.com/'
-];
-
-// Fetch with retry logic and CORS proxy
-const fetchWithRetry = async (url: string, retries = 3): Promise<any> => {
-  let lastError;
-  for (let i = 0; i < retries; i++) {
-    for (const proxy of CORS_PROXIES) {
-      try {
-        const proxyUrl = `${proxy}${encodeURIComponent(url)}`;
-        const response = await fetch(proxyUrl);
-        if (!response.ok) continue;
-        return await response.json();
-      } catch (error) {
-        lastError = error;
-        continue;
-      }
-    }
-    // If all proxies failed, wait before retrying
-    await new Promise(resolve => setTimeout(resolve, 1000 * (i + 1)));
-  }
-  throw lastError;
-};
-
-// Optimized getTracksForGame function with batching
-export const getTracksForGame = async (item: SearchItem, difficulty: Difficulty): Promise<Track[]> => {
-  try {
-    const tracksMap = new Map<string, Track>();
-    
-    // Get initial tracks
-    const initialResponse = await fetchWithProxy(
-      `${API_CONFIG.DEEZER_API_URL}/${item.type}/${item.id}/top?limit=50`
-    );
-
-    if (initialResponse?.data) {
-      initialResponse.data
-        .filter((track: any) => track.preview && track.title)
-        .forEach((track: any) => {
-          tracksMap.set(track.id.toString(), {
-            id: track.id.toString(),
-            title: track.title,
-            preview: track.preview,
-            artist: {
-              id: track.artist.id.toString(),
-              name: track.artist.name
-            },
-            album: {
-              id: track.album.id.toString(),
-              title: track.album.title,
-              cover: track.album.cover_medium
-            },
-            rank: track.rank || 0
-          });
-        });
-    }
-
-    // If we need more tracks and it's an artist, get tracks from related artists
-    if (tracksMap.size < 20 && item.type === 'artist') {
-      const relatedArtists = await fetchWithProxy(
-        `${API_CONFIG.DEEZER_API_URL}/artist/${item.id}/related`
-      );
-
-      if (relatedArtists?.data) {
-        const relatedArtistIds = relatedArtists.data
-          .slice(0, 3)
-          .map((artist: any) => artist.id);
-        const relatedTracks = await batchRequests<any>(
-          relatedArtistIds.map((id: string) => 
-            `${API_CONFIG.DEEZER_API_URL}/artist/${id}/top?limit=20`
-          )
-        );
-
-        relatedTracks.forEach(response => {
-          if (response?.data) {
-            response.data
-              .filter((track: any) => track.preview && track.title)
-              .forEach((track: any) => {
-                tracksMap.set(track.id.toString(), {
-                  id: track.id.toString(),
-                  title: track.title,
-                  preview: track.preview,
-                  artist: {
-                    id: track.artist.id.toString(),
-                    name: track.artist.name
-                  },
-                  album: {
-                    id: track.album.id.toString(),
-                    title: track.album.title,
-                    cover: track.album.cover_medium
-                  },
-                  rank: track.rank || 0
-                });
-              });
-          }
-        });
-      }
-    }
-
-    const allTracks = Array.from(tracksMap.values());
-    
-    if (allTracks.length < 20) {
-      throw new Error('Not enough tracks found. Please try another selection.');
-    }
-
-    // Filter tracks based on difficulty
-    const filteredTracks = filterTracksByDifficulty(allTracks, difficulty);
-
-    if (filteredTracks.length < 20) {
-      // If we don't have enough tracks after filtering, use all tracks
-      console.warn('Not enough tracks for selected difficulty, using all available tracks');
-      return allTracks
-        .sort(() => Math.random() - 0.5)
-        .slice(0, Math.min(allTracks.length, 40));
-    }
-
-    // Shuffle and return appropriate number of tracks
-    return filteredTracks
-      .sort(() => Math.random() - 0.5)
-      .slice(0, Math.min(filteredTracks.length, 40));
-
-  } catch (error) {
-    console.error('Error fetching tracks:', error);
-    throw error;
-  }
-};
-
-
-
-export async function searchMusic(query: string): Promise<SearchItem[]> {
-  if (!query.trim()) {
-    return [];
-  }
-
-  try {
-    const [artistsResponse, playlistsResponse] = await Promise.allSettled([
-      fetchWithRetry(`${DEEZER_API}/search/artist?q=${encodeURIComponent(query)}&limit=5`),
-      fetchWithRetry(`${DEEZER_API}/search/playlist?q=${encodeURIComponent(query)}&limit=5`)
-    ]);
-
-    const artists: SearchItem[] = [];
-    const playlists: SearchItem[] = [];
-
-    if (artistsResponse.status === 'fulfilled' && artistsResponse.value.data) {
-      artists.push(...artistsResponse.value.data.map((artist: any) => ({
-        id: artist.id.toString(),
-        name: artist.name,
-        type: 'artist',
-        image: artist.picture_medium || null
-      })));
-    }
-
-    if (playlistsResponse.status === 'fulfilled' && playlistsResponse.value.data) {
-      playlists.push(...playlistsResponse.value.data.map((playlist: any) => ({
-        id: playlist.id.toString(),
-        name: playlist.title,
-        type: 'playlist',
-        image: playlist.picture_medium || null
-      })));
-    }
-
-    const results = [...artists, ...playlists];
-    
-    if (results.length === 0) {
-      throw new Error('No results found. Try a different search term.');
-    }
-
-    return results;
-  } catch (error) {
-    console.error('Search error:', error);
-    if (error instanceof Error && error.message === 'No results found. Try a different search term.') {
-      return [];
-    }
-    throw new Error('Failed to search music. Please try again.');
+    responseCache.set(endpoint, { data, timestamp: Date.now() });
+    return data as T;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
-// Optimized getRelatedArtists with caching
-export const getRelatedArtists = async (artistId: string): Promise<SearchItem[]> => {
-  try {
-    const response = await fetchWithProxy(`${API_CONFIG.DEEZER_API_URL}/artist/${artistId}/related`);
-    if (!response.data) return [];
+interface DeezerArtist {
+  id: number;
+  name: string;
+  picture_medium?: string;
+  nb_fan?: number;
+}
 
-    return response.data
-      .filter((artist: any) => artist.picture_medium)
-      .map((artist: any) => ({
-        id: artist.id.toString(),
-        name: artist.name,
-        type: 'artist',
-        image: artist.picture_medium,
-        fans: artist.nb_fan || 0
-      }))
-      .sort((a: SearchItem, b: SearchItem) => (b.fans || 0) - (a.fans || 0))
-      .slice(0, 4);
-  } catch (error) {
-    console.error('Error fetching related artists:', error);
-    throw error;
+interface DeezerPlaylist {
+  id: number;
+  title: string;
+  picture_medium?: string;
+  nb_tracks?: number;
+}
+
+interface DeezerGenre {
+  id: number;
+  name: string;
+  picture_medium?: string;
+}
+
+interface DeezerTrack {
+  id: number;
+  title: string;
+  title_short?: string;
+  preview?: string;
+  rank?: number;
+  artist?: { id: number; name: string };
+  album?: { id: number; title: string; cover_medium?: string; cover_big?: string };
+}
+
+interface DeezerListResponse<T> {
+  data?: T[];
+}
+
+const NOISE_WORDS =
+  'remaster|remastered|version|live|mono|stereo|edit|mix|deluxe|bonus|acoustic|ao vivo|radio|single';
+
+/** Remove sufixos como "(Remastered 2011)", "- Live" e "(feat. X)" para titulos mais limpos. */
+export function cleanTitle(raw: string): string {
+  const cleaned = raw
+    .replace(/\s*[([]\s*(?:feat|ft|with|featuring)\b[^)\]]*[)\]]/gi, '')
+    .replace(new RegExp(`\\s*[(\\[][^)\\]]*(?:${NOISE_WORDS})[^)\\]]*[)\\]]`, 'gi'), '')
+    .replace(new RegExp(`\\s+-\\s+.*(?:${NOISE_WORDS}).*$`, 'i'), '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+  return cleaned || raw.trim();
+}
+
+function mapTrack(raw: DeezerTrack): Track | null {
+  if (!raw?.id || !raw.title || !raw.preview || !raw.artist || !raw.album) {
+    return null;
   }
-};
 
-// Preload audio
-export const preloadAudio = (url: string): Promise<void> => {
-  return new Promise((resolve, reject) => {
-    const audio = new Audio();
-    audio.preload = 'auto';
-    
-    audio.oncanplaythrough = () => {
-      // Audio is loaded
-      audio.oncanplaythrough = null; // Clean up
-      resolve();
+  return {
+    id: String(raw.id),
+    title: cleanTitle(raw.title_short || raw.title),
+    preview: raw.preview,
+    artist: {
+      id: String(raw.artist.id),
+      name: raw.artist.name,
+    },
+    album: {
+      id: String(raw.album.id),
+      title: raw.album.title,
+      cover: raw.album.cover_big || raw.album.cover_medium || '',
+    },
+    rank: raw.rank || 0,
+  };
+}
+
+function deduplicateTracks(tracks: Track[]): Track[] {
+  const seenIds = new Set<string>();
+  const seenTitles = new Set<string>();
+  const unique: Track[] = [];
+
+  for (const track of tracks) {
+    const key = normalizeText(track.title);
+    if (!key || seenIds.has(track.id) || seenTitles.has(key)) continue;
+    seenIds.add(track.id);
+    seenTitles.add(key);
+    unique.push(track);
+  }
+
+  return unique;
+}
+
+async function fetchTracks(endpoint: string): Promise<Track[]> {
+  const response = await fetchDeezer<DeezerListResponse<DeezerTrack>>(endpoint);
+  const mapped = (response.data || [])
+    .map(mapTrack)
+    .filter((track): track is Track => track !== null);
+  return deduplicateTracks(mapped);
+}
+
+interface DeezerTrackDetail {
+  release_date?: string;
+  explicit_lyrics?: boolean;
+  album?: { title?: string; cover_big?: string; cover_medium?: string; release_date?: string };
+}
+
+/** Busca album e data de lancamento de uma faixa (falha silenciosa: devolve objeto vazio). */
+export async function getTrackDetails(trackId: string): Promise<TrackDetails> {
+  try {
+    const data = await fetchDeezer<DeezerTrackDetail>(`/track/${trackId}`);
+    const releaseDate = data.release_date || data.album?.release_date || undefined;
+    const year = releaseDate ? parseInt(releaseDate.slice(0, 4), 10) : NaN;
+
+    return {
+      releaseDate,
+      year: Number.isFinite(year) && year > 1900 ? year : undefined,
+      albumTitle: data.album?.title,
+      albumCover: data.album?.cover_big || data.album?.cover_medium,
+      explicit: data.explicit_lyrics,
     };
-
-    audio.onerror = () => {
-      reject(new Error(`Failed to load audio: ${url}`));
-    };
-
-    audio.src = url;
-    audio.load();
-  });
-};
-
-// Get tracks for game with preloading
-export const getTracksForGameWithPreload = async (
-  item: SearchItem,
-  difficulty: Difficulty
-): Promise<Track[]> => {
-  try {
-    // First get all tracks
-    const tracks = await getTracksForGame(item, difficulty);
-    
-    if (!tracks || tracks.length === 0) {
-      throw new Error('No tracks found');
-    }
-
-    // Preload all track previews in parallel
-    const preloadPromises = tracks.map(track => 
-      track.preview ? preloadAudio(track.preview) : Promise.resolve()
-    );
-
-    // Wait for all tracks to be preloaded
-    await Promise.all(preloadPromises);
-
-    return tracks;
-  } catch (error) {
-    console.error('Error getting and preloading tracks:', error);
-    throw error;
+  } catch {
+    return {};
   }
-};
+}
 
-// Search for artists
-export const searchArtists = async (query: string): Promise<SearchItem[]> => {
-  try {
-    const response = await fetchWithRetry(`${DEEZER_API}/search/artist?q=${encodeURIComponent(query)}`);
-    if (!response.data) return [];
+/* -------------------------------------------------------------------------- */
+/* Busca e listas de fontes                                                   */
+/* -------------------------------------------------------------------------- */
 
-    return response.data
-      .filter((artist: any) => artist.picture_medium) // Only return artists with images
-      .map((artist: any) => ({
-        id: artist.id.toString(),
-        name: artist.name,
-        type: 'artist',
-        image: artist.picture_medium
-      }));
-  } catch (error) {
-    console.error('Error searching artists:', error);
-    throw error;
+export async function searchCatalog(query: string, includePlaylist = true): Promise<Source[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+
+  const encoded = encodeURIComponent(trimmed);
+  const [artistResult, playlistResult] = await Promise.allSettled([
+    fetchDeezer<DeezerListResponse<DeezerArtist>>(`/search/artist?q=${encoded}&limit=6`),
+    includePlaylist
+      ? fetchDeezer<DeezerListResponse<DeezerPlaylist>>(`/search/playlist?q=${encoded}&limit=6`)
+      : Promise.resolve({ data: [] } as DeezerListResponse<DeezerPlaylist>),
+  ]);
+
+  if (artistResult.status === 'rejected' && playlistResult.status === 'rejected') {
+    throw new Error('SEARCH_FAILED');
   }
-};
 
-// Get artist tracks for the game
-export const getArtistTracks = async (artistId: string): Promise<any[]> => {
-  try {
-    const response = await fetchWithRetry(`${DEEZER_API}/artist/${artistId}/top?limit=50`);
-    if (!response.data) return [];
+  const artists: Source[] =
+    artistResult.status === 'fulfilled'
+      ? (artistResult.value.data || [])
+          .filter((a) => a?.id && a.name)
+          .map((artist) => ({
+            id: String(artist.id),
+            name: artist.name,
+            type: 'artist' as const,
+            image: artist.picture_medium,
+            fans: artist.nb_fan || 0,
+          }))
+      : [];
 
-    return response.data
-      .filter((track: any) => track.preview) // Only return tracks with preview URLs
-      .map((track: any) => ({
-        id: track.id.toString(),
-        title: track.title,
-        preview: track.preview,
-        artist: track.artist.name,
-        album: {
-          title: track.album.title,
-          cover: track.album.cover_medium
-        }
-      }));
-  } catch (error) {
-    console.error('Error fetching artist tracks:', error);
-    throw error;
-  }
-};
-
-export const searchItems = async (query: string, includePlaylist: boolean = false): Promise<SearchItem[]> => {
-  try {
-    const results = new Map<string, SearchItem>();
-    
-    // Search for artists
-    const artistResponse = await fetchWithProxy(
-      `${API_CONFIG.DEEZER_API_URL}/search/artist?q=${encodeURIComponent(query)}&limit=5`
-    );
-
-    if (artistResponse?.data) {
-      artistResponse.data.forEach((artist: any) => {
-        results.set(artist.id.toString(), {
-          id: artist.id.toString(),
-          name: artist.name,
-          type: 'artist',
-          image: artist.picture_medium,
-          fans: artist.nb_fan
-        });
-      });
-    }
-
-    // Search for playlists if enabled
-    if (includePlaylist) {
-      const playlistResponse = await fetchWithProxy(
-        `${API_CONFIG.DEEZER_API_URL}/search/playlist?q=${encodeURIComponent(query)}&limit=5`
-      );
-
-      if (playlistResponse?.data) {
-        playlistResponse.data.forEach((playlist: any) => {
-          results.set(playlist.id.toString(), {
-            id: playlist.id.toString(),
+  const playlists: Source[] =
+    playlistResult.status === 'fulfilled'
+      ? (playlistResult.value.data || [])
+          .filter((p) => p?.id && p.title)
+          .map((playlist) => ({
+            id: String(playlist.id),
             name: playlist.title,
-            type: 'playlist',
+            type: 'playlist' as const,
             image: playlist.picture_medium,
-            tracksCount: playlist.nb_tracks
-          });
-        });
+            tracksCount: playlist.nb_tracks || 0,
+          }))
+      : [];
+
+  return [...artists, ...playlists];
+}
+
+export async function getGenres(): Promise<Source[]> {
+  const response = await fetchDeezer<DeezerListResponse<DeezerGenre>>('/genre');
+  return (response.data || [])
+    .filter((genre) => genre.id > 0 && genre.name)
+    .map((genre) => ({
+      id: String(genre.id),
+      type: 'genre' as const,
+      name: genre.name,
+      image: genre.picture_medium,
+    }));
+}
+
+export async function getTrendingArtists(): Promise<Source[]> {
+  const response = await fetchDeezer<DeezerListResponse<DeezerArtist>>('/chart/0/artists?limit=12');
+  return (response.data || [])
+    .filter((artist) => artist.id && artist.name)
+    .map((artist) => ({
+      id: String(artist.id),
+      type: 'artist' as const,
+      name: artist.name,
+      image: artist.picture_medium,
+      fans: artist.nb_fan || 0,
+    }));
+}
+
+export const DECADE_IDS = ['80', '90', '00', '10'] as const;
+export type DecadeId = (typeof DECADE_IDS)[number];
+
+const DECADE_QUERIES: Record<DecadeId, string[]> = {
+  '80': ['anos 80', '80s hits', '80s'],
+  '90': ['anos 90', '90s hits', '90s'],
+  '00': ['anos 2000', '2000s hits', '2000s'],
+  '10': ['anos 2010', '2010s hits', '2010s'],
+};
+
+async function resolveDecadePlaylist(decadeId: string): Promise<DeezerPlaylist> {
+  const queries = DECADE_QUERIES[decadeId as DecadeId];
+  if (!queries) throw new Error('UNKNOWN_DECADE');
+
+  const results = await Promise.allSettled(
+    queries.map((query) =>
+      fetchDeezer<DeezerListResponse<DeezerPlaylist>>(
+        `/search/playlist?q=${encodeURIComponent(query)}&limit=10`
+      )
+    )
+  );
+
+  const playlists = results
+    .flatMap((r) => (r.status === 'fulfilled' ? r.value.data || [] : []))
+    .filter((p) => p?.id && (p.nb_tracks || 0) >= 30);
+
+  if (playlists.length === 0) throw new Error('NO_DECADE_PLAYLIST');
+
+  const unique = Array.from(new Map(playlists.map((p) => [p.id, p])).values());
+  // Defensivo: o filtro acima ja garante nb_tracks >= 30, entao o "|| 0" nunca e usado aqui.
+  /* v8 ignore next -- @preserve */
+  unique.sort((a, b) => (b.nb_tracks || 0) - (a.nb_tracks || 0));
+  const top = unique.slice(0, 3);
+  return top[Math.floor(Math.random() * top.length)];
+}
+
+async function fetchRelatedTracks(artistId: string): Promise<Track[]> {
+  const related = await fetchDeezer<DeezerListResponse<DeezerArtist>>(
+    `/artist/${artistId}/related?limit=6`
+  );
+  const ids = (related.data || []).slice(0, 6).map((a) => a.id);
+  const responses = await Promise.allSettled(ids.map((id) => fetchTracks(`/artist/${id}/top?limit=15`)));
+  return responses.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
+}
+
+export interface LoadedSource {
+  tracks: Track[];
+  /** Nome a exibir (importante para "Surpreenda-me" e decadas). */
+  label: string;
+  image?: string;
+}
+
+export async function getTracksForSource(source: Source, mode: GameMode): Promise<LoadedSource> {
+  switch (source.type) {
+    case 'artist': {
+      let tracks = await fetchTracks(`/artist/${source.id}/top?limit=50`);
+      // Modo artista exige variedade de artistas; tambem ajuda artistas com poucos previews.
+      if (mode === 'artist' || tracks.length < 12) {
+        try {
+          tracks = deduplicateTracks([...tracks, ...(await fetchRelatedTracks(source.id))]);
+        } catch {
+          // Usa apenas as faixas do proprio artista.
+        }
       }
+      return { tracks, label: source.name, image: source.image };
     }
 
-    return Array.from(results.values());
-  } catch (error) {
-    console.error('Error searching items:', error);
-    throw error;
+    case 'playlist':
+      return {
+        tracks: await fetchTracks(`/playlist/${source.id}/tracks?limit=100`),
+        label: source.name,
+        image: source.image,
+      };
+
+    case 'genre':
+      return {
+        tracks: await fetchTracks(`/chart/${source.id}/tracks?limit=100`),
+        label: source.name,
+        image: source.image,
+      };
+
+    case 'chart':
+      return {
+        tracks: await fetchTracks('/chart/0/tracks?limit=100'),
+        label: source.name,
+        image: source.image,
+      };
+
+    case 'decade': {
+      const playlist = await resolveDecadePlaylist(source.id);
+      return {
+        tracks: await fetchTracks(`/playlist/${playlist.id}/tracks?limit=100`),
+        label: source.name,
+        image: playlist.picture_medium ?? source.image,
+      };
+    }
+
+    case 'random': {
+      const genres = await getGenres();
+      if (genres.length === 0) throw new Error('NO_GENRES');
+      const pick = genres[Math.floor(Math.random() * genres.length)];
+      return {
+        tracks: await fetchTracks(`/chart/${pick.id}/tracks?limit=100`),
+        label: pick.name,
+        image: pick.image,
+      };
+    }
+
+    default:
+      throw new Error('UNKNOWN_SOURCE');
   }
-};
+}
+
+/* -------------------------------------------------------------------------- */
+/* Geracao de perguntas                                                       */
+/* -------------------------------------------------------------------------- */
+
+function orderByDifficulty(tracks: Track[], difficulty: Difficulty, needed: number): Track[] {
+  const sorted = [...tracks].sort((a, b) => b.rank - a.rank);
+  const preferredSize = Math.ceil(sorted.length * 0.6);
+
+  if (difficulty === 'medium' || preferredSize < needed) {
+    return shuffleArray(sorted);
+  }
+
+  const preferred = difficulty === 'easy' ? sorted.slice(0, preferredSize) : sorted.slice(-preferredSize);
+  const rest = sorted.filter((t) => !preferred.includes(t));
+  return [...shuffleArray(preferred), ...shuffleArray(rest)];
+}
+
+function countDistinctArtists(tracks: Track[]): number {
+  return new Set(tracks.map((t) => normalizeText(t.artist.name))).size;
+}
+
+function makeQuestion(track: Track, mode: GameMode, pool: Track[], id: string): Question {
+  if (mode === 'complete') {
+    return { id, track, kind: 'complete', options: [], correctAnswer: track.title };
+  }
+
+  if (mode === 'artist') {
+    const correct = track.artist.name;
+    const correctKey = normalizeText(correct);
+    const distractors: string[] = [];
+    const seen = new Set<string>([correctKey]);
+
+    for (const candidate of shuffleArray(pool)) {
+      const key = normalizeText(candidate.artist.name);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      distractors.push(candidate.artist.name);
+      if (distractors.length === 3) break;
+    }
+
+    return {
+      id,
+      track,
+      kind: 'artist',
+      options: shuffleArray([correct, ...distractors]),
+      correctAnswer: correct,
+    };
+  }
+
+  const distractors = shuffleArray(pool.filter((t) => t.id !== track.id))
+    .slice(0, 3)
+    .map((t) => t.title);
+
+  return {
+    id,
+    track,
+    kind: 'title',
+    options: shuffleArray([track.title, ...distractors]),
+    correctAnswer: track.title,
+  };
+}
+
+export interface BuiltQuestions {
+  questions: Question[];
+  spares: Question[];
+}
+
+export function buildQuestions(tracks: Track[], settings: GameSettings): BuiltQuestions {
+  const { mode, difficulty } = settings;
+  let pool = tracks;
+
+  if (mode === 'complete') {
+    const typeable = pool.filter((t) => t.title.length <= 32 && countLetters(t.title) >= 3);
+    if (typeable.length >= settings.questionsCount + MAX_SPARES) pool = typeable;
+  }
+
+  const target = mode === 'survival' ? Math.min(pool.length, 60) : settings.questionsCount;
+  const minimum = mode === 'survival' ? 8 : Math.max(target, 4);
+
+  if (pool.length < minimum) {
+    throw new Error('NOT_ENOUGH_TRACKS');
+  }
+  if (mode === 'artist' && countDistinctArtists(pool) < 4) {
+    throw new Error('NOT_ENOUGH_ARTISTS');
+  }
+
+  const ordered = orderByDifficulty(pool, difficulty, target + MAX_SPARES);
+  const picked = ordered.slice(0, target);
+  const spareTracks = ordered.slice(target, target + MAX_SPARES);
+
+  return {
+    questions: picked.map((track, i) => makeQuestion(track, mode, pool, String(i))),
+    spares: spareTracks.map((track, i) => makeQuestion(track, mode, pool, `s${i}`)),
+  };
+}
