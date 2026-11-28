@@ -760,6 +760,8 @@ describe('fetchLeaderboard', () => {
         division: 2,
         wins: 5,
         matchesPlayed: 9,
+        level: 1,
+        xp: 0,
       },
       expect.objectContaining({ rank: 2, userId: '2', region: 'SA' }),
     ]);
@@ -796,6 +798,8 @@ describe('fetchLeaderboard', () => {
       division: 0,
       wins: 0,
       matchesPlayed: 0,
+      level: 1,
+      xp: 0,
     });
   });
 });

@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { Difficulty, GameMode, Source } from '../types/game';
 import {
+  MusicTaste,
   OnlineMatch,
   OnlineMatchPlayer,
   OnlineQueueType,
@@ -23,6 +24,8 @@ function mapMatchRow(row: Record<string, unknown>): OnlineMatch {
     mode: (row.mode as GameMode) ?? 'classic',
     difficulty: (row.difficulty as Difficulty) ?? 'medium',
     questionsCount: Number(row.questions_count ?? 10),
+    maxPlayers: Number(row.max_players ?? 6),
+    listed: Boolean(row.listed),
     themeCandidates: Array.isArray(row.theme_candidates) ? (row.theme_candidates as Source[]) : [],
     themeVotes:
       row.theme_votes && typeof row.theme_votes === 'object'
@@ -63,6 +66,8 @@ function mapMatchPlayerRow(row: Record<string, unknown>): OnlineMatchPlayer {
     fastestMs: row.fastest_ms !== null && row.fastest_ms !== undefined ? Number(row.fastest_ms) : null,
     placement: row.placement !== null && row.placement !== undefined ? Number(row.placement) : null,
     ready: Boolean(row.ready),
+    level: Number(row.level ?? 1),
+    xp: Number(row.xp ?? 0),
   };
 }
 
@@ -86,6 +91,7 @@ export async function enqueueOrFindMatch(params: {
   playlist: Exclude<OnlineQueueType, 'private'>;
   regions: RegionId[];
   tasteCandidates: Source[];
+  mode?: GameMode;
 }): Promise<string | null> {
   if (!supabase) throw new Error('SUPABASE_NOT_CONFIGURED');
   const { data, error } = await supabase.rpc('find_or_enqueue_match', {
@@ -96,6 +102,7 @@ export async function enqueueOrFindMatch(params: {
     p_playlist: params.playlist,
     p_regions: params.regions.length > 0 ? params.regions : ['SA'],
     p_taste: params.tasteCandidates,
+    p_mode: params.mode ?? 'classic',
   });
   if (error) throw new Error(error.message);
   return data ? String(data) : null;
@@ -116,9 +123,12 @@ export async function createRoom(params: {
   difficulty: Difficulty;
   questionsCount: number;
   tasteCandidates: Source[];
+  maxPlayers?: number;
+  listed?: boolean;
+  playlist?: 'private' | 'casual';
 }): Promise<string> {
   if (!supabase) throw new Error('SUPABASE_NOT_CONFIGURED');
-  const { data, error } = await supabase.rpc('create_private_room', {
+  const base = {
     p_actor_key: params.actorKey,
     p_display_name: params.displayName,
     p_avatar_url: params.avatarUrl,
@@ -128,9 +138,28 @@ export async function createRoom(params: {
     p_difficulty: params.difficulty,
     p_questions_count: params.questionsCount,
     p_taste: params.tasteCandidates,
-  });
+  };
+  const extended = {
+    ...base,
+    p_max_players: params.maxPlayers ?? 6,
+    p_listed: params.listed ?? false,
+    p_playlist: params.playlist ?? 'private',
+  };
+  let { data, error } = await supabase.rpc('create_private_room', extended);
+  // Banco ainda sem a migracao nova: a funcao antiga nao tem teto, lista nem playlist.
+  const missing =
+    error?.code === 'PGRST202' ||
+    /could not find the function public\.create_private_room/i.test(error?.message ?? '');
+  if (missing) {
+    ({ data, error } = await supabase.rpc('create_private_room', base));
+  }
   if (error || !data) throw new Error(error?.message ?? 'ROOM_CREATE_FAILED');
   return String(data);
+}
+
+export async function setPlayerReady(matchId: string, actorKey: string, ready: boolean): Promise<void> {
+  if (!supabase) return;
+  await supabase.from('match_players').update({ ready }).eq('match_id', matchId).eq('actor_key', actorKey);
 }
 
 export async function joinRoom(params: {
@@ -168,9 +197,26 @@ export async function fetchMatchBundle(matchId: string): Promise<{
       .order('round_index', { ascending: true }),
   ]);
 
+  const players = (playerRows ?? []).map((r) => mapMatchPlayerRow(r as Record<string, unknown>));
+  const userIds = [...new Set(players.map((player) => player.userId).filter((id): id is string => Boolean(id)))];
+  if (userIds.length > 0) {
+    const { data: profileRows } = await supabase.from('profiles').select('id, level, xp').in('id', userIds);
+    const byId = new Map<string, { level: number; xp: number }>();
+    for (const row of profileRows ?? []) {
+      const record = row as Record<string, unknown>;
+      byId.set(String(record.id), { level: Number(record.level ?? 1), xp: Number(record.xp ?? 0) });
+    }
+    for (const player of players) {
+      const progress = player.userId ? byId.get(player.userId) : undefined;
+      if (!progress) continue;
+      player.level = progress.level;
+      player.xp = progress.xp;
+    }
+  }
+
   return {
     match: matchRow ? mapMatchRow(matchRow as Record<string, unknown>) : null,
-    players: (playerRows ?? []).map((r) => mapMatchPlayerRow(r as Record<string, unknown>)),
+    players,
     rounds: (roundRows ?? []).map((r) => mapRoundPublicRow(r as Record<string, unknown>)),
   };
 }
@@ -202,32 +248,28 @@ export function pickWinningTheme(match: OnlineMatch): Source {
   return candidates[bestIdx] ?? candidates[0];
 }
 
-/** Gera as rodadas da partida preferencialmente via Edge Function `match-create` (ou RPC `seed_match_rounds`). */
-export async function seedOnlineMatchRounds(match: OnlineMatch, winningSource: Source): Promise<void> {
-  if (!supabase) throw new Error('SUPABASE_NOT_CONFIGURED');
-  const limitMs = getBaseTimeLimit(match.mode === 'survival' ? 'classic' : match.mode, match.difficulty);
-  const safeMode: GameMode = match.mode === 'artist' ? 'artist' : 'classic';
+/**
+ * Monta as rodadas com o mesmo catalogo do solo (proxy do navegador) e grava via RPC.
+ * A Edge Function nao busca artistas parecidos nem decada/DNA, entao uma resposta "ok"
+ * dela gravaria a fonte errada e o cliente nunca tentaria de novo.
+ */
+async function seedRoundsFromCatalog(
+  match: OnlineMatch,
+  winningSource: Source,
+  safeMode: GameMode,
+  limitMs: number,
+  taste?: MusicTaste,
+): Promise<void> {
+  const client = supabase;
+  if (!client) throw new Error('SUPABASE_NOT_CONFIGURED');
 
-  const edgeAttempt = await supabase.functions.invoke('match-create', {
-    body: {
-      matchId: match.id,
-      source: winningSource,
-      questionsCount: match.questionsCount,
-      mode: safeMode,
-      limitMs,
-    },
-  });
-
-  if (!edgeAttempt.error && edgeAttempt.data?.ok) {
-    return;
-  }
-
-  // Fallback transparente via RPC caso a Edge Function ainda nao tenha sido implantada
-  const loaded = await getTracksForSource(winningSource, safeMode);
+  const loaded = taste
+    ? await getTracksForSource(winningSource, safeMode, taste)
+    : await getTracksForSource(winningSource, safeMode);
   const built = buildQuestions(loaded.tracks, {
     mode: safeMode,
     difficulty: match.difficulty,
-    questionsCount: match.questionsCount,
+    questionsCount: match.mode === 'marathon' ? 60 : match.questionsCount,
     multiplayer: 'solo',
     playerNames: ['Host'],
   });
@@ -251,12 +293,50 @@ export async function seedOnlineMatchRounds(match: OnlineMatch, winningSource: S
     })
   );
 
-  const { error } = await supabase.rpc('seed_match_rounds', {
+  const { error } = await client.rpc('seed_match_rounds', {
     p_match_id: match.id,
     p_selected_source: { ...winningSource, name: loaded.label },
     p_rounds: roundsPayload,
   });
   if (error) throw new Error(error.message);
+}
+
+/** Gera as rodadas da partida. Casual e amigos usam o catalogo do solo; ranqueada prefere a Edge Function. */
+export async function seedOnlineMatchRounds(
+  match: OnlineMatch,
+  winningSource: Source,
+  taste?: MusicTaste,
+): Promise<void> {
+  const client = supabase;
+  if (!client) throw new Error('SUPABASE_NOT_CONFIGURED');
+  const limitMs = getBaseTimeLimit(match.mode === 'survival' ? 'classic' : match.mode, match.difficulty);
+  const safeMode: GameMode =
+    match.mode === 'artist' || match.mode === 'year' || match.mode === 'marathon' ? match.mode : 'classic';
+
+  if (!match.isRanked) {
+    try {
+      await seedRoundsFromCatalog(match, winningSource, safeMode, limitMs, taste);
+      return;
+    } catch {
+      // O navegador nao conseguiu montar as faixas; a funcao na nuvem tenta em seguida.
+    }
+  }
+
+  const edgeAttempt = await client.functions.invoke('match-create', {
+    body: {
+      matchId: match.id,
+      source: winningSource,
+      questionsCount: match.mode === 'marathon' ? 60 : match.questionsCount,
+      mode: safeMode,
+      limitMs,
+    },
+  });
+
+  if (!edgeAttempt.error && edgeAttempt.data?.ok) {
+    return;
+  }
+
+  await seedRoundsFromCatalog(match, winningSource, safeMode, limitMs, taste);
 }
 
 export async function submitOnlineRoundAnswer(params: {
@@ -309,4 +389,32 @@ export async function finalizeOnlineMatch(matchId: string): Promise<OnlineMatchP
   });
   if (error) throw new Error(error.message);
   return Array.isArray(data) ? (data as OnlineMatchPlayer[]) : [];
+}
+
+export interface OpenRoom {
+  id: string;
+  code: string;
+  hostName: string;
+  mode: GameMode;
+  difficulty: Difficulty;
+  questionsCount: number;
+  maxPlayers: number;
+  playerCount: number;
+}
+
+/** Salas casual ainda no lobby, com vaga. */
+export async function listOpenRooms(): Promise<OpenRoom[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.rpc('list_open_rooms');
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row: Record<string, unknown>) => ({
+    id: String(row.id),
+    code: String(row.code ?? ''),
+    hostName: String(row.host_name ?? ''),
+    mode: (row.mode as GameMode) ?? 'classic',
+    difficulty: (row.difficulty as Difficulty) ?? 'medium',
+    questionsCount: Number(row.questions_count ?? 10),
+    maxPlayers: Number(row.max_players ?? 6),
+    playerCount: Number(row.player_count ?? 1),
+  }));
 }

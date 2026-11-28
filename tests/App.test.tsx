@@ -17,6 +17,9 @@ const m = vi.hoisted(() => ({
   buildTasteCandidates: vi.fn(),
   createRoom: vi.fn(),
   joinRoom: vi.fn(),
+  addHistoryEntry: vi.fn(),
+  buildHistoryEntry: vi.fn(),
+  saveHistoryEntryCloud: vi.fn(),
   addRecent: vi.fn(),
   recordGame: vi.fn(),
   unlockAudio: vi.fn(),
@@ -40,6 +43,15 @@ vi.mock('../src/components/online/OnlineGame', async () => ({
   default: (await import('./helpers/g6-appStubs')).OnlineGameStub,
 }));
 vi.mock('../src/components/Profile', async () => ({ default: (await import('./helpers/g6-appStubs')).ProfileStub }));
+vi.mock('../src/components/history/HistoryScreen', async () => ({
+  default: (await import('./helpers/g6-appStubs')).HistoryStub,
+}));
+vi.mock('../src/components/stats/StatsScreen', async () => ({
+  default: (await import('./helpers/g6-appStubs')).StatsStub,
+}));
+vi.mock('../src/storage/history', () => ({ addHistoryEntry: m.addHistoryEntry }));
+vi.mock('../src/game/historyEntry', () => ({ buildHistoryEntry: m.buildHistoryEntry }));
+vi.mock('../src/services/history', () => ({ saveHistoryEntryCloud: m.saveHistoryEntryCloud }));
 
 vi.mock('../src/context/AuthContext', async () => {
   const { appProbe: probe } = await import('./helpers/g6-appStubs');
@@ -140,6 +152,8 @@ beforeEach(() => {
   m.createRoom.mockResolvedValue('match-created');
   m.joinRoom.mockResolvedValue('match-joined');
   m.recordGame.mockReturnValue(makeRecord());
+  m.buildHistoryEntry.mockReturnValue({ id: 'h1' });
+  m.saveHistoryEntryCloud.mockResolvedValue(true);
 });
 
 describe('App: tela inicial e providers', () => {
@@ -157,12 +171,12 @@ describe('App: tela inicial e providers', () => {
 
 describe('App: partida local', () => {
   it('carrega faixas, monta a sessao, registra recente e entra no jogo', async () => {
-    setAuth();
+    const auth = setAuth();
     render(<App />);
     await startSoloGame();
 
     expect(m.unlockAudio).toHaveBeenCalled();
-    expect(m.getTracksForSource).toHaveBeenCalledWith(SOURCE, 'artist');
+    expect(m.getTracksForSource).toHaveBeenCalledWith(SOURCE, 'artist', auth.taste);
     expect(m.buildQuestions).toHaveBeenCalledWith([{ id: 't1' }], SETTINGS);
     expect(m.addRecent).toHaveBeenCalledWith(SOURCE);
     expect(appProbe.props.Game?.session).toEqual({
@@ -317,7 +331,7 @@ describe('App: fim de partida e GameOver', () => {
     await finishSolo();
     await call('GameOver', 'onPlayAgain');
     expect(m.getTracksForSource).toHaveBeenCalledTimes(2);
-    expect(m.getTracksForSource).toHaveBeenLastCalledWith(SOURCE, 'artist');
+    expect(m.getTracksForSource).toHaveBeenLastCalledWith(SOURCE, 'artist', expect.anything());
     expectScreen('stub-Game');
   });
 
@@ -684,3 +698,80 @@ describe('App: toast de convite em tempo real', () => {
     expectScreen('stub-Home');
   });
 });
+
+describe('App: historico de partidas', () => {
+  it('convidado: grava a partida no historico local e nao envia para a nuvem', async () => {
+    setAuth({ isAuthenticated: false });
+    render(<App />);
+    await startSoloGame();
+    const summary = makeSummary();
+    await finishSolo(summary);
+    expect(m.buildHistoryEntry).toHaveBeenCalledWith(summary);
+    expect(m.addHistoryEntry).toHaveBeenCalledWith({ id: 'h1' });
+    expect(m.saveHistoryEntryCloud).not.toHaveBeenCalled();
+  });
+
+  it('autenticado: tambem espelha a partida na nuvem', async () => {
+    setAuth({ isAuthenticated: true, isGuest: false, user: { id: 'u1' } as AuthValue['user'] });
+    render(<App />);
+    await startSoloGame();
+    await finishSolo();
+    expect(m.saveHistoryEntryCloud).toHaveBeenCalledWith('u1', { id: 'h1' });
+  });
+
+  it('autenticado sem usuario carregado nao envia para a nuvem', async () => {
+    setAuth({ isAuthenticated: true, isGuest: false, user: null });
+    render(<App />);
+    await startSoloGame();
+    await finishSolo();
+    expect(m.saveHistoryEntryCloud).not.toHaveBeenCalled();
+  });
+
+  it('Home abre o historico e o botao voltar retorna a Home', async () => {
+    setAuth();
+    render(<App />);
+    await call('Home', 'onOpenHistory');
+    expectScreen('stub-History');
+    expect(appProbe.props.History).toMatchObject({ initialEntryId: null });
+    await call('History', 'onBack');
+    expectScreen('stub-Home');
+  });
+
+  it('GameOver abre os detalhes da partida recem jogada e voltar retorna ao GameOver', async () => {
+    setAuth();
+    render(<App />);
+    await startSoloGame();
+    await finishSolo();
+    await call('GameOver', 'onViewDetails');
+    expectScreen('stub-History');
+    expect(appProbe.props.History).toMatchObject({ initialEntryId: 'h1' });
+    await call('History', 'onBack');
+    expectScreen('stub-GameOver');
+  });
+
+  it('Home abre as estatisticas e voltar retorna a Home', async () => {
+    setAuth();
+    render(<App />);
+    await call('Home', 'onOpenStats');
+    expectScreen('stub-Stats');
+    await call('Stats', 'onBack');
+    expectScreen('stub-Home');
+  });
+});
+
+describe('App: erro de login social devolvido pela URL', () => {
+  it('mostra o motivo no alerta e limpa o erro do contexto', () => {
+    const auth = setAuth({ authError: 'provider is not enabled' });
+    render(<App />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Não foi possível concluir o login: provider is not enabled');
+    expect(auth.clearAuthError).toHaveBeenCalledTimes(1);
+  });
+
+  it('sem erro de login nao mostra alerta', () => {
+    const auth = setAuth({ authError: null });
+    render(<App />);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(auth.clearAuthError).not.toHaveBeenCalled();
+  });
+});
+

@@ -1,5 +1,6 @@
-import { MouseEvent, useCallback, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
+import Chip from '../ui/Chip';
 
 export interface OptionPick {
   playerId: number;
@@ -20,16 +21,15 @@ interface Props {
   onSelect: (option: string) => void;
 }
 
-const PLAYER_TAG_COLORS = ['bg-[#4ff4f9] text-[#0f1729]', 'bg-[#ff6fb5] text-[#0f1729]'];
-const SPARKS = Array.from({ length: 8 }, (_, i) => (i / 8) * Math.PI * 2);
+/** Cor e forma por posicao (estilo Kahoot): vermelho, azul, amarelo e verde. */
+const SLOTS = [
+  { color: 'bg-candy-red text-white', shape: '▲' },
+  { color: 'bg-candy-blue text-ink', shape: '◆' },
+  { color: 'bg-candy-yellow text-ink', shape: '●' },
+  { color: 'bg-candy-green text-ink', shape: '■' },
+];
 
-interface Ripple {
-  id: number;
-  x: number;
-  y: number;
-  index: number;
-}
-
+/** Grade 2x2 de respostas: botoes grandes e coloridos, com feedback claro ao revelar. */
 export default function AnswerOptions({
   options,
   eliminated,
@@ -42,106 +42,96 @@ export default function AnswerOptions({
   onSelect,
 }: Props) {
   const reduceMotion = useReducedMotion();
-  const [ripples, setRipples] = useState<Ripple[]>([]);
-  const rippleId = useRef(0);
+  const fromPointer = useRef(false);
+  const [hot, setHot] = useState<string | null>(null);
 
-  const addRipple = useCallback(
-    (event: MouseEvent<HTMLButtonElement>, index: number) => {
-      if (reduceMotion) return;
-      const rect = event.currentTarget.getBoundingClientRect();
-      const id = ++rippleId.current;
-      setRipples((current) => [
-        ...current,
-        { id, index, x: event.clientX - rect.left || rect.width / 2, y: event.clientY - rect.top || rect.height / 2 },
-      ]);
-      setTimeout(() => setRipples((current) => current.filter((r) => r.id !== id)), 650);
-    },
-    [reduceMotion]
-  );
+  useEffect(() => {
+    fromPointer.current = false;
+    setHot(null);
+  }, [options, revealed]);
+
+  const choose = (option: string, source: 'pointer' | 'click') => {
+    if (disabled || revealed || eliminated.includes(option)) return;
+    if (source === 'click' && fromPointer.current) {
+      fromPointer.current = false;
+      return;
+    }
+    if (source === 'pointer') fromPointer.current = true;
+    setHot(option);
+    onSelect(option);
+  };
 
   return (
-    <div className="grid grid-cols-2 gap-[clamp(0.3rem,1vh,0.6rem)]" role="group">
+    <div
+      className="grid grid-cols-2 auto-rows-fr gap-2 h-[clamp(7.5rem,23vh,13rem)] max-[320px]:grid-cols-1 max-[320px]:h-auto"
+      role="group"
+    >
       {options.map((option, index) => {
+        const slot = SLOTS[index % SLOTS.length];
         const isEliminated = eliminated.includes(option);
         const isCorrect = revealed && option === correctAnswer;
         const optionPicks = picks.filter((p) => p.answer === option);
         const wrongPick = revealed && !isCorrect && optionPicks.length > 0;
         const isDisabled = disabled || revealed || isEliminated;
+        const keys = keyLabels[index] ?? [];
 
-        let style = 'bg-[#ffffff08] border-[#ffffff15] hover:bg-[#ffffff14] hover:border-[#4ff4f960]';
-        if (isCorrect) style = 'bg-[#2fd27a33] border-[#6dff9c] shadow-[0_0_18px_rgba(109,255,156,0.35)]';
-        else if (wrongPick) style = 'bg-[#ff3d7133] border-[#ff6b6b]';
-        else if (revealed) style = 'bg-[#ffffff05] border-[#ffffff10] opacity-60';
-        else if (isEliminated) style = 'bg-[#ffffff04] border-[#ffffff08] opacity-30 line-through';
-        else if (optionPicks.length > 0) style = 'bg-[#4ff4f920] border-[#4ff4f9]';
+        let style = slot.color;
+        if (isCorrect) style = 'bg-candy-green text-ink ring-4 ring-white';
+        else if (wrongPick) style = 'bg-candy-red text-white';
+        else if (revealed) style = `${slot.color} opacity-40`;
+        else if (isEliminated) style = `${slot.color} opacity-30 line-through`;
+        else if (optionPicks.length > 0 || hot === option) style = `${slot.color} ring-4 ring-white`;
 
         return (
           <motion.button
             key={`${option}-${index}`}
             type="button"
             disabled={isDisabled}
-            onClick={(event) => {
-              addRipple(event, index);
-              onSelect(option);
+            aria-pressed={optionPicks.length > 0 || hot === option}
+            onPointerDown={(event) => {
+              if (typeof event.button === 'number' && event.button !== 0) return;
+              choose(option, 'pointer');
             }}
+            onClick={() => choose(option, 'click')}
             initial={reduceMotion ? false : { opacity: 0, y: 14 }}
             animate={{
-              opacity: isEliminated ? 0.3 : 1,
+              opacity: 1,
               y: 0,
               x: wrongPick && !reduceMotion ? [0, -8, 8, -6, 6, -3, 0] : 0,
-              scale: isCorrect && !reduceMotion ? [1, 1.06, 1] : 1,
+              scale: isCorrect && !reduceMotion ? [1, 1.05, 1] : 1,
             }}
             transition={{ delay: reduceMotion || revealed ? 0 : index * 0.05, duration: revealed ? 0.5 : 0.25 }}
-            whileHover={isDisabled || reduceMotion ? undefined : { scale: 1.025, rotateX: 4, z: 0 }}
-            whileTap={isDisabled || reduceMotion ? undefined : { scale: 0.96 }}
-            style={{ transformPerspective: 600 }}
-            className={`relative overflow-hidden flex items-center gap-2 text-left px-3 min-h-[clamp(2.7rem,7vh,3.6rem)] rounded-xl border-2 transition-colors duration-200 disabled:cursor-not-allowed ${style}`}
+            className={`relative min-h-[44px] min-w-0 flex items-center gap-2 px-3 text-left rounded-2xl border-[3px] border-ink shadow-pop-sm
+              font-display font-semibold leading-tight select-none
+              focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80
+              enabled:hover:brightness-105
+              disabled:cursor-not-allowed ${style}`}
           >
-            <span className="flex gap-1 flex-shrink-0">
-              {(keyLabels[index] ?? []).map((label) => (
-                <kbd
-                  key={label}
-                  className="min-w-[1.5rem] h-6 px-1 flex items-center justify-center rounded-md bg-[#ffffff18] text-[0.7rem] font-bold text-[#4ff4f9]"
-                >
-                  {label}
-                </kbd>
-              ))}
+            <span aria-hidden="true" className="shrink-0 text-lg leading-none">
+              {isCorrect ? '✓' : wrongPick ? '✗' : slot.shape}
             </span>
-            <span className="flex-1 min-w-0 font-medium text-white text-sm leading-tight line-clamp-2 break-words">
-              {option}
-            </span>
+            <span className="flex-1 min-w-0 text-[clamp(0.8rem,2vh,1.05rem)] line-clamp-2 break-words">{option}</span>
             {optionPicks.length > 0 && playerTags.length > 1 && (
-              <span className="flex gap-1 flex-shrink-0">
+              <span className="flex shrink-0 gap-1">
                 {optionPicks.map((pick) => (
-                  <span
-                    key={pick.playerId}
-                    className={`px-1.5 py-0.5 rounded-full text-[0.65rem] font-bold ${PLAYER_TAG_COLORS[pick.playerId % 2]}`}
-                  >
+                  <Chip key={pick.playerId} tone={pick.playerId % 2 === 0 ? 'pink' : 'blue'}>
                     {playerTags[pick.playerId]}
-                  </span>
+                  </Chip>
                 ))}
               </span>
             )}
-            {isCorrect && <span aria-hidden="true">✓</span>}
-            {wrongPick && <span aria-hidden="true">✗</span>}
-
-            {ripples
-              .filter((r) => r.index === index)
-              .map((r) => (
-                <span key={r.id} className="ripple-dot" style={{ left: r.x, top: r.y }} />
-              ))}
-
-            {isCorrect && !reduceMotion &&
-              SPARKS.map((angle, i) => (
-                <motion.span
-                  key={i}
-                  aria-hidden="true"
-                  initial={{ x: 0, y: 0, opacity: 1, scale: 1 }}
-                  animate={{ x: Math.cos(angle) * 46, y: Math.sin(angle) * 22, opacity: 0, scale: 0.2 }}
-                  transition={{ duration: 0.8, ease: 'easeOut' }}
-                  className="absolute right-6 top-1/2 w-1.5 h-1.5 rounded-full bg-[#ffd166] pointer-events-none"
-                />
-              ))}
+            {keys.length > 0 && (
+              <span className={`flex shrink-0 gap-1 ${keys.length > 1 ? '' : 'max-sm:hidden'}`}>
+                {keys.map((label) => (
+                  <kbd
+                    key={label}
+                    className="min-w-[1.5rem] h-6 px-1 flex items-center justify-center rounded-md border-2 border-ink bg-white/80 text-ink text-xs font-bold"
+                  >
+                    {label}
+                  </kbd>
+                ))}
+              </span>
+            )}
           </motion.button>
         );
       })}

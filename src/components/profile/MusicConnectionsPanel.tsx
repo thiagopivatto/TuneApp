@@ -8,6 +8,7 @@ import {
 } from '../../services/musicConnections';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { Button, Card, Chip } from '../ui';
 
 interface Props {
   taste: MusicTaste;
@@ -18,7 +19,8 @@ const PLATFORM_META: {
   id: MusicPlatformId;
   label: string;
   badge: string;
-  accent: string;
+  /** Cor do selo da plataforma (design system). */
+  badgeTone: string;
   supportsOAuth: boolean;
   placeholderKey:
     | 'linkPlaceholderSpotify'
@@ -30,7 +32,7 @@ const PLATFORM_META: {
     id: 'spotify',
     label: 'Spotify',
     badge: '🟢',
-    accent: 'border-[#1db95460] bg-[#1db95414]',
+    badgeTone: 'bg-candy-green',
     supportsOAuth: true,
     placeholderKey: 'linkPlaceholderSpotify',
   },
@@ -38,7 +40,7 @@ const PLATFORM_META: {
     id: 'youtube',
     label: 'YouTube Music',
     badge: '🔴',
-    accent: 'border-[#ef444460] bg-[#ef444414]',
+    badgeTone: 'bg-candy-red',
     supportsOAuth: true,
     placeholderKey: 'linkPlaceholderYoutube',
   },
@@ -46,15 +48,15 @@ const PLATFORM_META: {
     id: 'deezer',
     label: 'Deezer',
     badge: '🟣',
-    accent: 'border-[#a855f760] bg-[#a855f714]',
+    badgeTone: 'bg-candy-pink',
     supportsOAuth: false,
     placeholderKey: 'linkPlaceholderDeezer',
   },
   {
     id: 'tidal',
     label: 'Tidal',
-    badge: '⚪',
-    accent: 'border-[#94a3b860] bg-[#94a3b814]',
+    badge: '🔵',
+    badgeTone: 'bg-candy-blue',
     supportsOAuth: false,
     placeholderKey: 'linkPlaceholderTidal',
   },
@@ -117,94 +119,112 @@ export default function MusicConnectionsPanel({ taste, onChange }: Props) {
   };
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <div className="grid grid-cols-2 gap-1.5">
+    <div className="flex flex-col gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {PLATFORM_META.map((item) => {
           const connected = taste.connectedPlatforms[item.id];
           const busy = busyPlatform === item.id;
+          const linkOpen = activeLinkPlatform === item.id;
           return (
-            <div
+            <Card
               key={item.id}
-              className={`p-2 rounded-xl border flex flex-col gap-1 ${item.accent}`}
+              tone="white"
+              role="group"
+              aria-label={item.label}
+              className={`!p-3 flex flex-col gap-2 shadow-pop-sm ${busy ? 'motion-safe:animate-pulse' : ''}`}
             >
-              <div className="flex items-center justify-between gap-1">
-                <span className="text-xs font-bold text-white flex items-center gap-1 truncate">
-                  <span aria-hidden="true">{item.badge}</span>
-                  {item.label}
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className={`w-10 h-10 shrink-0 rounded-full border-[3px] border-ink flex items-center justify-center text-lg ${item.badgeTone}`}
+                >
+                  {item.badge}
                 </span>
+                <div className="min-w-0 flex-1">
+                  <div className="font-display text-lg font-bold leading-tight truncate">{item.label}</div>
+                  {connected ? (
+                    <Chip tone="green" className="max-w-full truncate">
+                      ✓ {connected.externalName ?? item.label} ({connected.artistsImported})
+                    </Chip>
+                  ) : (
+                    <div className="text-xs font-semibold opacity-70 truncate">{t('platformNotConnected')}</div>
+                  )}
+                </div>
                 {connected && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="light"
+                    size="sm"
+                    aria-label={t('profDisconnect')}
+                    title={t('profDisconnect')}
                     onClick={() => void handleDisconnect(item.id)}
-                    className="text-[0.65rem] text-[#ffffff80] hover:text-[#ff8a8a]"
+                    className="shrink-0 min-h-[44px] min-w-[44px] !px-2"
                   >
                     ✕
-                  </button>
+                  </Button>
                 )}
               </div>
 
-              {connected ? (
-                <div className="text-[0.68rem] text-[#6dff9c] truncate">
-                  ✓ {connected.externalName ?? item.label} ({connected.artistsImported})
-                </div>
-              ) : (
-                <div className="text-[0.68rem] text-[#ffffff80] truncate">{t('platformNotConnected')}</div>
-              )}
-
-              <div className="flex gap-1 mt-0.5">
+              <div className="flex gap-2">
                 {item.supportsOAuth && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="green"
+                    size="sm"
                     disabled={busy || !isConfigured}
                     onClick={() => void handleOAuth(item.id as 'spotify' | 'youtube')}
-                    className="flex-1 h-[1.75rem] px-1.5 rounded-lg bg-[#ffffff18] hover:bg-[#ffffff28] text-[0.68rem] font-bold text-white disabled:opacity-40 truncate"
+                    className="flex-1 min-h-[44px]"
                   >
-                    {busy ? '...' : 'OAuth'}
-                  </button>
+                    {busy ? t('profSyncing') : t('profConnect')}
+                  </Button>
                 )}
-                <button
-                  type="button"
+                <Button
+                  variant="light"
+                  size="sm"
                   disabled={busy}
+                  aria-expanded={linkOpen}
                   onClick={() => {
                     setActiveLinkPlatform((cur) => (cur === item.id ? null : item.id));
                     setLinkInput('');
                     setFeedback(null);
                   }}
-                  className="flex-1 h-[1.75rem] px-1.5 rounded-lg bg-[#ffffff10] hover:bg-[#ffffff20] border border-[#ffffff20] text-[0.68rem] font-semibold text-[#cbd5e1] truncate"
+                  className="flex-1 min-h-[44px]"
                 >
                   {t('importByLinkBtn')}
-                </button>
+                </Button>
               </div>
-            </div>
+
+              {linkOpen && (
+                <div className="flex gap-2 items-center">
+                  <input
+                    value={linkInput}
+                    onChange={(e) => setLinkInput(e.target.value)}
+                    placeholder={t(item.placeholderKey)}
+                    className="flex-1 min-w-0 min-h-[44px] px-3 rounded-2xl bg-white border-[3px] border-ink text-sm font-semibold text-ink placeholder:text-ink/50 focus:outline-none focus:ring-4 focus:ring-grape-300"
+                  />
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    disabled={busyPlatform !== null || !linkInput.trim()}
+                    onClick={() => void handleImportLink(item.id)}
+                    className="shrink-0 min-h-[44px]"
+                  >
+                    {t('importConfirmBtn')}
+                  </Button>
+                </div>
+              )}
+            </Card>
           );
         })}
       </div>
 
-      {activeLinkPlatform && (
-        <div className="flex gap-1.5 items-center pt-0.5">
-          <input
-            value={linkInput}
-            onChange={(e) => setLinkInput(e.target.value)}
-            placeholder={
-              // Defensivo: activeLinkPlatform sempre vem de PLATFORM_META, entao o fallback e inalcancavel.
-              /* v8 ignore next -- @preserve */
-              t(PLATFORM_META.find((p) => p.id === activeLinkPlatform)?.placeholderKey ?? 'linkPlaceholderDeezer')
-            }
-            className="flex-1 min-w-0 h-[2.1rem] px-2.5 rounded-xl bg-[#ffffff0a] border border-[#4ff4f960] text-xs text-white placeholder-[#ffffff45] focus:outline-none"
-          />
-          <button
-            type="button"
-            disabled={busyPlatform !== null || !linkInput.trim()}
-            onClick={() => void handleImportLink(activeLinkPlatform)}
-            className="h-[2.1rem] px-3 rounded-xl bg-[#4ff4f9] text-[#0f1729] text-xs font-bold disabled:opacity-40"
-          >
-            {t('importConfirmBtn')}
-          </button>
-        </div>
-      )}
-
       {feedback && (
-        <div className={`text-[0.7rem] ${feedback.ok ? 'text-[#6dff9c]' : 'text-[#ff8a8a]'}`}>{feedback.text}</div>
+        <div
+          role={feedback.ok ? 'status' : 'alert'}
+          className={`px-3 py-2 rounded-2xl border-[3px] border-ink text-sm font-bold ${
+            feedback.ok ? 'bg-candy-green text-ink' : 'bg-candy-red text-white'
+          }`}
+        >
+          {feedback.text}
+        </div>
       )}
     </div>
   );

@@ -1,4 +1,4 @@
-// Regressao do AuthModal: abas, validacao, envio, OAuth, convidado, fechamento e estados de carregamento.
+// Regressao do AuthModal (entrada de 1 clique): social, convidado, e-mail recolhido, erros e fechamento.
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import AuthModal from '../../../src/components/auth/AuthModal';
@@ -16,12 +16,10 @@ const T = translations.pt;
 
 function deferred<R = void>() {
   let resolve!: (v: R) => void;
-  let reject!: (e: unknown) => void;
-  const promise = new Promise<R>((res, rej) => {
+  const promise = new Promise<R>((res) => {
     resolve = res;
-    reject = rej;
   });
-  return { promise, resolve, reject };
+  return { promise, resolve };
 }
 
 function setAuth(overrides: Partial<AuthValue> = {}) {
@@ -44,6 +42,16 @@ function renderModal(overrides: Partial<AuthValue> = {}) {
   return { auth, ...utils };
 }
 
+async function openEmail(_user: ReturnType<typeof userEvent.setup>) {
+  // O formulario de e-mail fica sempre aberto.
+}
+
+async function fillSignup(user: ReturnType<typeof userEvent.setup>, username = 'abc') {
+  await user.type(screen.getByLabelText(T.authUsernamePlaceholder), username);
+  await user.type(screen.getByLabelText(T.authEmailPlaceholder), 'a@b.co');
+  await user.type(screen.getByLabelText(T.authPasswordPlaceholder), '123456');
+}
+
 beforeEach(() => {
   localStorage.setItem('language', 'pt');
 });
@@ -54,12 +62,13 @@ describe('AuthModal: visibilidade e cabecalho', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  it('renderiza dialogo acessivel com titulo e tres abas', () => {
+  it('renderiza dialogo acessivel com o formulario de e-mail e sem Google', () => {
     renderModal();
     expect(screen.getByRole('dialog', { name: T.authTitle })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: T.authTitle })).toBeInTheDocument();
-    const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((x) => x.textContent)).toEqual([T.authSignUpTab, T.authSignInTab, T.authGuestTab]);
+    expect(screen.getByLabelText(T.authEmailPlaceholder)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: new RegExp(T.authContinueGoogle) })).toBeNull();
+    expect(screen.queryByRole('button', { name: new RegExp(T.authContinueDiscord) })).toBeNull();
+    expect(screen.queryByRole('button', { name: new RegExp(T.authContinueSpotify) })).toBeNull();
   });
 
   it('mostra o banner de motivo apenas quando informado', () => {
@@ -79,60 +88,61 @@ describe('AuthModal: visibilidade e cabecalho', () => {
   });
 });
 
-describe('AuthModal: abas', () => {
-  it('abre na aba indicada pelo contexto (signup)', () => {
-    renderModal({ authModalTab: 'signup' });
-    expect(screen.getByRole('tab', { name: T.authSignUpTab })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByLabelText(T.authUsernamePlaceholder)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: T.authCreateAccountBtn })).toBeInTheDocument();
+describe('AuthModal: convidado em 1 clique', () => {
+  it('o botao "Jogar agora" ja vem com o apelido atual e chama continueAsGuest', async () => {
+    const user = userEvent.setup();
+    const { auth } = renderModal();
+    expect(screen.getByLabelText(T.authGuestNickLabel)).toHaveValue('Guest#1234');
+    await user.click(screen.getByRole('button', { name: new RegExp('Jogar agora como Guest#1234') }));
+    expect(auth.continueAsGuest).toHaveBeenCalledWith('Guest#1234');
   });
 
-  it('abre na aba signin: sem campo de username e com botao Entrar', () => {
+  it('usa o apelido editado e, se ficar curto demais, mostra o apelido original no botao', async () => {
+    const user = userEvent.setup();
+    const { auth } = renderModal();
+    const input = screen.getByLabelText(T.authGuestNickLabel);
+    await user.clear(input);
+    await user.type(input, 'Zeca');
+    await user.click(screen.getByRole('button', { name: new RegExp('Jogar agora como Zeca') }));
+    expect(auth.continueAsGuest).toHaveBeenCalledWith('Zeca');
+
+    await user.clear(input);
+    await user.type(input, 'Z');
+    expect(screen.getByRole('button', { name: new RegExp('Jogar agora como Guest#1234') })).toBeInTheDocument();
+  });
+
+  it('continua habilitado sem Supabase configurado', () => {
+    renderModal({ isConfigured: false });
+    expect(screen.getByRole('button', { name: new RegExp('Jogar agora como') })).toBeEnabled();
+  });
+});
+
+describe('AuthModal: sem login social', () => {
+  it('nao oferece Google, Discord nem Spotify', () => {
+    renderModal();
+    expect(screen.queryByRole('button', { name: new RegExp(T.authContinueGoogle) })).toBeNull();
+    expect(screen.queryByRole('button', { name: new RegExp(T.authContinueDiscord) })).toBeNull();
+    expect(screen.queryByRole('button', { name: new RegExp(T.authContinueSpotify) })).toBeNull();
+  });
+});
+
+describe('AuthModal: formulario de e-mail', () => {
+  it('abre direto na aba de criar conta, com e-mail e username', () => {
+    renderModal({ authModalTab: 'signup' });
+    expect(screen.getByLabelText(T.authEmailPlaceholder)).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: T.authSignUpTab })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByLabelText(T.authUsernamePlaceholder)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: T.authUseEmailBtn })).toBeNull();
+  });
+
+  it('abre ja expandido na aba signin, sem campo de username', () => {
     renderModal({ authModalTab: 'signin' });
     expect(screen.getByRole('tab', { name: T.authSignInTab })).toHaveAttribute('aria-selected', 'true');
     expect(screen.queryByLabelText(T.authUsernamePlaceholder)).not.toBeInTheDocument();
-    expect(screen.getByLabelText(T.authEmailPlaceholder)).toBeInTheDocument();
-    expect(screen.getByLabelText(T.authPasswordPlaceholder)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: T.authSignInBtn })).toBeInTheDocument();
   });
 
-  it('troca de aba pelo clique e mostra o formulario anonimo com o apelido atual', async () => {
-    const user = userEvent.setup();
-    renderModal();
-    await user.click(screen.getByRole('tab', { name: T.authGuestTab }));
-    expect(screen.getByRole('tab', { name: T.authGuestTab })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByText(T.authGuestExplain)).toBeInTheDocument();
-    expect(screen.getByLabelText(T.authGuestNickPlaceholder)).toHaveValue('Guest#1234');
-    expect(screen.getByRole('button', { name: T.authContinueGuestBtn })).toBeInTheDocument();
-    // Aba anonima nao mostra login social nem link anonimo.
-    expect(screen.queryByText(T.authOrSocial)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Google' })).not.toBeInTheDocument();
-  });
-
-  it('sincroniza a aba quando o contexto muda e limpa erro ao reabrir', async () => {
-    const user = userEvent.setup();
-    const { auth, rerender } = renderModal({
-      authModalTab: 'signup',
-      signUpQuick: vi.fn(async () => {
-        throw new Error('USERNAME_TAKEN');
-      }),
-    });
-    await user.type(screen.getByLabelText(T.authUsernamePlaceholder), 'abc');
-    await user.type(screen.getByLabelText(T.authEmailPlaceholder), 'a@b.co');
-    await user.type(screen.getByLabelText(T.authPasswordPlaceholder), '123456');
-    await user.click(screen.getByRole('button', { name: T.authCreateAccountBtn }));
-    expect(await screen.findByText(T.authUsernameTaken)).toBeInTheDocument();
-
-    // Fecha e reabre pedindo a aba de login: erro some e aba muda.
-    holder.auth = { ...auth, authModalOpen: false };
-    rerender(ui());
-    holder.auth = { ...auth, authModalOpen: true, authModalTab: 'signin' };
-    rerender(ui());
-    expect(screen.queryByText(T.authUsernameTaken)).not.toBeInTheDocument();
-    expect(screen.getByRole('tab', { name: T.authSignInTab })).toHaveAttribute('aria-selected', 'true');
-  });
-
-  it('trocar de aba limpa a mensagem de erro', async () => {
+  it('trocar de aba limpa mensagens de erro e aviso', async () => {
     const user = userEvent.setup();
     renderModal({
       authModalTab: 'signin',
@@ -147,71 +157,32 @@ describe('AuthModal: abas', () => {
     await user.click(screen.getByRole('tab', { name: T.authSignUpTab }));
     expect(screen.queryByText('Credenciais invalidas')).not.toBeInTheDocument();
   });
-});
 
-describe('AuthModal: fechamento', () => {
-  it('fecha pelo botao X, pelo backdrop e pela tecla Escape', async () => {
+  it('sincroniza a aba quando o contexto muda e limpa erro ao reabrir', async () => {
     const user = userEvent.setup();
-    const { auth } = renderModal();
-    await user.click(screen.getByRole('button', { name: T.cancel }));
-    expect(auth.closeAuthModal).toHaveBeenCalledTimes(1);
+    const { auth, rerender } = renderModal({
+      authModalTab: 'signup',
+      signUpQuick: vi.fn(async () => {
+        throw new Error('USERNAME_TAKEN');
+      }),
+    });
+    await openEmail(user);
+    await fillSignup(user);
+    await user.click(screen.getByRole('button', { name: T.authCreateAccountBtn }));
+    expect(await screen.findByText(T.authUsernameTaken)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('dialog').parentElement!);
-    expect(auth.closeAuthModal).toHaveBeenCalledTimes(2);
-
-    await user.keyboard('{Escape}');
-    expect(auth.closeAuthModal).toHaveBeenCalledTimes(3);
-  });
-
-  it('clicar dentro do dialogo ou apertar outra tecla nao fecha', async () => {
-    const user = userEvent.setup();
-    const { auth } = renderModal();
-    await user.click(screen.getByRole('dialog'));
-    await user.keyboard('a');
-    expect(auth.closeAuthModal).not.toHaveBeenCalled();
-  });
-
-  it('nao escuta Escape enquanto fechado e remove o listener ao fechar', async () => {
-    const user = userEvent.setup();
-    const { auth, rerender } = renderModal({ authModalOpen: false });
-    await user.keyboard('{Escape}');
-    expect(auth.closeAuthModal).not.toHaveBeenCalled();
-
-    holder.auth = { ...auth, authModalOpen: true };
-    rerender(ui());
     holder.auth = { ...auth, authModalOpen: false };
     rerender(ui());
-    await user.keyboard('{Escape}');
-    expect(auth.closeAuthModal).not.toHaveBeenCalled();
+    holder.auth = { ...auth, authModalOpen: true, authModalTab: 'signin' };
+    rerender(ui());
+    expect(screen.queryByText(T.authUsernameTaken)).not.toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: T.authSignInTab })).toHaveAttribute('aria-selected', 'true');
   });
-});
 
-describe('AuthModal: criar conta', () => {
-  it('envia username, e-mail e senha digitados e mostra "..." enquanto aguarda', async () => {
+  it('declara as restricoes nativas dos campos', async () => {
     const user = userEvent.setup();
-    const d = deferred();
-    const { auth } = renderModal({ signUpQuick: vi.fn(() => d.promise) });
-    await user.type(screen.getByLabelText(T.authUsernamePlaceholder), '@RockStar');
-    await user.type(screen.getByLabelText(T.authEmailPlaceholder), 'rock@star.com');
-    await user.type(screen.getByLabelText(T.authPasswordPlaceholder), 'segredo');
-    await user.click(screen.getByRole('button', { name: T.authCreateAccountBtn }));
-
-    expect(auth.signUpQuick).toHaveBeenCalledWith({
-      username: '@RockStar',
-      email: 'rock@star.com',
-      password: 'segredo',
-    });
-    const busyBtn = screen.getByRole('button', { name: '...' });
-    expect(busyBtn).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Google' })).toBeDisabled();
-
-    await act(async () => d.resolve());
-    expect(screen.getByRole('button', { name: T.authCreateAccountBtn })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Google' })).toBeEnabled();
-  });
-
-  it('declara as restricoes nativas dos 3 campos (jsdom nao aplica minLength na validacao)', () => {
     renderModal();
+    await openEmail(user);
     const username = screen.getByLabelText(T.authUsernamePlaceholder);
     expect(username).toBeRequired();
     expect(username).toHaveAttribute('minlength', '3');
@@ -225,9 +196,10 @@ describe('AuthModal: criar conta', () => {
     expect(password).toHaveAttribute('minlength', '6');
   });
 
-  it('nao envia com e-mail invalido ou campos vazios', async () => {
+  it('nao envia com campos vazios nem e-mail invalido', async () => {
     const user = userEvent.setup();
     const { auth } = renderModal();
+    await openEmail(user);
     await user.click(screen.getByRole('button', { name: T.authCreateAccountBtn }));
     expect(auth.signUpQuick).not.toHaveBeenCalled();
     await user.type(screen.getByLabelText(T.authUsernamePlaceholder), 'abc');
@@ -235,6 +207,46 @@ describe('AuthModal: criar conta', () => {
     await user.type(screen.getByLabelText(T.authPasswordPlaceholder), '123456');
     await user.click(screen.getByRole('button', { name: T.authCreateAccountBtn }));
     expect(auth.signUpQuick).not.toHaveBeenCalled();
+  });
+
+  it('desabilita o envio quando nao configurado', async () => {
+    const user = userEvent.setup();
+    renderModal({ isConfigured: false });
+    await openEmail(user);
+    expect(screen.getByRole('button', { name: T.authCreateAccountBtn })).toBeDisabled();
+  });
+});
+
+describe('AuthModal: criar conta', () => {
+  it('envia username, e-mail e senha e mostra "..." enquanto aguarda', async () => {
+    const user = userEvent.setup();
+    const d = deferred<{ needsConfirmation: boolean }>();
+    const { auth } = renderModal({ signUpQuick: vi.fn(() => d.promise) });
+    await openEmail(user);
+    await user.type(screen.getByLabelText(T.authUsernamePlaceholder), '@RockStar');
+    await user.type(screen.getByLabelText(T.authEmailPlaceholder), 'rock@star.com');
+    await user.type(screen.getByLabelText(T.authPasswordPlaceholder), 'segredo');
+    await user.click(screen.getByRole('button', { name: T.authCreateAccountBtn }));
+
+    expect(auth.signUpQuick).toHaveBeenCalledWith({
+      username: '@RockStar',
+      email: 'rock@star.com',
+      password: 'segredo',
+    });
+    expect(screen.getByRole('button', { name: '...' })).toBeDisabled();
+
+    await act(async () => d.resolve({ needsConfirmation: false }));
+    expect(screen.getByRole('button', { name: T.authCreateAccountBtn })).toBeEnabled();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('com confirmacao de e-mail pendente mostra o aviso verde', async () => {
+    const user = userEvent.setup();
+    renderModal({ signUpQuick: vi.fn(async () => ({ needsConfirmation: true })) });
+    await openEmail(user);
+    await fillSignup(user);
+    await user.click(screen.getByRole('button', { name: T.authCreateAccountBtn }));
+    expect(await screen.findByRole('status')).toHaveTextContent(T.authConfirmEmailSent);
   });
 
   it.each([
@@ -251,11 +263,10 @@ describe('AuthModal: criar conta', () => {
         throw new Error(code);
       }),
     });
-    await user.type(screen.getByLabelText(T.authUsernamePlaceholder), 'abc');
-    await user.type(screen.getByLabelText(T.authEmailPlaceholder), 'a@b.co');
-    await user.type(screen.getByLabelText(T.authPasswordPlaceholder), '123456');
+    await openEmail(user);
+    await fillSignup(user);
     await user.click(screen.getByRole('button', { name: T.authCreateAccountBtn }));
-    expect(await screen.findByText(expected)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(expected);
     expect(screen.getByRole('button', { name: T.authCreateAccountBtn })).toBeEnabled();
   });
 
@@ -266,23 +277,14 @@ describe('AuthModal: criar conta', () => {
         throw 'falha-estranha';
       }),
     });
-    await user.type(screen.getByLabelText(T.authUsernamePlaceholder), 'abc');
-    await user.type(screen.getByLabelText(T.authEmailPlaceholder), 'a@b.co');
-    await user.type(screen.getByLabelText(T.authPasswordPlaceholder), '123456');
+    await openEmail(user);
+    await fillSignup(user);
     await user.click(screen.getByRole('button', { name: T.authCreateAccountBtn }));
-    expect(await screen.findByText(T.authGenericError)).toBeInTheDocument();
-  });
-
-  it('desabilita envio e login social quando nao configurado', () => {
-    renderModal({ isConfigured: false });
-    expect(screen.getByRole('button', { name: T.authCreateAccountBtn })).toBeDisabled();
-    for (const name of ['Google', 'Spotify', 'Discord']) {
-      expect(screen.getByRole('button', { name })).toBeDisabled();
-    }
+    expect(await screen.findByRole('alert')).toHaveTextContent(T.authGenericError);
   });
 });
 
-describe('AuthModal: entrar', () => {
+describe('AuthModal: entrar com e-mail', () => {
   it('chama signInPassword com e-mail e senha', async () => {
     const user = userEvent.setup();
     const { auth } = renderModal({ authModalTab: 'signin' });
@@ -308,69 +310,25 @@ describe('AuthModal: entrar', () => {
   });
 });
 
-describe('AuthModal: anonimo', () => {
-  it('envia o apelido editado para continueAsGuest sem acionar login', async () => {
+describe('AuthModal: fechamento', () => {
+  it('fecha pelo botao X, pelo fundo e pela tecla Escape', async () => {
     const user = userEvent.setup();
     const { auth } = renderModal();
-    await user.click(screen.getByRole('tab', { name: T.authGuestTab }));
-    const input = screen.getByLabelText(T.authGuestNickPlaceholder);
-    await user.clear(input);
-    await user.type(input, 'Zeca');
-    await user.click(screen.getByRole('button', { name: T.authContinueGuestBtn }));
-    expect(auth.continueAsGuest).toHaveBeenCalledWith('Zeca');
-    expect(auth.signUpQuick).not.toHaveBeenCalled();
-    expect(auth.signInPassword).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: T.cancel }));
+    expect(auth.closeAuthModal).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByTestId('modal-backdrop'));
+    expect(auth.closeAuthModal).toHaveBeenCalledTimes(2);
+
+    await user.keyboard('{Escape}');
+    expect(auth.closeAuthModal).toHaveBeenCalledTimes(3);
   });
 
-  it('aba anonima continua habilitada mesmo sem Supabase configurado', async () => {
-    const user = userEvent.setup();
-    renderModal({ isConfigured: false });
-    await user.click(screen.getByRole('tab', { name: T.authGuestTab }));
-    expect(screen.getByRole('button', { name: T.authContinueGuestBtn })).toBeEnabled();
-  });
-
-  it('link "Continuar anonimo" chama continueAsGuest sem argumentos', async () => {
+  it('clicar dentro do dialogo ou apertar outra tecla nao fecha', async () => {
     const user = userEvent.setup();
     const { auth } = renderModal();
-    await user.click(screen.getByRole('button', { name: T.authPlayAnonymousLink }));
-    expect(auth.continueAsGuest).toHaveBeenCalledTimes(1);
-    expect(auth.continueAsGuest).toHaveBeenCalledWith();
-  });
-});
-
-describe('AuthModal: login social', () => {
-  it.each([
-    ['Google', 'google'],
-    ['Spotify', 'spotify'],
-    ['Discord', 'discord'],
-  ])('botao %s chama signInSocial("%s") e permanece ocupado (redirecionamento)', async (label, provider) => {
-    const user = userEvent.setup();
-    const { auth } = renderModal();
-    await user.click(screen.getByRole('button', { name: label }));
-    expect(auth.signInSocial).toHaveBeenCalledWith(provider);
-    expect(screen.getByRole('button', { name: label })).toBeDisabled();
-  });
-
-  it('exibe a mensagem do erro e libera os botoes', async () => {
-    const user = userEvent.setup();
-    renderModal({
-      signInSocial: vi.fn(async () => {
-        throw new Error('Provider desabilitado');
-      }),
-    });
-    await user.click(screen.getByRole('button', { name: 'Spotify' }));
-    expect(await screen.findByText('Provider desabilitado')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Spotify' })).toBeEnabled();
-  });
-
-  it('erro que nao e Error vira mensagem generica', async () => {
-    const user = userEvent.setup();
-    renderModal({
-      signInSocial: vi.fn(async () => {
-        throw 42;
-      }),
-    });
-    await user.click(screen.getByRole('button', { name: 'Discord' }));
-    expect(await screen.findByText(T.authGenericError)).toBeInTheDocument();
+    await user.click(screen.getByRole('dialog'));
+    await user.keyboard('a');
+    expect(auth.closeAuthModal).not.toHaveBeenCalled();
   });
 });

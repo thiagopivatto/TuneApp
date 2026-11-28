@@ -188,8 +188,8 @@ export default function Search({ onSelect, includePlaylist = true }: Props) {
           aria-expanded={open}
           aria-autocomplete="list"
           role="combobox"
-          className="w-full py-3 px-4 pr-12 rounded-xl bg-[#ffffff08] border border-[#ffffff20] text-white placeholder-[#ffffff40]
-            focus:outline-none focus:border-[#4ff4f940] focus:ring-2 focus:ring-[#4ff4f940] transition-all duration-300"
+          className="w-full h-12 px-4 pr-12 rounded-2xl bg-white border-[3px] border-ink text-ink font-semibold placeholder:text-ink/40
+            focus:outline-none focus:ring-4 focus:ring-candy-blue/60 transition-shadow"
         />
         {isLoading && (
           <div className="absolute right-3 top-1/2 -translate-y-1/2">
@@ -212,7 +212,7 @@ export default function Search({ onSelect, includePlaylist = true }: Props) {
               bottom: position.bottom,
               zIndex: 1000,
             }}
-            className="p-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-[#141a2b] border border-[#4ff4f940] rounded-xl shadow-[0_12px_40px_rgba(0,0,0,0.6)]"
+            className="p-2 grid grid-cols-1 sm:grid-cols-2 gap-1.5 bg-white text-ink border-[3px] border-ink rounded-2xl shadow-pop"
           >
             {visible.map((item, index) => (
               <button
@@ -222,20 +222,20 @@ export default function Search({ onSelect, includePlaylist = true }: Props) {
                 aria-selected={index === activeIndex}
                 onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => handleItemSelect(item)}
-                className={`flex items-center gap-2.5 p-2 rounded-lg text-left transition-colors ${
-                  index === activeIndex ? 'bg-[#4ff4f922]' : 'hover:bg-[#ffffff10]'
+                className={`flex items-center gap-2.5 p-2 min-h-[2.75rem] rounded-xl text-left transition-colors ${
+                  index === activeIndex ? 'bg-candy-yellow' : 'hover:bg-grape-50'
                 }`}
               >
                 {item.image ? (
-                  <img src={item.image} alt="" className="w-10 h-10 rounded-md object-cover flex-shrink-0" />
+                  <img src={item.image} alt="" className="w-10 h-10 rounded-lg border-2 border-ink object-cover flex-shrink-0" />
                 ) : (
-                  <div className="w-10 h-10 rounded-md bg-[#ffffff10] flex items-center justify-center flex-shrink-0 text-[#4ff4f9]">
+                  <div className="w-10 h-10 rounded-lg border-2 border-ink bg-grape-200 flex items-center justify-center flex-shrink-0">
                     ♪
                   </div>
                 )}
                 <div className="min-w-0">
-                  <div className="font-medium text-white truncate text-sm">{item.name}</div>
-                  <div className="text-xs text-[#ffffff70]">
+                  <div className="font-display font-semibold truncate text-sm">{item.name}</div>
+                  <div className="text-xs font-semibold opacity-70">
                     {item.type === 'artist' ? t('selectedArtist') : t('selectedPlaylist')}
                   </div>
                 </div>
@@ -246,10 +246,10 @@ export default function Search({ onSelect, includePlaylist = true }: Props) {
         )}
 
       {!isLoading && hasSearched && results.length === 0 && !error && (
-        <div className="mt-2 text-sm text-[#ffffff70]">{t('noResults')}</div>
+        <div className="mt-2 text-sm font-semibold opacity-70">{t('noResults')}</div>
       )}
 
-      {error && <div className="mt-2 text-red-400 text-sm">{error}</div>}
+      {error && <div className="mt-2 text-candy-red font-bold text-sm">{error}</div>}
     </div>
   );
 }

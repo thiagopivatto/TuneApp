@@ -1,10 +1,17 @@
-// Contrato estatico do schema Supabase (supabase/migrations/001_profiles_ranks_online.sql).
+// Contrato estatico do schema Supabase (supabase/migrations/*.sql).
 // O Postgres nao roda nos testes; aqui travamos regressoes de seguranca e a consistencia entre
-// o que o front/Edge Functions chamam (tabelas, RPCs, funcoes) e o que a migration cria.
+// o que o front/Edge Functions chamam (tabelas, RPCs, funcoes) e o que as migrations criam.
 import path from 'node:path';
 import { collectMatches, listFiles, readText, exists } from './helpers';
 
 const sql = readText('supabase', 'migrations', '001_profiles_ranks_online.sql');
+const historySql = readText('supabase', 'migrations', '002_game_history.sql');
+
+/** Todas as migrations (ordenadas pelo nome), concatenadas: schema final que o cliente enxerga. */
+const allSql = listFiles(path.join('supabase', 'migrations'), (f) => f.endsWith('.sql'))
+  .sort()
+  .map((file) => readText('supabase', 'migrations', path.basename(file)))
+  .join('\n');
 
 const EXPECTED_TABLES = [
   'profiles',
@@ -32,8 +39,8 @@ const EXPECTED_RPCS = [
   'finish_online_match',
 ];
 
-function createdTables(): string[] {
-  return [...sql.matchAll(/create table if not exists public\.(\w+)/gi)].map((m) => m[1]);
+function createdTables(source: string = sql): string[] {
+  return [...source.matchAll(/create table if not exists public\.(\w+)/gi)].map((m) => m[1]);
 }
 
 function functionBlocks(): { name: string; body: string }[] {
@@ -165,10 +172,16 @@ describe('migration 001 - consistencia com o codigo', () => {
     for (const name of EXPECTED_RPCS) expect(called, `RPC sem uso: ${name}`).toContain(name);
   });
 
-  it('toda tabela consultada com .from() existe na migration', () => {
+  it('toda tabela consultada com .from() existe em alguma migration', () => {
     const tables = collectMatches(clientFiles, /\.from\(\s*['"]([a-z_]+)['"]/g);
     expect(tables.length).toBeGreaterThan(5);
-    for (const table of tables) expect(createdTables(), `tabela inexistente: ${table}`).toContain(table);
+    const known = createdTables(allSql);
+    for (const table of tables) expect(known, `tabela inexistente: ${table}`).toContain(table);
+  });
+
+  it('o historico de partidas e consultado pelo front (tabela game_history)', () => {
+    const tables = collectMatches(clientFiles, /\.from\(\s*['"]([a-z_]+)['"]/g);
+    expect(tables).toContain('game_history');
   });
 
   it('o front nunca consulta a tabela secreta de gabaritos', () => {
@@ -180,6 +193,106 @@ describe('migration 001 - consistencia com o codigo', () => {
     const invoked = collectMatches(clientFiles, /functions\.invoke\(\s*['"]([a-z-]+)['"]/g);
     expect(invoked).toEqual(['match-create', 'music-sync']);
     for (const fn of invoked) expect(exists('supabase', 'functions', fn, 'index.ts')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Migration 002 - historico de partidas (game_history)
+// ---------------------------------------------------------------------------
+const HISTORY_COLUMNS = [
+  'user_id',
+  'client_id',
+  'played_at',
+  'kind',
+  'mode',
+  'difficulty',
+  'source_name',
+  'score',
+  'correct',
+  'total',
+  'is_ranked',
+  'payload',
+];
+
+function tableBlock(source: string, table: string): string {
+  const match = source.match(new RegExp(`create table if not exists public\\.${table}\\s*\\(([\\s\\S]*?)\\n\\);`, 'i'));
+  if (!match) throw new Error(`tabela ${table} nao encontrada`);
+  return match[1];
+}
+
+describe('migration 002 - game_history', () => {
+  const policies = [...historySql.matchAll(/create policy "([^"]+)" on public\.(\w+) for (\w+)([^;]*);/gis)];
+
+  it('cria somente a tabela game_history e e idempotente', () => {
+    expect(createdTables(historySql)).toEqual(['game_history']);
+    expect(historySql).not.toMatch(/create table (?!if not exists)/i);
+    expect(historySql).not.toMatch(/create (unique )?index (?!if not exists)/i);
+  });
+
+  it('referencia o perfil do usuario com exclusao em cascata', () => {
+    expect(createdTables(sql)).toContain('profiles');
+    expect(tableBlock(historySql, 'game_history')).toMatch(
+      /user_id uuid not null references public\.profiles\(id\) on delete cascade/i
+    );
+  });
+
+  it('garante unicidade por (user_id, client_id) e indice por usuario/data', () => {
+    expect(tableBlock(historySql, 'game_history')).toMatch(/unique \(user_id, client_id\)/i);
+    expect(historySql).toMatch(/idx_game_history_user_played\s+on public\.game_history \(user_id, played_at desc\)/i);
+  });
+
+  it('habilita Row Level Security', () => {
+    expect(historySql).toMatch(/alter table public\.game_history enable row level security/i);
+  });
+
+  it('tem exatamente as politicas select/insert/update/delete, todas idempotentes', () => {
+    expect(policies.map((p) => p[3].toLowerCase()).sort()).toEqual(['delete', 'insert', 'select', 'update']);
+    for (const [, name] of policies) {
+      expect(historySql, `drop policy ausente: ${name}`).toMatch(
+        new RegExp(`drop policy if exists "${name}" on public\\.game_history`, 'i')
+      );
+    }
+  });
+
+  it('todas as politicas so permitem ao dono (auth.uid() = user_id), nunca using (true)', () => {
+    expect(historySql).not.toMatch(/using\s*\(\s*true\s*\)|with check\s*\(\s*true\s*\)/i);
+    for (const [, name, table, command, body] of policies) {
+      expect(table).toBe('game_history');
+      expect(body, `policy ${name} sem checagem de dono`).toMatch(/auth\.uid\(\) = user_id/);
+      if (command.toLowerCase() === 'insert') expect(body).toMatch(/with check\s*\(\s*auth\.uid\(\) = user_id\s*\)/i);
+      else expect(body).toMatch(/using\s*\(\s*auth\.uid\(\) = user_id\s*\)/i);
+    }
+  });
+
+  it('o update tambem valida o dono na nova linha (with check)', () => {
+    const update = policies.find((p) => p[3].toLowerCase() === 'update')!;
+    expect(update[4]).toMatch(/with check\s*\(\s*auth\.uid\(\) = user_id\s*\)/i);
+  });
+
+  it('concede acesso somente ao papel authenticated (nunca anon/public)', () => {
+    expect(historySql).toMatch(/grant select, insert, update, delete on public\.game_history to authenticated/i);
+    expect(historySql).not.toMatch(/to\s+(anon|public)\b/i);
+  });
+
+  it('as colunas usadas por src/services/history.ts existem na tabela', () => {
+    const block = tableBlock(historySql, 'game_history');
+    const service = readText('src', 'services', 'history.ts');
+    for (const column of HISTORY_COLUMNS) {
+      expect(block, `coluna ausente na tabela: ${column}`).toMatch(new RegExp(`^\\s+${column} `, 'm'));
+      expect(service, `coluna nao usada pelo servico: ${column}`).toMatch(new RegExp(`\\b${column}\\b`));
+    }
+    expect(block).toMatch(/payload jsonb not null/i);
+    expect(block).toMatch(/played_at timestamptz not null/i);
+    expect(service).toMatch(/onConflict: 'user_id,client_id'/);
+  });
+
+  it('as migrations sao ordenadas e a 001 continua sendo a base', () => {
+    const files = listFiles(path.join('supabase', 'migrations'), (f) => f.endsWith('.sql')).map((f) => path.basename(f)).sort();
+    expect(files).toContain('001_profiles_ranks_online.sql');
+    expect(files).toContain('002_game_history.sql');
+    expect(allSql.indexOf('create table if not exists public.profiles')).toBeLessThan(
+      allSql.indexOf('create table if not exists public.game_history')
+    );
   });
 });
 

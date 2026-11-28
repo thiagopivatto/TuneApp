@@ -35,7 +35,27 @@ function shuffle<T>(arr: T[]): T[] {
 async function fetchTracksForSource(source: { id: string; type: string }): Promise<DeezerTrack[]> {
   let url = 'https://api.deezer.com/chart/0/tracks?limit=60';
   if (source.type === 'artist') {
-    url = `https://api.deezer.com/artist/${source.id}/top?limit=50`;
+    const topRes = await fetch(`https://api.deezer.com/artist/${source.id}/top?limit=50`);
+    const topJson = await topRes.json();
+    const top = ((topJson?.data ?? []) as DeezerTrack[]).filter((t) => Boolean(t.preview));
+    const names = new Set(top.map((t) => (t.artist?.name ?? '').toLowerCase()).filter(Boolean));
+    if (names.size >= 4) return top;
+    try {
+      const relatedRes = await fetch(`https://api.deezer.com/artist/${source.id}/related?limit=6`);
+      const relatedJson = await relatedRes.json();
+      const related = ((relatedJson?.data ?? []) as { id: number }[]).slice(0, 6);
+      const lists = await Promise.all(
+        related.map((artist) =>
+          fetch(`https://api.deezer.com/artist/${artist.id}/top?limit=15`)
+            .then((r) => r.json())
+            .then((j) => ((j?.data ?? []) as DeezerTrack[]).filter((t) => Boolean(t.preview)))
+            .catch(() => [] as DeezerTrack[])
+        )
+      );
+      return [...top, ...lists.flat()];
+    } catch {
+      return top;
+    }
   } else if (source.type === 'playlist') {
     url = `https://api.deezer.com/playlist/${source.id}/tracks?limit=60`;
   } else if (source.type === 'genre') {

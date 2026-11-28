@@ -3,13 +3,15 @@
 @tailwind utilities;
 
 /*
- * Sem rolagem em nenhuma tela: o app ocupa exatamente a altura visivel (100dvh)
- * e a escala de fonte acompanha principalmente a ALTURA, para tudo caber de
- * celulares pequenos ate monitores grandes.
+ * Design system "arcade" (estilo StopotS / Gartic):
+ *  - fundo roxo vibrante, cartoes claros com contorno escuro e sombra dura;
+ *  - textos legiveis (16px de base), botoes grandes e faceis de tocar;
+ *  - o app ocupa exatamente a altura visivel (100dvh); telas de jogo cabem sem rolar e
+ *    listas (historico, estatisticas, musicas) rolam DENTRO do proprio painel (.scroll-y).
  */
 html {
   height: 100%;
-  font-size: clamp(10px, calc(1.6vh + 0.3vw), 17px);
+  font-size: clamp(14px, calc(0.9vw + 0.75vh + 4px), 18px);
 }
 
 body,
@@ -17,12 +19,13 @@ body,
   height: 100%;
   margin: 0;
   overflow: hidden;
-  font-family: 'Outfit', system-ui, sans-serif;
+  font-family: 'Nunito', system-ui, sans-serif;
 }
 
 body {
-  @apply bg-spotify-black text-white;
+  @apply bg-grape-700 text-white;
   overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 @layer utilities {
@@ -38,19 +41,33 @@ body {
   .text-glow {
     text-shadow: 0 0 18px currentColor;
   }
+
+  /* Titulos "de jogo": fonte arredondada com contorno escuro. */
+  .text-outline {
+    -webkit-text-stroke: 0.06em #1d1147;
+    paint-order: stroke fill;
+    text-shadow: 0 0.06em 0 #1d1147;
+  }
+
+  /* Painel rolavel por dentro (a pagina nunca rola). */
+  .scroll-y {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
 }
 
-/* Barras de rolagem (usadas so em listas internas raras, ex.: caixas de selecao) */
+/* Barras de rolagem discretas dentro dos paineis */
 ::-webkit-scrollbar {
-  width: 8px;
+  width: 10px;
 }
 
 ::-webkit-scrollbar-track {
-  @apply bg-white/5;
+  background: transparent;
 }
 
 ::-webkit-scrollbar-thumb {
-  @apply bg-gradient-to-b from-purple-600 to-pink-600 rounded-full;
+  @apply bg-grape-300 rounded-full border-2 border-transparent bg-clip-padding;
 }
 
 /* Fundo animado */
@@ -114,29 +131,6 @@ body {
   animation: vignette-pulse 0.7s ease-in-out infinite;
 }
 
-/* Ripple dos botoes de resposta */
-@keyframes ripple {
-  from {
-    transform: scale(0);
-    opacity: 0.55;
-  }
-  to {
-    transform: scale(4);
-    opacity: 0;
-  }
-}
-
-.ripple-dot {
-  position: absolute;
-  width: 3rem;
-  height: 3rem;
-  margin: -1.5rem 0 0 -1.5rem;
-  border-radius: 9999px;
-  background: rgba(79, 244, 249, 0.6);
-  pointer-events: none;
-  animation: ripple 0.6s ease-out forwards;
-}
-
 /* Chamas do combo */
 @keyframes flame-rise {
   0% {
@@ -157,30 +151,6 @@ body {
   border-radius: 9999px;
   background: radial-gradient(circle, #ffd166 0%, #ff8a3d 55%, transparent 70%);
   animation: flame-rise 1.2s ease-out infinite;
-  pointer-events: none;
-}
-
-/* Onda de choque da contagem */
-@keyframes shockwave {
-  from {
-    transform: scale(0.4);
-    opacity: 0.8;
-  }
-  to {
-    transform: scale(3.4);
-    opacity: 0;
-  }
-}
-
-.shockwave {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: 12rem;
-  height: 12rem;
-  border-radius: 9999px;
-  border: 4px solid #4ff4f9;
-  animation: shockwave 0.9s ease-out infinite;
   pointer-events: none;
 }
 
@@ -221,9 +191,7 @@ body {
   .lg\:step-in,
   .orb,
   .vignette-danger,
-  .ripple-dot,
   .flame,
-  .shockwave,
   .edge-glow,
   .caret {
     animation: none !important;

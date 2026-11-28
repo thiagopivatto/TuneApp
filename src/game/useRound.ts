@@ -52,12 +52,15 @@ export function useRound(args: RoundArgs) {
   const clockRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const detachRef = useRef<(() => void) | null>(null);
   const elapsedRef = useRef(0);
+  const lastTickRef = useRef(0);
+  const tickingRef = useRef(false);
   const timeLeftRef = useRef(args.baseLimitMs);
   const stageRef = useRef(0);
   const bufferingRef = useRef(false);
   const lastRenderRef = useRef(0);
 
   const stopClock = useCallback(() => {
+    tickingRef.current = false;
     if (clockRef.current) {
       clearInterval(clockRef.current);
       clockRef.current = null;
@@ -102,6 +105,8 @@ export function useRound(args: RoundArgs) {
     (runId: number) => {
       stopClock();
       let last = performance.now();
+      lastTickRef.current = last;
+      tickingRef.current = true;
 
       clockRef.current = setInterval(() => {
         // Defensivo: toda troca de runId (nova rodada/desmontagem) ja chama stopClock() antes,
@@ -123,9 +128,10 @@ export function useRound(args: RoundArgs) {
         const delta = now - last;
         last = now;
 
-        if (!current.paused && !bufferingRef.current) {
-          elapsedRef.current += delta;
-        }
+        const counting = !current.paused && !bufferingRef.current;
+        if (counting) elapsedRef.current += delta;
+        tickingRef.current = counting;
+        lastTickRef.current = now;
 
         const limit = current.baseLimitMs + current.bonusMs;
         const left = Math.max(0, limit - elapsedRef.current);
@@ -192,6 +198,9 @@ export function useRound(args: RoundArgs) {
     setStageIndex(0);
     setTimeLeftMs(baseLimit);
     setStatus('preparing');
+    const upcoming = argsRef.current.nextUrls.filter(Boolean);
+    upcoming.forEach((url) => audioEngine.preload(url));
+    if (upcoming[0]) void audioEngine.warm(upcoming[0]);
 
     void (async () => {
       const audio = await audioEngine.prepare(question.track.preview);
@@ -212,7 +221,6 @@ export function useRound(args: RoundArgs) {
 
       setStatus('running');
       startClock(runId);
-      argsRef.current.nextUrls.forEach((url) => audioEngine.preload(url));
     })();
   }, [args.phase, args.roundKey, args.question, args.baseLimitMs, attachListeners, startClock, stopClock]);
 
@@ -262,14 +270,16 @@ export function useRound(args: RoundArgs) {
     startClock(runId);
   }, [startClock]);
 
-  const getSnapshot = useCallback(
-    (): RoundSnapshot => ({
-      timeLeftMs: timeLeftRef.current,
-      elapsedMs: elapsedRef.current,
-      stageIndex: stageRef.current,
-    }),
-    []
-  );
+  const getSnapshot = useCallback((): RoundSnapshot => {
+    const now = performance.now();
+    const current = argsRef.current;
+    const limit = current.baseLimitMs + current.bonusMs;
+    const extra = tickingRef.current && lastTickRef.current > 0 ? Math.max(0, now - lastTickRef.current) : 0;
+    const elapsedMs = Math.min(limit, elapsedRef.current + extra);
+    const timeLeftMs = Math.max(0, limit - elapsedMs);
+    timeLeftRef.current = timeLeftMs;
+    return { timeLeftMs, elapsedMs, stageIndex: stageRef.current };
+  }, []);
 
   const stopAudio = useCallback((fadeMs = 0) => {
     audioEngine.stop(audioRef.current, fadeMs);

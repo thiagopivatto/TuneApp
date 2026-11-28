@@ -2,6 +2,7 @@ import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { motion, useAnimationControls } from 'framer-motion';
 import { maskTitle } from '../../game/text';
 import { useLanguage } from '../../context/LanguageContext';
+import Button from '../ui/Button';
 
 interface Props {
   title: string;
@@ -17,6 +18,7 @@ interface Props {
   onSubmit: (text: string) => void;
 }
 
+/** Modo "complete": dica de letras, caixa grande para digitar e tentativas em coracoes. */
 export default function TitleInput({
   title,
   progress,
@@ -68,19 +70,19 @@ export default function TitleInput({
   });
 
   return (
-    <motion.form animate={controls} onSubmit={handleSubmit} className="space-y-[clamp(0.4rem,1.2vh,0.9rem)]">
-      <div className="flex flex-wrap justify-center gap-x-4 gap-y-1.5" aria-label={t('qComplete')}>
+    <motion.form animate={controls} onSubmit={handleSubmit} className="flex flex-col gap-2">
+      <div className="flex flex-wrap justify-center gap-x-3 gap-y-1" role="group" aria-label={t('qComplete')}>
         {words.map((word, wi) => (
           <div key={wi} className="flex gap-1">
             {word.map((item, ci) => (
               <span
                 key={ci}
-                className={`inline-flex items-center justify-center min-w-[1.1rem] h-[clamp(1.6rem,4.2vh,2.3rem)] px-0.5 rounded-md text-[clamp(0.9rem,2.4vh,1.25rem)] font-bold border-b-2 ${
+                className={`inline-flex items-center justify-center w-[1.4rem] h-[1.8rem] rounded-md border-2 border-ink font-display text-base font-bold leading-none ${
                   revealed
-                    ? 'border-[#6dff9c] text-[#6dff9c]'
+                    ? 'bg-candy-green text-ink'
                     : item.hidden
-                      ? 'border-[#ffffff40] text-transparent'
-                      : 'border-[#4ff4f9] text-[#4ff4f9]'
+                      ? 'bg-white/30 text-transparent'
+                      : 'bg-white text-ink'
                 }`}
               >
                 {item.hidden && !revealed ? '_' : item.char}
@@ -101,29 +103,32 @@ export default function TitleInput({
           spellCheck={false}
           placeholder={t('typeTitle')}
           aria-label={t('typeTitle')}
-          className="flex-1 min-w-0 py-[clamp(0.45rem,1.4vh,0.8rem)] px-3 rounded-xl bg-[#ffffff08] border border-[#ffffff20] text-white placeholder-[#ffffff40]
-            focus:outline-none focus:border-[#4ff4f9] focus:ring-2 focus:ring-[#4ff4f940] disabled:opacity-50"
+          className="flex-1 min-w-0 h-[3.25rem] px-4 rounded-2xl border-[3px] border-ink bg-white text-ink font-display text-lg font-semibold
+            placeholder:font-sans placeholder:font-normal placeholder:text-grape-300
+            focus:outline-none focus:ring-4 focus:ring-candy-yellow disabled:opacity-60"
         />
-        <button
-          type="submit"
-          disabled={disabled || revealed || !value.trim()}
-          className="px-4 rounded-xl font-bold bg-gradient-to-r from-[#4ff4f9] to-[#4facff] text-[#0f1729]
-            disabled:opacity-40 disabled:cursor-not-allowed"
-        >
+        <Button type="submit" variant="green" size="lg" disabled={disabled || revealed || !value.trim()}>
           {t('submit')}
-        </button>
+        </Button>
       </div>
 
-      <div className="flex items-center justify-center gap-2 text-xs text-[#ffffff80]" aria-live="polite">
+      <div className="flex items-center justify-center gap-2 text-xs font-bold text-white" aria-live="polite">
         <span>{t('attempts')}</span>
+        <span className="sr-only">
+          {Math.max(0, maxAttempts - attemptsUsed)}/{maxAttempts}
+        </span>
         {Array.from({ length: maxAttempts }, (_, i) => (
           <span
             key={i}
-            className={`w-2.5 h-2.5 rounded-full ${i < attemptsUsed ? 'bg-[#ff6b6b]' : 'bg-[#4ff4f9]'}`}
-          />
+            data-testid="attempt-heart"
+            aria-hidden="true"
+            className={`text-base leading-none ${i < attemptsUsed ? 'opacity-30 grayscale' : ''}`}
+          >
+            ❤️
+          </span>
         ))}
         {wrongSignal > 0 && !revealed && attemptsUsed < maxAttempts && (
-          <span className="text-[#ffb27a]">· {t('tryAgain')}</span>
+          <span className="text-candy-yellow">· {t('tryAgain')}</span>
         )}
       </div>
     </motion.form>

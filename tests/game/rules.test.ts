@@ -20,7 +20,7 @@ function settings(mode: GameMode, difficulty: Difficulty): GameSettings {
 
 describe('constantes de regras', () => {
   it('mantem os valores de balanceamento', () => {
-    expect(REVEAL_MS).toBe(4500);
+    expect(REVEAL_MS).toBe(2000);
     expect(COUNTDOWN_START).toBe(3);
     expect(TIME_BONUS_MS).toBe(5000);
     expect(SURVIVAL_LIVES).toBe(3);
@@ -31,21 +31,24 @@ describe('constantes de regras', () => {
 
 describe('getBaseTimeLimit', () => {
   it.each<[GameMode, Difficulty, number]>([
-    ['classic', 'easy', 15000],
+    ['classic', 'easy', 10000],
     ['classic', 'medium', 10000],
-    ['classic', 'hard', 5000],
-    ['artist', 'easy', 15000],
+    ['classic', 'hard', 10000],
+    ['artist', 'easy', 10000],
     ['artist', 'medium', 10000],
-    ['artist', 'hard', 6000],
-    ['complete', 'easy', 30000],
+    ['artist', 'hard', 10000],
+    ['complete', 'easy', 22000],
     ['complete', 'medium', 22000],
-    ['complete', 'hard', 15000],
-    ['snippets', 'easy', 28000],
+    ['complete', 'hard', 22000],
+    ['snippets', 'easy', 24000],
     ['snippets', 'medium', 24000],
-    ['snippets', 'hard', 19000],
-    ['survival', 'easy', 15000],
+    ['snippets', 'hard', 24000],
+    ['survival', 'easy', 10000],
     ['survival', 'medium', 10000],
-    ['survival', 'hard', 6000],
+    ['survival', 'hard', 10000],
+    ['year', 'easy', 10000],
+    ['year', 'hard', 10000],
+    ['marathon', 'medium', 90000],
   ])('%s/%s => %i ms', (mode, difficulty, expected) => {
     expect(getBaseTimeLimit(mode, difficulty)).toBe(expected);
   });
@@ -55,21 +58,20 @@ describe('getRoundTimeLimit', () => {
   it('ignora acertos em modos que nao sao survival', () => {
     expect(getRoundTimeLimit(settings('classic', 'medium'), 0)).toBe(10000);
     expect(getRoundTimeLimit(settings('classic', 'medium'), 100)).toBe(10000);
-    expect(getRoundTimeLimit(settings('snippets', 'hard'), 50)).toBe(19000);
+    expect(getRoundTimeLimit(settings('snippets', 'hard'), 50)).toBe(24000);
   });
 
   it('em survival reduz 500ms a cada 5 acertos', () => {
     const s = settings('survival', 'easy');
-    expect(getRoundTimeLimit(s, 0)).toBe(15000);
-    expect(getRoundTimeLimit(s, 4)).toBe(15000);
-    expect(getRoundTimeLimit(s, 5)).toBe(14500);
-    expect(getRoundTimeLimit(s, 12)).toBe(14000);
+    expect(getRoundTimeLimit(s, 0)).toBe(10000);
+    expect(getRoundTimeLimit(s, 4)).toBe(10000);
+    expect(getRoundTimeLimit(s, 5)).toBe(9500);
+    expect(getRoundTimeLimit(s, 12)).toBe(9000);
   });
 
   it('em survival nunca desce abaixo do piso de 4000ms', () => {
     expect(getRoundTimeLimit(settings('survival', 'easy'), 1000)).toBe(4000);
-    expect(getRoundTimeLimit(settings('survival', 'hard'), 20)).toBe(4000);
-    expect(getRoundTimeLimit(settings('survival', 'hard'), 25)).toBe(4000);
+    expect(getRoundTimeLimit(settings('survival', 'hard'), 200)).toBe(4000);
   });
 });
 
@@ -125,9 +127,12 @@ describe('multiplayerAllowed', () => {
     modes.forEach((m) => expect(multiplayerAllowed(m, 'solo')).toBe(true));
   });
 
-  it('survival nao permite duel nem turns', () => {
+  it('survival e maratona nao permitem duel nem turns', () => {
     expect(multiplayerAllowed('survival', 'duel')).toBe(false);
     expect(multiplayerAllowed('survival', 'turns')).toBe(false);
+    expect(multiplayerAllowed('marathon', 'duel')).toBe(false);
+    expect(multiplayerAllowed('marathon', 'turns')).toBe(false);
+    expect(multiplayerAllowed('year', 'duel')).toBe(true);
   });
 
   it('complete nao permite duel mas permite turns', () => {

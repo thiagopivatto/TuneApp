@@ -72,13 +72,13 @@ describe('TitleInput', () => {
     const { container } = setup({ revealed: true });
     expect(maskText(container)).toBe('Hello World');
     const letters = container.querySelectorAll('[aria-label="Complete the song title"] span');
-    letters.forEach((l) => expect(l).toHaveClass('text-[#6dff9c]'));
+    letters.forEach((l) => expect(l).toHaveClass('bg-candy-green'));
   });
 
-  it('letras escondidas sao transparentes e as reveladas ficam ciano', () => {
+  it('letras escondidas sao placas vazias e as reveladas ficam brancas', () => {
     const { container } = setup({ progress: 0 });
     const letters = Array.from(container.querySelectorAll('[aria-label="Complete the song title"] span'));
-    expect(letters[0]).toHaveClass('text-[#4ff4f9]'); // "H"
+    expect(letters[0]).toHaveClass('bg-white'); // "H"
     expect(letters[1]).toHaveClass('text-transparent'); // "_"
   });
 
@@ -186,15 +186,22 @@ describe('TitleInput', () => {
     expect(controls.start).not.toHaveBeenCalled();
   });
 
-  it('mostra um marcador por tentativa, vermelhos para as usadas', () => {
-    const { container } = setup({ attemptsUsed: 2, maxAttempts: 4 });
-    const dots = container.querySelectorAll('[aria-live="polite"] span.rounded-full');
-    expect(dots).toHaveLength(4);
-    expect(dots[0]).toHaveClass('bg-[#ff6b6b]');
-    expect(dots[1]).toHaveClass('bg-[#ff6b6b]');
-    expect(dots[2]).toHaveClass('bg-[#4ff4f9]');
-    expect(dots[3]).toHaveClass('bg-[#4ff4f9]');
+  it('mostra um coracao por tentativa, apagados os usados, e o total restante para leitores de tela', () => {
+    setup({ attemptsUsed: 2, maxAttempts: 4 });
+    const hearts = screen.getAllByTestId('attempt-heart');
+    expect(hearts).toHaveLength(4);
+    expect(hearts[0]).toHaveClass('opacity-30');
+    expect(hearts[1]).toHaveClass('opacity-30');
+    expect(hearts[2]).not.toHaveClass('opacity-30');
+    expect(hearts[3]).not.toHaveClass('opacity-30');
     expect(screen.getByText('Attempts')).toBeInTheDocument();
+    expect(screen.getByText('2/4')).toHaveClass('sr-only');
+  });
+
+  it('o botao de enviar e verde e grande e a caixa de texto e ampla', () => {
+    const { input, submit } = setup();
+    expect(submit()).toHaveClass('bg-candy-green');
+    expect(input()).toHaveClass('rounded-2xl', 'bg-white');
   });
 
   describe('mensagem "tente de novo"', () => {

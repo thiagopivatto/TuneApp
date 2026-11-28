@@ -66,22 +66,6 @@ vi.mock('../../src/components/Search', async () => {
   };
 });
 
-vi.mock('../../src/components/home/PagedGrid', async () => {
-  const { createElement: h } = await import('react');
-  return {
-    default: (props: {
-      items: unknown[];
-      getKey: (item: unknown) => string;
-      renderItem: (item: unknown) => import('react').ReactNode;
-    }) =>
-      h(
-        'div',
-        { 'data-testid': 'paged-grid' },
-        props.items.map((item) => h('div', { key: props.getKey(item), 'data-testid': 'grid-item' }, props.renderItem(item)))
-      ),
-  };
-});
-
 vi.mock('../../src/components/profile/MusicConnectionsPanel', async () => {
   const { createElement: h } = await import('react');
   return {
@@ -153,6 +137,13 @@ async function openTab(user: ReturnType<typeof userEvent.setup>, name: string) {
   await user.click(screen.getByRole('tab', { name }));
 }
 
+/** Rotulos das abas, sem o emoji decorativo. */
+function tabNames(): string[] {
+  return screen
+    .getAllByRole('tab')
+    .map((el) => (el.textContent ?? '').replace(/^\p{Extended_Pictographic}\uFE0F?/u, ''));
+}
+
 function setClipboard(value: unknown): void {
   Object.defineProperty(navigator, 'clipboard', { configurable: true, writable: true, value });
 }
@@ -176,6 +167,8 @@ function lbRow(overrides: Partial<LeaderboardRow> = {}): LeaderboardRow {
     division: 2,
     wins: 50,
     matchesPlayed: 80,
+    level: 1,
+    xp: 0,
     ...overrides,
   };
 }
@@ -326,9 +319,22 @@ describe('Profile - cabecalho', () => {
     expect(within(dialog).getByText('Anônimo')).toBeInTheDocument();
     expect(within(dialog).getByText('Ouvinte Novato')).toBeInTheDocument();
     // 4500 pontos => nivel 3 (2000 por nivel).
-    expect(within(dialog).getByText('· Nível 3')).toBeInTheDocument();
+    expect(within(dialog).getByText('Nível 3')).toBeInTheDocument();
+    // ... e 500 de XP dentro do nivel (barra grossa com o texto).
+    expect(within(dialog).getByText('500/2000 XP')).toBeInTheDocument();
     expect(screen.queryByText(/^@/)).not.toBeInTheDocument();
     expect(screen.queryByText('TUNE-1234')).not.toBeInTheDocument();
+  });
+
+  it('mostra o emblema do melhor rank so quando existe algum rank', () => {
+    setAuth(authWithProfile({}, { ratings: makeRatings({ arena_ffa: { tier: 7, mmr: 500 } }) }));
+    const { container, unmount } = renderProfile();
+    expect(container.querySelector('#rk-grad-7-md')).not.toBeNull();
+    unmount();
+
+    setAuth(authWithProfile());
+    const second = renderProfile();
+    expect(second.container.querySelector('[id^="rk-grad-"]')).toBeNull();
   });
 
   it('usuario autenticado: mostra nome, @usuario, nivel e regiao do perfil e nao mostra selo Anonimo', () => {
@@ -336,7 +342,7 @@ describe('Profile - cabecalho', () => {
     renderProfile();
     expect(screen.getByText('Tune Fan')).toBeInTheDocument();
     expect(screen.getByText('@tunefan')).toBeInTheDocument();
-    expect(screen.getByText('· Nível 7')).toBeInTheDocument();
+    expect(screen.getByText('Nível 7')).toBeInTheDocument();
     expect(screen.getByText('Raio Musical', { selector: 'span' })).toBeInTheDocument();
     expect(screen.queryByText('Anônimo')).not.toBeInTheDocument();
   });
@@ -354,7 +360,7 @@ describe('Profile - cabecalho', () => {
     expect(screen.getAllByText('🎸').length).toBeGreaterThan(0);
   });
 
-  it('copiar codigo de amigo escreve na area de transferencia, mostra ✓ e volta ao codigo apos 1,5s', async () => {
+  it('copiar codigo de amigo escreve na area de transferencia, mostra ✓ Copiado! e volta ao codigo apos 1,5s', async () => {
     vi.useFakeTimers();
     setAuth(authWithProfile());
     renderProfile();
@@ -363,7 +369,7 @@ describe('Profile - cabecalho', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'TUNE-1234' }));
     expect(writeText).toHaveBeenCalledWith('TUNE-1234');
-    expect(screen.getByRole('button', { name: '✓' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '✓ Copiado!' })).toBeInTheDocument();
 
     act(() => {
       vi.advanceTimersByTime(1500);
@@ -377,15 +383,14 @@ describe('Profile - cabecalho', () => {
     renderProfile();
     setClipboard(undefined);
     await user.click(screen.getByRole('button', { name: 'TUNE-1234' }));
-    expect(screen.getByRole('button', { name: '✓' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '✓ Copiado!' })).toBeInTheDocument();
   });
 });
 
 describe('Profile - abas', () => {
   it('perfil proprio tem 5 abas e a primeira esta ativa', () => {
     renderProfile();
-    const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
-    expect(tabs).toEqual(['Resumo', 'Ranked', 'DNA Musical', 'Amigos', 'Conquistas']);
+    expect(tabNames()).toEqual(['Resumo', 'Ranked', 'DNA Musical', 'Amigos', 'Conquistas']);
     expect(screen.getByRole('tab', { name: 'Resumo' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tab', { name: 'Ranked' })).toHaveAttribute('aria-selected', 'false');
   });
@@ -402,12 +407,7 @@ describe('Profile - abas', () => {
     setAuth(makeAuth());
     renderProfile({ inspectUserId: 'other' });
     await screen.findByText('Outro Jogador');
-    expect(screen.getAllByRole('tab').map((t) => t.textContent)).toEqual([
-      'Resumo',
-      'Ranked',
-      'DNA Musical',
-      'Conquistas',
-    ]);
+    expect(tabNames()).toEqual(['Resumo', 'Ranked', 'DNA Musical', 'Conquistas']);
   });
 });
 
@@ -418,7 +418,7 @@ describe('Profile - Resumo/Identidade (perfil proprio)', () => {
     renderProfile();
     expect(stat('Partidas')).toBe('10');
     expect(stat('Precisão')).toBe('75%');
-    expect(stat('Melhor combo')).toBe('🔥 6');
+    expect(stat('Melhor combo')).toBe('6');
     expect(stat('Resposta mais rápida')).toBe('1.500s');
   });
 
@@ -434,7 +434,7 @@ describe('Profile - Resumo/Identidade (perfil proprio)', () => {
     renderProfile();
     expect(stat('Partidas')).toBe('42');
     expect(stat('Vitórias')).toBe('21');
-    expect(stat('Melhor combo')).toBe('🔥 9');
+    expect(stat('Melhor combo')).toBe('9');
     expect(stat('Resposta mais rápida')).toBe('1.234s');
     expect(screen.queryByText('Precisão')).not.toBeInTheDocument();
   });
@@ -466,7 +466,7 @@ describe('Profile - Resumo/Identidade (perfil proprio)', () => {
 
   it('edita todos os campos e salva com nome aparado', async () => {
     const user = userEvent.setup();
-    const auth = setAuth(authWithProfile());
+    const auth = setAuth(authWithProfile({ achievements: ['first_game', 'combo5', 'speedster'] }));
     renderProfile();
 
     const name = screen.getByPlaceholderText('Nome de exibição');
@@ -478,7 +478,6 @@ describe('Profile - Resumo/Identidade (perfil proprio)', () => {
     await user.click(screen.getByRole('button', { name: '🎷' }));
     await user.click(screen.getByRole('button', { name: 'ssl_aurora' }));
     await user.selectOptions(screen.getByRole('combobox'), 'combo_master');
-    await user.click(screen.getByRole('button', { name: 'ASIA' }));
     await user.click(screen.getByRole('button', { name: 'Salvar Perfil' }));
 
     expect(auth.updateProfile).toHaveBeenCalledWith({
@@ -487,7 +486,7 @@ describe('Profile - Resumo/Identidade (perfil proprio)', () => {
       avatarUrl: '🎷',
       bannerId: 'ssl_aurora',
       titleId: 'combo_master',
-      region: 'ASIA',
+      region: 'EU',
     });
   });
 
@@ -554,7 +553,6 @@ describe('Profile - Resumo/Identidade (perfil proprio)', () => {
     const auth = setAuth(makeGuestAuth({ displayName: 'Guest#7', avatarUrl: '🎧', region: 'NA' }));
     renderProfile();
     await user.click(screen.getByRole('button', { name: '🎸' }));
-    await user.click(screen.getByRole('button', { name: 'EU' }));
     await user.click(screen.getByRole('button', { name: 'Salvar Perfil' }));
     expect(auth.updateProfile).toHaveBeenCalledWith({
       displayName: 'Guest#7',
@@ -562,7 +560,7 @@ describe('Profile - Resumo/Identidade (perfil proprio)', () => {
       avatarUrl: '🎸',
       bannerId: 'cyber_wave',
       titleId: 'rookie_listener',
-      region: 'EU',
+      region: 'NA',
     });
   });
 
@@ -623,12 +621,12 @@ describe('Profile - perfil publico de outro jogador (modo leitura)', () => {
     expect(await screen.findByText('Outro Jogador')).toBeInTheDocument();
     expect(hoisted.fetchPublicProfile).toHaveBeenCalledWith('other');
     expect(screen.getByText('@outro')).toBeInTheDocument();
-    expect(screen.getByText('· Nível 12')).toBeInTheDocument();
+    expect(screen.getByText('Nível 12')).toBeInTheDocument();
     expect(screen.getByText('Mestre do Combo', { selector: 'span' })).toBeInTheDocument();
     expect(screen.getByText('ASIA', { selector: 'span' })).toBeInTheDocument();
     expect(stat('Partidas')).toBe('77');
     expect(stat('Vitórias')).toBe('33');
-    expect(stat('Melhor combo')).toBe('🔥 15');
+    expect(stat('Melhor combo')).toBe('15');
     expect(stat('Resposta mais rápida')).toBe('0.987s');
     expect(screen.getByText('"Bio do outro"')).toBeInTheDocument();
     expect(screen.getByText('1111 MMR')).toBeInTheDocument();
@@ -839,7 +837,7 @@ describe('Profile - aba Ranked: Leaderboard', () => {
     expect(screen.getByText('#2')).toBeInTheDocument();
     expect(screen.getByText('1500 MMR')).toBeInTheDocument();
     expect(screen.getByText('@vice')).toBeInTheDocument();
-    expect(screen.getAllByTestId('grid-item')).toHaveLength(2);
+    expect(screen.getAllByRole('listitem')).toHaveLength(2);
   });
 
   it('trocar playlist e regiao refaz a busca com os novos filtros', async () => {
@@ -1020,7 +1018,7 @@ describe('Profile - aba DNA Musical', () => {
     const taste = makeTaste({ favoriteArtists: [artist, noImage], favoriteGenres: [genre] });
     const { user, auth, container } = await openMusic(taste);
 
-    const items = screen.getAllByTestId('grid-item');
+    const items = screen.getAllByRole('listitem');
     expect(items).toHaveLength(3);
     expect(within(items[0]).getByText('Banda A')).toBeInTheDocument();
     expect(items[0].querySelector('img')).toHaveAttribute('src', 'https://img/a1.png');
@@ -1028,14 +1026,14 @@ describe('Profile - aba DNA Musical', () => {
     expect(container.querySelector('img[src="https://img/a1.png"]')).not.toBeNull();
 
     // Remover artista
-    await user.click(within(items[0]).getByRole('button', { name: '✕' }));
+    await user.click(within(items[0]).getByRole('button', { name: 'Remover' }));
     expect(auth.updateTaste).toHaveBeenLastCalledWith({
       ...taste,
       favoriteArtists: [noImage],
       favoriteGenres: [genre],
     });
     // Remover genero
-    await user.click(within(items[2]).getByRole('button', { name: '✕' }));
+    await user.click(within(items[2]).getByRole('button', { name: 'Remover' }));
     expect(auth.updateTaste).toHaveBeenLastCalledWith({
       ...taste,
       favoriteArtists: [artist, noImage],
@@ -1052,10 +1050,16 @@ describe('Profile - aba DNA Musical', () => {
     expect(screen.getByText('So Artista')).toBeInTheDocument();
   });
 
-  it('sub-aba Aprendido: vazio mostra aviso', async () => {
+  it('sub-aba Aprendido: vazio mostra aviso e Favoritos volta para a busca', async () => {
     const { user } = await openMusic();
     await user.click(screen.getByRole('button', { name: 'Aprendido' }));
     expect(screen.getByText(/Jogue algumas partidas/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Aprendido' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByTestId('search-stub')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Favoritos' }));
+    expect(screen.getByTestId('search-stub')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Favoritos' })).toHaveAttribute('aria-pressed', 'true');
   });
 
   it('sub-aba Aprendido: mostra precisao e tempo medio, com imagem ou emoji', async () => {
@@ -1067,7 +1071,7 @@ describe('Profile - aba DNA Musical', () => {
     });
     const { user, container } = await openMusic(taste);
     await user.click(screen.getByRole('button', { name: 'Aprendido' }));
-    const items = screen.getAllByTestId('grid-item');
+    const items = screen.getAllByRole('listitem');
     expect(items).toHaveLength(2);
     expect(items[0].textContent).toContain('Com Imagem');
     expect(items[0].textContent).toContain('75% · 1.50s');
@@ -1101,7 +1105,7 @@ describe('Profile - aba DNA Musical', () => {
     // Favoritos do outro, somente leitura.
     expect(screen.getByText('Artista do Outro')).toBeInTheDocument();
     expect(screen.getByText('Genero do Outro')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '✕' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Remover' })).not.toBeInTheDocument();
     const decade80 = screen.getByRole('button', { name: 'Hits dos anos 80' });
     expect(decade80).toBeDisabled();
     await user.click(decade80);
@@ -1192,15 +1196,21 @@ describe('Profile - aba Amigos', () => {
   });
 
   it('mostra cor da presenca: online, fila, jogando e offline (padrao)', async () => {
-    const { container } = await openFriends([online, queue, playing, offline], { onlinePresence: presence });
+    await openFriends([online, queue, playing, offline], { onlinePresence: presence });
     await screen.findByText('Amigo on');
-    const dotOf = (id: string) =>
-      screen.getByText(`Amigo ${id}`).closest('[data-testid="grid-item"]')?.querySelector('span.rounded-full');
-    expect(dotOf('on')).toHaveClass('bg-[#2fd27a]');
-    expect(dotOf('qu')).toHaveClass('bg-[#ffd166]');
-    expect(dotOf('pl')).toHaveClass('bg-[#a855f7]');
-    expect(dotOf('off')).toHaveClass('bg-[#64748b]');
-    expect(container.querySelectorAll('[data-testid="grid-item"]')).toHaveLength(4);
+    const rowOf = (id: string) => screen.getByText(`Amigo ${id}`).closest('li') as HTMLElement;
+    const dotOf = (id: string) => rowOf(id).querySelector('[data-presence]');
+    expect(dotOf('on')).toHaveClass('bg-candy-green');
+    expect(dotOf('on')).toHaveAttribute('data-presence', 'online');
+    expect(dotOf('qu')).toHaveClass('bg-candy-yellow');
+    expect(dotOf('pl')).toHaveClass('bg-candy-pink');
+    expect(dotOf('off')).toHaveClass('bg-grape-300');
+    expect(screen.getAllByRole('listitem')).toHaveLength(4);
+    // O estado tambem aparece em texto (nao depende so da cor).
+    expect(rowOf('on')).toHaveTextContent('Online');
+    expect(rowOf('qu')).toHaveTextContent('Na fila');
+    expect(rowOf('pl')).toHaveTextContent('Jogando');
+    expect(rowOf('off')).toHaveTextContent('Offline');
   });
 
   it('pedido recebido: aceitar e recusar chamam o servico e recarregam a lista', async () => {
@@ -1209,16 +1219,16 @@ describe('Profile - aba Amigos', () => {
     await screen.findByText('Amigo inc');
     hoisted.fetchFriendsList.mockResolvedValueOnce([makeFriend({ profileId: 'inc' })]);
 
-    await user.click(screen.getByRole('button', { name: '✓' }));
+    await user.click(screen.getByRole('button', { name: 'Aceitar' }));
     expect(hoisted.respondToFriendRequest).toHaveBeenLastCalledWith('fs_inc', true);
     await waitFor(() => expect(hoisted.fetchFriendsList).toHaveBeenCalledTimes(2));
     // Depois de aceito (lista recarregada) nao ha mais botoes de resposta.
-    await waitFor(() => expect(screen.queryByRole('button', { name: '✓' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Aceitar' })).not.toBeInTheDocument());
 
     hoisted.fetchFriendsList.mockResolvedValue([incoming]);
     await openTab(user, 'Resumo');
     await openTab(user, 'Amigos');
-    await user.click(await screen.findByRole('button', { name: '✕' }));
+    await user.click(await screen.findByRole('button', { name: 'Recusar' }));
     expect(hoisted.respondToFriendRequest).toHaveBeenLastCalledWith('fs_inc', false);
   });
 
@@ -1321,7 +1331,7 @@ describe('Profile - aba Amigos', () => {
     setAuth(makeAuth({ isGuest: false, user: null }));
     rerenderProfile();
     await user.click(screen.getByRole('button', { name: '+ Adicionar' }));
-    await user.click(screen.getByRole('button', { name: '✓' }));
+    await user.click(screen.getByRole('button', { name: 'Aceitar' }));
 
     expect(hoisted.sendFriendRequest).not.toHaveBeenCalled();
     expect(hoisted.respondToFriendRequest).not.toHaveBeenCalled();
@@ -1336,7 +1346,7 @@ describe('Profile - aba Conquistas', () => {
     renderProfile();
     await openTab(user, 'Conquistas');
     expect(screen.getByText(`Conquistas (2/${ACHIEVEMENTS.length})`)).toBeInTheDocument();
-    const items = screen.getAllByTestId('grid-item');
+    const items = screen.getAllByRole('listitem');
     expect(items).toHaveLength(ACHIEVEMENTS.length);
     const first = items.find((el) => el.textContent?.includes('Primeiras Notas')) as HTMLElement;
     expect(first.textContent).toContain('🎵');

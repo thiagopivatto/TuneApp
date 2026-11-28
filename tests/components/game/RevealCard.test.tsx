@@ -1,41 +1,11 @@
-import { act, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, screen, within } from '@testing-library/react';
 import RevealCard from '../../../src/components/game/RevealCard';
-import type { LastResult, PlayerState, RoundAnswer } from '../../../src/game/gameReducer';
-import type { Question, TrackDetails } from '../../../src/types/game';
+import type { LastResult } from '../../../src/game/gameReducer';
 import { setReducedMotion } from '../../mocks/motionState';
-import { createRafQueue, renderWithProviders } from '../../helpers/g8-render';
+import { renderWithProviders } from '../../helpers/g8-render';
+import { makeDetails, makePlayerState, makeQuestion, makeRoundAnswer } from '../../helpers/g7-fixtures';
 
 type Props = React.ComponentProps<typeof RevealCard>;
-
-const question: Question = {
-  id: 'q1',
-  kind: 'title',
-  options: ['Song', 'B', 'C', 'D'],
-  correctAnswer: 'Song',
-  track: {
-    id: 't1',
-    title: 'Song',
-    preview: 'p.mp3',
-    artist: { id: 'a1', name: 'The Artist' },
-    album: { id: 'al1', title: 'Track Album', cover: 'track-cover.jpg' },
-    rank: 1,
-  },
-};
-
-function makeAnswer(overrides: Partial<RoundAnswer> = {}): RoundAnswer {
-  return {
-    playerId: 0,
-    answer: 'Song',
-    correct: true,
-    timedOut: false,
-    points: 250,
-    multiplier: 1,
-    timeLeftMs: 5000,
-    elapsedMs: 3482,
-    ...overrides,
-  };
-}
 
 function makeResult(overrides: Partial<LastResult> = {}): LastResult {
   return {
@@ -43,7 +13,7 @@ function makeResult(overrides: Partial<LastResult> = {}): LastResult {
     playerId: 0,
     correct: true,
     timedOut: false,
-    points: 250,
+    points: 850,
     multiplier: 1,
     combo: 1,
     reaction: 'reactGood',
@@ -51,222 +21,201 @@ function makeResult(overrides: Partial<LastResult> = {}): LastResult {
   };
 }
 
-function makePlayer(id: number, name: string): PlayerState {
-  return {
-    id,
-    name,
-    score: 0,
-    combo: 0,
-    bestCombo: 0,
-    correct: 0,
-    wrong: 0,
-    answered: 0,
-    lives: 3,
-    powerUps: { fifty: 1, skip: 1, time: 1, double: 1 },
-    doubleNext: false,
-    fastestMs: null,
-  };
+const base: Props = {
+  question: makeQuestion(1),
+  details: undefined,
+  result: makeResult(),
+  answers: [makeRoundAnswer()],
+  players: [makePlayerState(0), makePlayerState(1)],
+  multi: false,
+  duel: false,
+  isLast: false,
+  durationMs: 2000,
+  roundKey: 'r1',
+};
+
+function setup(overrides: Partial<Props> = {}) {
+  const props: Props = { ...base, ...overrides };
+  const utils = renderWithProviders(<RevealCard {...props} />);
+  return { ...utils, props };
 }
 
-function renderCard(overrides: Partial<Props> = {}) {
-  const props: Props = {
-    question,
-    details: undefined,
-    result: makeResult(),
-    answers: [makeAnswer()],
-    players: [makePlayer(0, 'Ana'), makePlayer(1, 'Beto')],
-    multi: false,
-    duel: false,
-    nextLabel: 'Next',
-    durationMs: 5000,
-    roundKey: 'r1',
-    onNext: vi.fn(),
-    ...overrides,
-  };
-  return { props, ...renderWithProviders(<RevealCard {...props} />) };
-}
-
-describe('RevealCard (reduced motion: textos instantaneos)', () => {
-  beforeEach(() => setReducedMotion(true));
-
-  it('mostra titulo, artista, album e capa da faixa quando nao ha detalhes', () => {
-    renderCard();
-    expect(screen.getByText('Song')).toBeInTheDocument();
-    expect(screen.getByText('The Artist')).toBeInTheDocument();
-    expect(screen.getByText('Track Album')).toBeInTheDocument();
-    const cover = screen.getByRole('img') as HTMLImageElement;
-    expect(cover).toHaveAttribute('src', 'track-cover.jpg');
-    expect(cover).toHaveAttribute('alt', 'Track Album');
-    expect(screen.getByText('—')).toBeInTheDocument(); // ano ausente
-    expect(document.querySelector('.caret')).not.toBeInTheDocument();
+const advance = (ms: number) =>
+  act(() => {
+    vi.advanceTimersByTime(ms);
   });
 
-  it('prefere album/capa/ano dos detalhes quando presentes', () => {
-    const details: TrackDetails = { albumTitle: 'Detail Album', albumCover: 'detail.jpg', year: 1999 };
-    renderCard({ details });
-    expect(screen.getByText('Detail Album')).toBeInTheDocument();
-    expect(screen.getByRole('img')).toHaveAttribute('src', 'detail.jpg');
-    expect(screen.getByText('1999')).toBeInTheDocument();
-    expect(screen.queryByText('Track Album')).not.toBeInTheDocument();
+beforeEach(() => {
+  vi.useFakeTimers();
+});
+
+describe('RevealCard - informacoes da faixa', () => {
+  it('mostra titulo e artista em linhas maiores e o album da faixa quando nao ha detalhes', () => {
+    setup();
+    expect(screen.getByTitle('Song 1 - Artist 1')).toHaveTextContent('Song 1');
+    expect(screen.getByText('Artist 1')).toBeInTheDocument();
+    expect(screen.getByText('Album 1')).toBeInTheDocument();
   });
 
-  it('detalhes vazios caem para os dados da faixa', () => {
-    renderCard({ details: { albumTitle: '', albumCover: '' } });
-    expect(screen.getByText('Track Album')).toBeInTheDocument();
-    expect(screen.getByRole('img')).toHaveAttribute('src', 'track-cover.jpg');
+  it('usa album e ano dos detalhes quando disponiveis', () => {
+    setup({ details: makeDetails({ albumTitle: 'Album Oficial', year: 2001 }) });
+    expect(screen.getByText('Album Oficial · 2001')).toBeInTheDocument();
   });
 
-  it('ano 0 e tratado como ausente', () => {
-    renderCard({ details: { year: 0 } });
-    expect(screen.getByText('—')).toBeInTheDocument();
-  });
-
-  it('acerto solo: reacao, pontos e tempo de resposta', () => {
-    renderCard();
-    expect(screen.getByText('Nice one! 🎵')).toHaveClass('text-[#6dff9c]');
-    expect(screen.getByText(/\+250 points/)).toBeInTheDocument();
-    expect(screen.queryByText(/· x/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Answered in 3\.482s/)).toBeInTheDocument();
-  });
-
-  it('acerto com multiplicador mostra "· xN"', () => {
-    renderCard({ result: makeResult({ multiplier: 2 }) });
-    expect(screen.getByText(/\+250 points · x2/)).toBeInTheDocument();
-  });
-
-  it('erro solo: reacao em vermelho, sem pontos, mas com o tempo da resposta', () => {
-    renderCard({
-      result: makeResult({ correct: false, reaction: 'reactWrong' }),
-      answers: [makeAnswer({ correct: false, answer: 'B', elapsedMs: 1500 })],
-    });
-    expect(screen.getByText('Oops! 😬')).toHaveClass('text-[#ff8a8a]');
-    expect(screen.queryByText(/points/)).not.toBeInTheDocument();
-    expect(screen.getByText(/Answered in 1\.500s/)).toBeInTheDocument();
-  });
-
-  it('tempo esgotado: sem tempo de resposta', () => {
-    renderCard({
-      result: makeResult({ correct: false, timedOut: true, reaction: 'reactTimeUp' }),
-      answers: [makeAnswer({ correct: false, timedOut: true, answer: null })],
-    });
-    expect(screen.queryByText(/Answered in/)).not.toBeInTheDocument();
-  });
-
-  it('prefere a resposta correta; senao usa a ultima', () => {
-    renderCard({
-      answers: [makeAnswer({ correct: false, elapsedMs: 1000 }), makeAnswer({ playerId: 1, correct: true, elapsedMs: 2000 })],
-    });
-    expect(screen.getByText(/Answered in 2\.000s/)).toBeInTheDocument();
-    // Sem acerto => ultima.
-    const second = renderCard({
-      answers: [makeAnswer({ correct: false, elapsedMs: 1000 }), makeAnswer({ correct: false, elapsedMs: 4000 })],
-      result: makeResult({ correct: false, reaction: 'reactWrong' }),
-    });
-    expect(second.container.textContent).toContain('Answered in 4.000s');
-  });
-
-  it('sem resposta nem resultado nao mostra reacao nem bloco de resposta', () => {
-    renderCard({ result: null, answers: [] });
-    expect(screen.queryByText(/Answered in/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/points/)).not.toBeInTheDocument();
-  });
-
-  it('resposta sem resultado mostra apenas o tempo (sem pontos)', () => {
-    renderCard({ result: null });
-    expect(screen.getByText(/Answered in 3\.482s/)).toBeInTheDocument();
-    expect(screen.queryByText(/points/)).not.toBeInTheDocument();
-  });
-
-  it('duelo: nao mostra a reacao', () => {
-    renderCard({ duel: true });
-    expect(screen.queryByText('Nice one! 🎵')).not.toBeInTheDocument();
-  });
-
-  it('multijogador: lista cada jogador com resultado e tempo, sem o bloco solo', () => {
-    renderCard({
-      multi: true,
-      duel: true,
-      answers: [
-        makeAnswer({ playerId: 0, correct: true, points: 300, elapsedMs: 1200 }),
-        makeAnswer({ playerId: 1, correct: false, elapsedMs: 2500 }),
-      ],
-    });
-    const items = screen.getAllByRole('listitem');
-    expect(items).toHaveLength(2);
-    expect(items[0]).toHaveTextContent('Ana');
-    expect(items[0]).toHaveTextContent('✓ +300');
-    expect(items[0]).toHaveTextContent('1.200s');
-    expect(items[1]).toHaveTextContent('Beto');
-    expect(items[1]).toHaveTextContent('✗');
-    expect(items[1]).toHaveTextContent('2.500s');
-    expect(screen.queryByText(/Answered in/)).not.toBeInTheDocument();
-  });
-
-  it('multijogador: tempo esgotado mostra mensagem e omite o tempo', () => {
-    renderCard({
-      multi: true,
-      answers: [makeAnswer({ playerId: 1, correct: false, timedOut: true, answer: null, elapsedMs: 9999 })],
-    });
-    const item = screen.getByRole('listitem');
-    expect(item).toHaveTextContent('Beto');
-    expect(item).toHaveTextContent("Time's up!");
-    expect(item).not.toHaveTextContent('9.999s');
-  });
-
-  it('o botao proximo mostra o rotulo e chama onNext', async () => {
-    const user = userEvent.setup();
-    const { props } = renderCard({ nextLabel: 'Continuar' });
-    await user.click(screen.getByRole('button', { name: 'Continuar ↵' }));
-    expect(props.onNext).toHaveBeenCalledTimes(1);
+  it('detalhes sem titulo de album caem no album da faixa; sem ano nao mostra "·"', () => {
+    setup({ details: { year: undefined, albumTitle: '' } });
+    expect(screen.getByText('Album 1')).toBeInTheDocument();
+    expect(screen.queryByText(/·/)).not.toBeInTheDocument();
   });
 });
 
-describe('RevealCard (animacoes ligadas)', () => {
-  let raf: ReturnType<typeof createRafQueue>;
-  let now: number;
-
-  beforeEach(() => {
-    vi.useFakeTimers();
-    raf = createRafQueue();
-    raf.install();
-    now = 0;
-    vi.spyOn(performance, 'now').mockImplementation(() => now);
+describe('RevealCard - resultado do jogador', () => {
+  it('acerto: selo verde com check, pontos e rotulo acessivel', () => {
+    setup();
+    const badge = screen.getByRole('img', { name: 'Correct!' });
+    expect(badge).toHaveTextContent('✓');
+    expect(badge).toHaveClass('bg-candy-green');
+    expect(screen.getByText('+850')).toBeInTheDocument();
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
+  it('erro: selo vermelho com X, sem pontos', () => {
+    setup({ result: makeResult({ correct: false, points: 0 }) });
+    const badge = screen.getByRole('img', { name: 'Wrong' });
+    expect(badge).toHaveTextContent('✗');
+    expect(badge).toHaveClass('bg-candy-red');
+    expect(screen.queryByText(/^\+/)).not.toBeInTheDocument();
   });
 
-  it('digita o titulo letra a letra com cursor ate completar', () => {
-    renderCard({ question: { ...question, track: { ...question.track, title: 'Hey' } } });
-    const titleBox = () => document.querySelector('.break-words') as HTMLElement;
-    expect(titleBox().textContent).toBe('');
-    expect(document.querySelector('.caret')).toBeInTheDocument();
-
-    act(() => {
-      vi.advanceTimersByTime(28);
-    });
-    expect(titleBox().textContent).toBe('H');
-    act(() => {
-      vi.advanceTimersByTime(28 * 2);
-    });
-    expect(titleBox().textContent).toBe('Hey');
-    expect(document.querySelector('.caret')).not.toBeInTheDocument();
+  it('tempo esgotado: selo laranja com relogio', () => {
+    setup({ result: makeResult({ correct: false, timedOut: true, points: 0 }) });
+    const badge = screen.getByRole('img', { name: "Time's up!" });
+    expect(badge).toHaveTextContent('⏰');
+    expect(badge).toHaveClass('bg-candy-orange');
   });
 
-  it('os pontos sobem animados ate o valor final', () => {
-    renderCard({ result: makeResult({ points: 400 }) });
-    expect(screen.getByText(/\+0 points/)).toBeInTheDocument();
-    now = 400;
-    act(() => {
-      raf.step(400);
+  it('combo e multiplicador aparecem juntos, ou isolados quando so um existe', () => {
+    const first = setup({ result: makeResult({ combo: 3, multiplier: 2 }) });
+    expect(screen.getByText('🔥 3 · x2')).toBeInTheDocument();
+    first.unmount();
+
+    const second = setup({ result: makeResult({ combo: 2, multiplier: 1 }) });
+    expect(screen.getByText('🔥 2')).toBeInTheDocument();
+    second.unmount();
+
+    const third = setup({ result: makeResult({ combo: 0, multiplier: 2 }) });
+    expect(screen.getByText('x2')).toBeInTheDocument();
+    expect(screen.queryByText(/🔥/)).not.toBeInTheDocument();
+    third.unmount();
+
+    setup({ result: makeResult({ combo: 1, multiplier: 1 }) });
+    expect(screen.queryByText(/🔥|^x\d/)).not.toBeInTheDocument();
+  });
+
+  it('sem resultado nao ha selo nem pontos', () => {
+    setup({ result: null });
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    expect(screen.queryByText(/^\+/)).not.toBeInTheDocument();
+    expect(screen.getByTitle('Song 1 - Artist 1')).toBeInTheDocument();
+  });
+
+  it('duelo nao mostra o selo unico, so a lista por jogador', () => {
+    setup({
+      duel: true,
+      multi: true,
+      answers: [makeRoundAnswer({ playerId: 0, correct: false, points: 0 }), makeRoundAnswer({ playerId: 1, points: 300 })],
     });
-    // progresso 0.5 => ease-out cubico 0.875
-    expect(screen.getByText(/\+350 points/)).toBeInTheDocument();
-    now = 800;
-    act(() => {
-      raf.step(800);
+    expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    const list = screen.getByRole('list');
+    expect(within(list).getByText('Alice')).toBeInTheDocument();
+    expect(within(list).getByText('Bob')).toBeInTheDocument();
+  });
+
+  it('multijogador: etiqueta por resposta com acerto (+pontos), erro e tempo esgotado', () => {
+    setup({
+      multi: true,
+      players: [makePlayerState(0), makePlayerState(1), makePlayerState(2, { name: 'Carol' })],
+      answers: [
+        makeRoundAnswer({ playerId: 0, points: 300 }),
+        makeRoundAnswer({ playerId: 1, correct: false, points: 0 }),
+        makeRoundAnswer({ playerId: 2, correct: false, timedOut: true, points: 0 }),
+      ],
     });
-    expect(screen.getByText(/\+400 points/)).toBeInTheDocument();
+    const items = within(screen.getByRole('list')).getAllByRole('listitem');
+    expect(items.map((li) => li.textContent)).toEqual(['Alice✓ +300', 'Bob✗', 'Carol⏰']);
+    // Jogador 1 rosa, jogador 2 azul.
+    expect(items[0].firstElementChild).toHaveClass('bg-candy-pink');
+    expect(items[1].firstElementChild).toHaveClass('bg-candy-blue');
+    // Sem pontos individuais fora da lista.
+    expect(screen.queryByText('+850')).not.toBeInTheDocument();
+  });
+});
+
+describe('RevealCard - barrinha e proxima musica', () => {
+  it('mostra "proxima em Ns" e a barrinha esvazia durante a duracao', () => {
+    setup();
+    const bar = screen.getByTestId('reveal-progress');
+    expect(screen.getByText('Next song in 2s')).toBeInTheDocument();
+    expect(bar.style.width).toBe('100%');
+
+    advance(500);
+    expect(screen.getByText('Next song in 2s')).toBeInTheDocument();
+    expect(bar.style.width).toBe('75%');
+
+    advance(600);
+    expect(screen.getByText('Next song in 1s')).toBeInTheDocument();
+    expect(bar.style.width).toBe('45%');
+
+    advance(2000);
+    expect(bar.style.width).toBe('0%');
+    // Nunca mostra "0s".
+    expect(screen.getByText('Next song in 1s')).toBeInTheDocument();
+  });
+
+  it('na ultima rodada o texto indica "ver resultado"', () => {
+    setup({ isLast: true });
+    expect(screen.getByText('Results in 2s')).toBeInTheDocument();
+    expect(screen.queryByText(/Next song/)).not.toBeInTheDocument();
+  });
+
+  it('nao ha botao de proxima; a dica da tecla Enter so aparece quando pode pular', () => {
+    const first = setup();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByText('↵')).not.toBeInTheDocument();
+    first.unmount();
+
+    setup({ skippable: true });
+    expect(screen.getByText('↵')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+  });
+
+  it('reinicia a contagem quando a rodada (roundKey) ou a duracao mudam', () => {
+    const { rerender, props } = setup();
+    advance(1500);
+    expect(screen.getByTestId('reveal-progress').style.width).toBe('25%');
+    rerender(<RevealCard {...props} roundKey="r2" />);
+    expect(screen.getByTestId('reveal-progress').style.width).toBe('100%');
+    advance(1000);
+    expect(screen.getByTestId('reveal-progress').style.width).toBe('50%');
+    rerender(<RevealCard {...props} roundKey="r2" durationMs={4000} />);
+    expect(screen.getByText('Next song in 4s')).toBeInTheDocument();
+  });
+
+  it('duracao zero nao divide por zero', () => {
+    setup({ durationMs: 0 });
+    expect(screen.getByTestId('reveal-progress').style.width).toBe('0%');
+  });
+
+  it('para o relogio ao desmontar', () => {
+    const clearSpy = vi.spyOn(globalThis, 'clearInterval');
+    const { unmount } = setup();
+    expect(clearSpy).not.toHaveBeenCalled();
+    unmount();
+    expect(clearSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('funciona com reduced motion', () => {
+    setReducedMotion(true);
+    setup();
+    expect(screen.getByTitle('Song 1 - Artist 1')).toBeInTheDocument();
   });
 });

@@ -1,56 +1,68 @@
 import { PlayerState, RoundAnswer } from '../../game/gameReducer';
 import { Multiplayer } from '../../types/game';
 import { useLanguage } from '../../context/LanguageContext';
+import PlayerMark from './PlayerMark';
 
 interface Props {
   players: PlayerState[];
   activePlayer: number;
   multiplayer: Multiplayer;
   answers: RoundAnswer[];
-  /** Mostra a fase de resposta (para indicar quem ja respondeu no duelo). */
+  /** Mostra a fase de resposta (para indicar quem esta respondendo / ja respondeu). */
   answering: boolean;
+  /** Nível e rank da conta, ao lado do primeiro jogador. */
+  mark?: { avatar: string; level: number; tier: number } | null;
 }
 
-const COLORS = [
-  { border: 'border-[#4ff4f9]', text: 'text-[#4ff4f9]', bg: 'bg-[#4ff4f912]' },
-  { border: 'border-[#ff6fb5]', text: 'text-[#ff6fb5]', bg: 'bg-[#ff6fb512]' },
-];
+// Jogador 1 rosa (teclas 1-4), jogador 2 azul (teclas 6-9).
+const COLORS = ['bg-candy-pink text-white', 'bg-candy-blue text-ink'];
+const DUEL_KEY_LABELS = ['1 2 3 4', '6 7 8 9'];
 
-export default function Scoreboard({ players, activePlayer, multiplayer, answers, answering }: Props) {
+/** Dois cartoes de jogador (rosa e azul) com nome, pontos e estado da rodada. */
+export default function Scoreboard({ players, activePlayer, multiplayer, answers, answering, mark = null }: Props) {
   const { t } = useLanguage();
 
   return (
     <div className="grid grid-cols-2 gap-2">
       {players.map((player) => {
-        const color = COLORS[player.id % 2];
-        const isActive = multiplayer === 'turns' && player.id === activePlayer && answering;
         const answered = answers.find((a) => a.playerId === player.id);
+        const isTurn = multiplayer === 'turns' && player.id === activePlayer && answering;
+        // No duelo todos respondem ao mesmo tempo: quem ainda nao respondeu esta "em jogo".
+        const isDueling = multiplayer === 'duel' && answering && !answered;
+        const highlighted = isTurn || isDueling;
+        const dimmed = multiplayer === 'turns' && answering && !isTurn;
 
         return (
           <div
             key={player.id}
-            className={`rounded-xl border-2 px-3 py-1 transition-all ${color.bg} ${
-              isActive ? `${color.border} shadow-[0_0_16px_rgba(79,244,249,0.25)]` : 'border-[#ffffff12]'
-            }`}
+            className={`min-w-0 rounded-2xl border-[3px] border-ink px-3 py-1 shadow-pop-sm transition-all ${
+              COLORS[player.id % 2]
+            } ${highlighted ? 'ring-4 ring-white' : ''} ${dimmed ? 'opacity-70' : ''}`}
           >
             <div className="flex items-center justify-between gap-2">
-              <span className={`font-bold truncate ${color.text}`}>{player.name}</span>
-              {multiplayer === 'turns' && isActive && (
-                <span className="text-xs px-2 py-0.5 rounded-full bg-[#ffffff18] text-white">{t('yourTurn')}</span>
+              <span className="flex min-w-0 items-center gap-1.5">
+                {mark && player.id === 0 && (
+                  <PlayerMark avatar={mark.avatar} level={mark.level} tier={mark.tier} levelLabel={t('homeLevelShort')} />
+                )}
+                <span className="font-display font-semibold truncate">{player.name}</span>
+              </span>
+              {isTurn && (
+                <span className="shrink-0 px-2 rounded-full border-2 border-ink bg-white text-ink text-xs font-bold">
+                  {t('yourTurn')}
+                </span>
               )}
               {multiplayer === 'duel' && answering && answered && (
-                <span className="text-xs px-2 py-0.5 rounded-full bg-[#ffffff18] text-white">
+                <span className="shrink-0 px-2 rounded-full border-2 border-ink bg-white text-ink text-xs font-bold">
                   {answered.correct ? '✓' : '✗'}
                 </span>
               )}
             </div>
-            <div className="flex items-baseline justify-between">
-              <span className="text-xl font-extrabold text-white tabular-nums">{player.score}</span>
-              {player.combo >= 2 && (
-                <span className="text-xs text-[#ffb27a]">
-                  🔥 {player.combo}
-                </span>
+            <div className="flex items-baseline justify-between gap-2">
+              <span className="font-display text-2xl font-bold leading-tight tabular-nums">{player.score}</span>
+              {multiplayer === 'duel' && (
+                <span className="text-xs font-bold tracking-widest">{DUEL_KEY_LABELS[player.id] ?? ''}</span>
               )}
+              {player.combo >= 2 && <span className="text-xs font-bold">🔥 {player.combo}</span>}
             </div>
           </div>
         );

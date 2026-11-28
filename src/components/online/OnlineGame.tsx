@@ -1,9 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import type { RealtimeChannel } from '@supabase/supabase-js';
+import { supabase } from '../../lib/supabase';
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from 'framer-motion';
 import { unlockAudio } from '../../audio/context';
 import { audioEngine } from '../../audio/audioEngine';
-import { Question } from '../../types/game';
+import { Question, Source } from '../../types/game';
 import { REVEAL_MS } from '../../game/rules';
+import { levelFromScore } from '../../game/scoring';
+import { loadProgress, loadTrackVote, saveTrackVote, type TrackVote } from '../../storage/progress';
 import { GameSummary } from '../../game/summary';
 import { PlayerState, RoundAnswer } from '../../game/gameReducer';
 import { useOnlineMatch } from '../../online/useOnlineMatch';
@@ -18,14 +22,22 @@ import {
   playTickSound,
   playWrongSound,
 } from '../../utils/sound';
-import AudioVisualizer from '../game/AudioVisualizer';
 import AnswerOptions from '../game/AnswerOptions';
+import AudioBlockedOverlay from '../game/AudioBlockedOverlay';
 import Confetti from '../game/Confetti';
+import CountdownOverlay from '../game/CountdownOverlay';
+import CoverArt from '../game/CoverArt';
 import FloatingPoints from '../game/FloatingPoints';
+import HudPill from '../game/HudPill';
+import QuitButton from '../game/QuitButton';
+import QuitDialog from '../game/QuitDialog';
+import ReactionToast from '../game/ReactionToast';
 import RevealCard from '../game/RevealCard';
 import TimerBar from '../game/TimerBar';
 import LoadingSpinner from '../LoadingSpinner';
+import Chip from '../ui/Chip';
 import OnlineScoreboard from './OnlineScoreboard';
+import MatchChatDrawer, { ChatLine } from './MatchChatDrawer';
 import type { TranslationKey } from '../../i18n/translations';
 
 interface Props {
@@ -43,6 +55,63 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
 
   const [showQuit, setShowQuit] = useState(false);
   const [confettiKey, setConfettiKey] = useState(0);
+  const [bursts, setBursts] = useState<{ id: string; emoji: string; name: string }[]>([]);
+  const [chatLines, setChatLines] = useState<ChatLine[]>([]);
+  const [chatDraft, setChatDraft] = useState('');
+  const [trackVote, setTrackVote] = useState<TrackVote | null>(null);
+  const reactRef = useRef<RealtimeChannel | null>(null);
+  const REACTIONS = ['🔥', '😂', '👏', '😱', '💜', '🎵'];
+  const localProgress = loadProgress();
+  const accountLevel = auth.profile?.level || levelFromScore(localProgress.totalScore).level;
+  const accountXp = auth.profile?.xp ?? Math.round(localProgress.totalScore / 5);
+  const bestRating = [auth.ratings?.duel_1v1, auth.ratings?.doubles_2v2, auth.ratings?.arena_ffa].reduce(
+    (best, rating) => (!rating ? best : !best || rating.tier > best.tier ? rating : best),
+    undefined as (typeof auth.ratings)['duel_1v1'] | undefined
+  );
+  const accountTier = bestRating?.tier ?? 0;
+  const accountDivision = bestRating?.division ?? 0;
+
+  useEffect(() => {
+    const client = supabase;
+    if (!client) return;
+    const channel = client
+      .channel(`match-react:${matchId}`)
+      .on('broadcast', { event: 'emoji' }, ({ payload }) => {
+        const body = payload as { id: string; emoji: string; name: string };
+        if (!body?.id) return;
+        setBursts((prev) => [...prev.filter((item) => item.id !== body.id).slice(-6), body]);
+        setChatLines((prev) => [...prev, { id: body.id, sender: body.name, text: body.emoji }]);
+        window.setTimeout(() => setBursts((prev) => prev.filter((item) => item.id !== body.id)), 2200);
+      })
+      .on('broadcast', { event: 'chat' }, ({ payload }) => {
+        const body = payload as ChatLine;
+        if (!body?.id) return;
+        setChatLines((prev) => (prev.some((item) => item.id === body.id) ? prev : [...prev, body]));
+      })
+      .subscribe();
+    reactRef.current = channel;
+    return () => {
+      reactRef.current = null;
+      void client.removeChannel(channel);
+    };
+  }, [matchId]);
+
+  const sendReaction = (emoji: string) => {
+    const body = { id: `${Date.now()}_${emoji}`, emoji, name: auth.displayName };
+    setBursts((prev) => [...prev.slice(-6), body]);
+    setChatLines((prev) => [...prev, { id: body.id, sender: body.name, text: emoji }]);
+    window.setTimeout(() => setBursts((prev) => prev.filter((item) => item.id !== body.id)), 2200);
+    void reactRef.current?.send({ type: 'broadcast', event: 'emoji', payload: body });
+  };
+
+  const sendChat = () => {
+    const text = chatDraft.trim();
+    if (!text) return;
+    const line: ChatLine = { id: `${Date.now()}_chat`, sender: auth.displayName, text };
+    setChatLines((prev) => [...prev, line]);
+    setChatDraft('');
+    void reactRef.current?.send({ type: 'broadcast', event: 'chat', payload: line });
+  };
 
   const sfx = useRef({ volume, isMuted });
   sfx.current = { volume, isMuted };
@@ -67,9 +136,33 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
     resultSeq,
     getElapsed,
     selectOption,
-    requestNextRound,
     resumeBlockedAudio,
   } = game;
+
+  useEffect(() => {
+    if (phase !== 'reveal' || !currentRound) return;
+    setTrackVote(loadTrackVote(currentRound.trackId));
+  }, [phase, currentRound]);
+
+  const castTrackVote = (vote: TrackVote) => {
+    if (!currentRound || !reveal) return;
+    setTrackVote(vote);
+    saveTrackVote(currentRound.trackId, vote);
+    if (vote !== 'like' || !auth.taste || typeof auth.updateTaste !== 'function') return;
+    const name = reveal.artistName;
+    const exists = auth.taste.favoriteArtists.some((item) => item.name.toLowerCase() === name.toLowerCase());
+    if (exists) return;
+    const artist: Source = {
+      id: `name:${name}`,
+      type: 'artist',
+      name,
+      image: currentRound.coverUrl,
+    };
+    void auth.updateTaste({
+      ...auth.taste,
+      favoriteArtists: [...auth.taste.favoriteArtists, artist].slice(0, 20),
+    });
+  };
 
   /* ------------------------ Sons de contagem e feedback ------------------- */
   useEffect(() => {
@@ -112,7 +205,8 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setShowQuit((s) => !s);
+        // Usa o valor do closure (nao o updater): o Modal tambem fecha no Esc e a ordem dos listeners varia.
+        setShowQuit(!showQuit);
         return;
       }
       if (phase !== 'question' || !currentRound || myPick !== null || showQuit) return;
@@ -128,9 +222,9 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
 
   if (phase === 'loading' || !currentRound || !match) {
     return (
-      <div className="h-full flex flex-col items-center justify-center gap-3 font-['Outfit']">
+      <div className="h-full flex flex-col items-center justify-center gap-3 font-sans">
         <LoadingSpinner size="large" />
-        <p className="text-sm text-[#4ff4f9]">{t('loading')}</p>
+        <p className="font-display text-lg font-semibold text-white text-outline">{t('loading')}</p>
       </div>
     );
   }
@@ -140,6 +234,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
   const ratio = limitMs > 0 ? timeLeftMs / limitMs : 0;
   const blurPx = revealed ? 0 : phase === 'question' ? Math.round(24 - 12 * (1 - ratio)) : 26;
   const danger = phase === 'question' && running && timeLeftMs <= 3000;
+  const playlistName = t(`playlist_${match.playlist}` as TranslationKey);
 
   const myAnswerInReveal = reveal?.answers.find((a) => a.actorKey === auth.actorKey);
   const frozenMs = revealed ? (myAnswerInReveal?.elapsedMs ?? limitMs) : myPick !== null ? getElapsed() : null;
@@ -209,7 +304,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
       : [];
 
   return (
-    <div className="h-full relative overflow-hidden font-['Outfit']">
+    <div className="h-full relative overflow-hidden font-sans">
       <Confetti burstKey={confettiKey} amount={80} />
 
       {danger && !reduceMotion && (
@@ -218,39 +313,37 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
 
       <motion.div
         animate={shake}
-        className="h-full w-full max-w-[72rem] mx-auto flex flex-col gap-[clamp(0.3rem,1vh,0.65rem)] px-[clamp(0.6rem,2vw,1.5rem)] py-[clamp(0.4rem,1.2vh,1rem)] relative z-10"
+        className="h-full w-full max-w-[72rem] mx-auto flex flex-col gap-2 px-3 sm:px-4 py-2 relative z-10"
       >
-        {/* Cabecalho */}
+        {/* Cabecalho enxuto */}
         <div className="shrink-0 flex items-center justify-between gap-2">
-          <button
-            type="button"
-            onClick={() => setShowQuit(true)}
-            className="h-[2.1rem] px-3 rounded-lg bg-[#ffffff0c] border border-[#ffffff20] text-[#ffffffb0] hover:text-white text-sm"
-          >
-            ← {t('quit')}
-          </button>
-          <div className="text-xs text-[#ffffff90] text-center leading-tight">
-            <div className="font-bold text-[#c8b6ff]">
-              {t(`playlist_${match.playlist}` as TranslationKey)} · {match.region}
-            </div>
-            <div>{t('questionOf', { n: roundIndex + 1, total: rounds.length })}</div>
+          <div className="flex items-center gap-2 min-w-0">
+            <QuitButton onClick={() => setShowQuit(true)} />
+            <HudPill>{t('gameRoundShort', { n: roundIndex + 1, total: rounds.length })}</HudPill>
           </div>
-          <div className="text-xs font-bold text-[#4ff4f9] tabular-nums">{match.code}</div>
+          <div className="flex items-center gap-2 min-w-0">
+            <Chip tone="grape" className="max-sm:hidden truncate">
+              {playlistName}
+            </Chip>
+            <HudPill className="tabular-nums">{match.code}</HudPill>
+          </div>
         </div>
 
-        {/* Placar online compacto (1v1, 2v2 Azul vs Laranja ou Arena 3-6p) */}
+        {/* Placar online (1v1, 2v2 ou arena de 2 a 10) */}
         <div className="shrink-0">
           <OnlineScoreboard
             playlist={match.playlist}
-            isRanked={match.isRanked}
             players={players}
             selfActorKey={auth.actorKey}
             answeredActors={answeredActors}
             answering={phase === 'question'}
+            selfLevel={accountLevel}
+            selfTier={accountTier}
+            selfDivision={accountDivision}
+            selfXp={accountXp}
           />
-        </div>
+          </div>
 
-        {/* Cronometro crescente em ms */}
         <div className="shrink-0">
           <TimerBar
             getElapsed={getElapsed}
@@ -261,13 +354,44 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
           />
         </div>
 
-        {/* Area principal sem scroll */}
-        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-[clamp(0.4rem,1.2vh,0.9rem)]">
+        {/* Area principal sem rolagem */}
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-2 lg:gap-6">
           <div className="relative flex-1 min-h-0 lg:flex-[1.1]">
-            <AnimatePresence mode="wait" initial={false}>
+            <CoverArt
+              src={currentRound.coverUrl}
+              blurPx={blurPx}
+              roundKey={`online-${roundIndex}`}
+              visualizerActive={running && !buffering}
+            />
+
+            <FloatingPoints
+              resultId={resultSeq}
+              points={revealed && lastResult?.correct ? lastResult.points : 0}
+              multiplier={lastResult?.multiplier ?? 1}
+            />
+            {bursts.length > 0 && (
+              <div className="pointer-events-none absolute left-2 top-2 z-10 flex flex-col gap-1">
+                {bursts.map((burst) => (
+                  <span
+                    key={burst.id}
+                    className="rounded-full border-[3px] border-ink bg-white px-2 py-0.5 text-sm font-bold text-ink"
+                  >
+                    {burst.emoji} {burst.name}
+                  </span>
+                ))}
+              </div>
+            )}
+            <ReactionToast
+              text={revealed && lastResult ? t(lastResult.reaction) : ''}
+              correct={lastResult?.correct ?? false}
+              resultId={resultSeq}
+            />
+          </div>
+
+          <div className="shrink-0 lg:flex-1 lg:min-h-0 flex flex-col justify-center gap-2">
+            <div className="h-[5.25rem] flex flex-col justify-center">
               {revealed && revealQuestion && reveal ? (
                 <RevealCard
-                  key={`rev-${roundIndex}`}
                   question={revealQuestion}
                   details={{
                     albumTitle: reveal.albumTitle,
@@ -279,60 +403,21 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
                   players={mappedPlayers}
                   multi
                   duel={false}
-                  nextLabel={roundIndex + 1 >= rounds.length ? t('seeResults') : t('nextSong')}
+                  isLast={roundIndex + 1 >= rounds.length}
                   durationMs={REVEAL_MS}
                   roundKey={`online-${roundIndex}`}
-                  onNext={() => void requestNextRound()}
+                  trackVote={trackVote}
+                  onTrackVote={castTrackVote}
                 />
               ) : (
-                <motion.div
-                  key="visual"
-                  initial={reduceMotion ? false : { opacity: 0, scale: 0.97 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0 }}
-                  className="absolute inset-0 rounded-2xl overflow-hidden border border-[#ffffff15] bg-[#0b1020]"
-                >
-                  <img
-                    src={currentRound.coverUrl}
-                    alt=""
-                    aria-hidden="true"
-                    className="absolute inset-0 w-full h-full object-cover scale-125 transition-[filter] duration-700"
-                    style={{ filter: `blur(${Math.max(blurPx, 0)}px) brightness(0.55)` }}
-                  />
-                  <div className="absolute inset-0 flex items-center justify-center pb-[20%]">
-                    <div
-                      className="h-[78%] aspect-square"
-                      style={{ transform: 'scale(calc(1 + var(--bass, 0) * 0.07))' }}
-                    >
-                      <img
-                        src={currentRound.coverUrl}
-                        alt=""
-                        className="w-full h-full rounded-xl object-cover shadow-2xl transition-[filter] duration-700"
-                        style={{ filter: `blur(${Math.max(blurPx, 0)}px)` }}
-                      />
-                    </div>
-                  </div>
-                  <div className="absolute bottom-0 inset-x-0 h-[22%] px-3 pb-1 bg-gradient-to-t from-[#0b1020] to-transparent">
-                    <AudioVisualizer active={running && !buffering} />
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            <FloatingPoints
-              resultId={resultSeq}
-              points={revealed && lastResult?.correct ? lastResult.points : 0}
-              multiplier={lastResult?.multiplier ?? 1}
-            />
-          </div>
-
-          <div className="shrink-0 lg:flex-1 lg:min-h-0 flex flex-col justify-center gap-[clamp(0.35rem,1vh,0.7rem)]">
-            <div className="text-center leading-tight">
-              <h2 className="text-[clamp(1rem,2.6vh,1.5rem)] font-bold text-white">
-                {currentRound.kind === 'artist' ? t('qArtist') : t('qTitle')}
-              </h2>
-              {myPick !== null && !revealed && (
-                <p className="text-xs text-[#4ff4f9] mt-0.5">{t('waitingOtherPlayers')}</p>
+                <div className="flex flex-col items-center gap-1 text-center leading-tight">
+                  <h2 className="font-display text-[clamp(1.2rem,3.2vh,1.7rem)] font-semibold text-white text-outline">
+                    {currentRound.kind === 'artist' ? t('qArtist') : currentRound.kind === 'year' ? t('qYear') : t('qTitle')}
+                  </h2>
+                  {myPick !== null && !revealed && (
+                    <p className="text-xs font-bold text-candy-yellow">{t('waitingOtherPlayers')}</p>
+                  )}
+                </div>
               )}
             </div>
 
@@ -354,78 +439,43 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
       {/* Contagem inicial */}
       <AnimatePresence>
         {phase === 'countdown' && (
-          <motion.div
+          <CountdownOverlay
             key="countdown"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-30 flex flex-col items-center justify-center bg-[#0a0f1d]/95 px-6 text-center"
-          >
-            <div className="text-[#c8b6ff] font-bold text-lg">
-              {t(`playlist_${match.playlist}` as TranslationKey)}
-            </div>
-            <p className="text-[#ffffffb0] text-sm mt-1 mb-6">
-              {match.selectedSource?.name ?? t('topHits')}
-            </p>
-            <div className="relative w-[12rem] h-[9rem] flex items-center justify-center">
-              {!reduceMotion && <span key={`w-${countdown}`} className="shockwave" />}
-              <div className="text-8xl font-extrabold bg-gradient-to-r from-[#4ff4f9] to-[#9c6fff] text-transparent bg-clip-text">
-                {countdown > 0 ? countdown : t('go')}
-              </div>
-            </div>
-          </motion.div>
+            title={playlistName}
+            subtitle={match.selectedSource?.name ?? t('topHits')}
+            count={countdown}
+            goLabel={t('go')}
+          />
         )}
       </AnimatePresence>
 
       {audioStatus === 'blocked' && phase === 'question' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4">
-          <button
-            type="button"
-            onClick={() => {
-              unlockAudio();
-              void resumeBlockedAudio();
-            }}
-            className="px-8 py-5 rounded-2xl text-xl font-bold bg-gradient-to-r from-[#4ff4f9] to-[#4facff] text-[#0f1729]"
-          >
-            ▶ {t('audioBlocked')}
-          </button>
-        </div>
+        <AudioBlockedOverlay
+          onStart={() => {
+            unlockAudio();
+            void resumeBlockedAudio();
+          }}
+        />
       )}
 
-      <AnimatePresence>
-        {showQuit && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-          >
-            <div className="p-6 rounded-2xl bg-[#0f1729] border border-[#ffffff20] max-w-sm w-full text-center">
-              <h3 className="text-2xl font-bold text-white mb-5">{t('quitConfirm')}</h3>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowQuit(false)}
-                  className="py-3 rounded-xl bg-[#ffffff10] border border-[#ffffff20] text-white font-semibold"
-                >
-                  {t('continue')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    audioEngine.stopAll();
-                    auth.setPresenceActivity('online');
-                    onQuit();
-                  }}
-                  className="py-3 rounded-xl bg-[#ff3d71] text-white font-bold"
-                >
-                  {t('quit')}
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <MatchChatDrawer
+        lines={chatLines}
+        draft={chatDraft}
+        onDraft={setChatDraft}
+        onSend={sendChat}
+        reactions={REACTIONS}
+        onReact={sendReaction}
+      />
+
+      <QuitDialog
+        open={showQuit}
+        onContinue={() => setShowQuit(false)}
+        onQuit={() => {
+          audioEngine.stopAll();
+          auth.setPresenceActivity('online');
+          onQuit();
+        }}
+      />
     </div>
   );
 }

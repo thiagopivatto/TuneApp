@@ -18,9 +18,9 @@ beforeEach(() => {
 });
 
 describe('VolumeProvider - valores iniciais', () => {
-  it('usa volume 70 e sem mudo quando nada foi salvo', () => {
+  it('usa volume 100 e sem mudo quando nada foi salvo', () => {
     const { result } = setup();
-    expect(result.current.volume).toBe(70);
+    expect(result.current.volume).toBe(100);
     expect(result.current.isMuted).toBe(false);
   });
 
@@ -40,9 +40,9 @@ describe('VolumeProvider - valores iniciais', () => {
     expect(setup().result.current.volume).toBe(expected);
   });
 
-  it.each(['-1', '101', 'abc', '', 'NaN'])('valor salvo invalido "%s" volta ao padrao 70', (saved) => {
+  it.each(['-1', '101', 'abc', '', 'NaN'])('valor salvo invalido "%s" volta ao padrao 100', (saved) => {
     localStorage.setItem('volume', saved);
-    expect(setup().result.current.volume).toBe(70);
+    expect(setup().result.current.volume).toBe(100);
   });
 
   it('interpreta apenas a parte inteira do valor salvo', () => {
@@ -61,9 +61,9 @@ describe('VolumeProvider - valores iniciais', () => {
 describe('VolumeProvider - persistencia e motor de audio', () => {
   it('persiste os valores iniciais e sincroniza o audioEngine na montagem', () => {
     setup();
-    expect(localStorage.getItem('volume')).toBe('70');
+    expect(localStorage.getItem('volume')).toBe('100');
     expect(localStorage.getItem('isMuted')).toBe('false');
-    expect(setVolumeMock).toHaveBeenCalledWith(70, false);
+    expect(setVolumeMock).toHaveBeenCalledWith(100, false);
   });
 
   it('setVolume atualiza estado, localStorage e audioEngine', () => {
@@ -79,12 +79,12 @@ describe('VolumeProvider - persistencia e motor de audio', () => {
     act(() => result.current.setIsMuted(true));
     expect(result.current.isMuted).toBe(true);
     expect(localStorage.getItem('isMuted')).toBe('true');
-    expect(setVolumeMock).toHaveBeenLastCalledWith(70, true);
+    expect(setVolumeMock).toHaveBeenLastCalledWith(100, true);
 
     act(() => result.current.setIsMuted(false));
     expect(result.current.isMuted).toBe(false);
     expect(localStorage.getItem('isMuted')).toBe('false');
-    expect(setVolumeMock).toHaveBeenLastCalledWith(70, false);
+    expect(setVolumeMock).toHaveBeenLastCalledWith(100, false);
   });
 
   it('mudar o volume mantem o estado de mudo', () => {

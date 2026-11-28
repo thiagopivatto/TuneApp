@@ -8,7 +8,7 @@ interface Props {
   className?: string;
 }
 
-/** Pontos que sobem e desaparecem quando o jogador acerta. */
+/** Chip flutuante "+850" que sobe e some quando o jogador acerta. */
 export default function FloatingPoints({ resultId, points, multiplier, className = '' }: Props) {
   const reduceMotion = useReducedMotion();
   if (points <= 0) return null;
@@ -24,15 +24,15 @@ export default function FloatingPoints({ resultId, points, multiplier, className
           : { opacity: [0, 1, 1, 0], y: [20, -10, -50, -90], scale: [0.6, 1.25, 1.1, 1] }
       }
       transition={{ duration: 1.5, ease: 'easeOut' }}
-      className={`pointer-events-none absolute left-1/2 -translate-x-1/2 top-1/3 z-30 text-center ${className}`}
+      className={`pointer-events-none absolute left-1/2 -translate-x-1/2 top-1/3 z-30 flex items-center gap-2 ${className}`}
     >
-      <div className="text-5xl font-extrabold text-[#6dff9c] drop-shadow-[0_0_14px_rgba(109,255,156,0.8)]">
+      <span className="px-4 py-1 rounded-full border-[3px] border-ink bg-candy-green text-ink shadow-pop-sm font-display text-3xl font-bold tabular-nums">
         +{points}
-      </div>
+      </span>
       {multiplier > 1 && (
-        <div className="mt-1 inline-block px-3 py-0.5 rounded-full bg-[#ffd166] text-[#0f1729] text-sm font-bold">
+        <span className="px-2.5 py-0.5 rounded-full border-[3px] border-ink bg-candy-yellow text-ink font-display text-sm font-bold">
           x{multiplier}
-        </div>
+        </span>
       )}
     </motion.div>
   );

@@ -1,27 +1,41 @@
 import { useCallback, useEffect, useState } from 'react';
-import { GameSettings, Source } from './types/game';
+import { GameMode, GameSettings, Source } from './types/game';
 import { OnlineQueueType, RegionId } from './types/online';
 import Home, { OnlineLaunchRequest } from './components/Home';
 import Game from './components/Game';
 import GameOver from './components/GameOver';
 import LoadingSpinner from './components/LoadingSpinner';
 import Background from './components/Background';
+import { Button, Card } from './components/ui';
 import AuthModal from './components/auth/AuthModal';
 import OnlineLobby from './components/online/OnlineLobby';
 import OnlineGame from './components/online/OnlineGame';
 import Profile from './components/Profile';
+import HistoryScreen from './components/history/HistoryScreen';
+import StatsScreen from './components/stats/StatsScreen';
 import { buildQuestions, getTracksForSource } from './services/music';
 import { buildTasteCandidates } from './services/profile';
 import { createRoom, joinRoom } from './online/matchmaking';
 import { GameSession, GameSummary } from './game/summary';
 import { GameRecordResult, addRecent, recordGame } from './storage/progress';
+import { addHistoryEntry } from './storage/history';
+import { buildHistoryEntry } from './game/historyEntry';
+import { saveHistoryEntryCloud } from './services/history';
 import { unlockAudio } from './audio/context';
 import { audioEngine } from './audio/audioEngine';
 import { VolumeProvider } from './context/VolumeContext';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 
-type Screen = 'home' | 'loading' | 'playing' | 'online_lobby' | 'online_playing' | 'over';
+type Screen =
+  | 'home'
+  | 'loading'
+  | 'playing'
+  | 'online_lobby'
+  | 'online_playing'
+  | 'over'
+  | 'history'
+  | 'stats';
 
 interface ActiveLobbyState {
   mode: 'queue' | 'room';
@@ -29,6 +43,7 @@ interface ActiveLobbyState {
   queuePlaylist: Exclude<OnlineQueueType, 'private'>;
   regions: RegionId[];
   preferredSource: Source | null;
+  queueMode?: GameMode;
 }
 
 function AppContent() {
@@ -41,11 +56,23 @@ function AppContent() {
   const [lobbyState, setLobbyState] = useState<ActiveLobbyState | null>(null);
   const [onlineMatchId, setOnlineMatchId] = useState<string | null>(null);
   const [lastOnlineReq, setLastOnlineReq] = useState<OnlineLaunchRequest | null>(null);
-  const [result, setResult] = useState<{ summary: GameSummary; record: GameRecordResult } | null>(null);
+  const [result, setResult] = useState<{ summary: GameSummary; record: GameRecordResult; entryId: string } | null>(
+    null
+  );
+  const [backTo, setBackTo] = useState<'home' | 'over'>('home');
   const [error, setError] = useState<string | null>(null);
 
   const [inspectUserId, setInspectUserId] = useState<string | null>(null);
   const [inviteModalRoomCode, setInviteModalRoomCode] = useState<string | null>(null);
+  const [historyEntryId, setHistoryEntryId] = useState<string | null>(null);
+
+  // Erro devolvido pelo provedor social na URL (ex.: provider desativado) vira um aviso na tela.
+  const { authError, clearAuthError } = auth;
+  useEffect(() => {
+    if (!authError) return;
+    setError(t('authSocialReturnError', { reason: authError }));
+    clearAuthError();
+  }, [authError, clearAuthError, t]);
 
   useEffect(() => {
     if (!error) return;
@@ -79,6 +106,9 @@ function AppContent() {
             difficulty: req.difficulty,
             questionsCount: req.questionsCount,
             tasteCandidates,
+            maxPlayers: req.maxPlayers,
+            listed: req.listed,
+            playlist: req.playlist === 'casual' ? 'casual' : 'private',
           });
           setLobbyState({
             mode: 'room',
@@ -118,6 +148,7 @@ function AppContent() {
           queuePlaylist: req.playlist === 'private' ? 'casual' : req.playlist,
           regions: req.regions,
           preferredSource: null,
+          queueMode: req.mode,
         });
         setScreen('online_lobby');
       } catch (err) {
@@ -158,7 +189,7 @@ function AppContent() {
       setScreen('loading');
       setError(null);
 
-      const loaded = await getTracksForSource(source, settings.mode);
+      const loaded = await getTracksForSource(source, settings.mode, auth.taste);
       const { questions, spares } = buildQuestions(loaded.tracks, settings);
 
       setSession({ source, label: loaded.label, image: loaded.image, settings, questions, spares });
@@ -194,11 +225,14 @@ function AppContent() {
     (summary: GameSummary) => {
       const record = recordGame(summary);
       void auth.recordMatchTaste(summary);
+      const entry = buildHistoryEntry(summary);
+      addHistoryEntry(entry);
+      if (auth.isAuthenticated && auth.user) void saveHistoryEntryCloud(auth.user.id, entry);
       if (auth.isAuthenticated && record.newAchievements.length > 0) {
         const merged = Array.from(new Set([...(auth.profile?.achievements ?? []), ...record.progress.achievements]));
         void auth.updateProfile({ achievements: merged });
       }
-      setResult({ summary, record });
+      setResult({ summary, record, entryId: entry.id });
       setScreen('over');
     },
     [auth]
@@ -213,7 +247,24 @@ function AppContent() {
     setOnlineMatchId(null);
     setResult(null);
     setError(null);
+    setHistoryEntryId(null);
   }, [auth]);
+
+  const openHistory = (entryId: string | null, from: 'home' | 'over') => {
+    setHistoryEntryId(entryId);
+    setBackTo(from);
+    setScreen('history');
+  };
+
+  const openStats = () => {
+    setBackTo('home');
+    setScreen('stats');
+  };
+
+  const closeSubScreen = () => {
+    setHistoryEntryId(null);
+    setScreen(backTo);
+  };
 
   return (
     <div className="relative h-screen-safe overflow-hidden">
@@ -223,6 +274,8 @@ function AppContent() {
           <Home
             onGameStart={handleGameStart}
             onOnlineStart={handleOnlineStart}
+            onOpenHistory={() => openHistory(null, 'home')}
+            onOpenStats={openStats}
             isLoading={false}
             inspectUserId={inspectUserId}
             onClearInspectUser={() => setInspectUserId(null)}
@@ -230,9 +283,11 @@ function AppContent() {
         )}
 
         {screen === 'loading' && (
-          <div className="h-full flex flex-col items-center justify-center gap-4 font-['Outfit']">
-            <LoadingSpinner size="large" />
-            <p className="text-[#4ff4f9] text-lg">{t('loading')}</p>
+          <div className="h-full flex flex-col items-center justify-center gap-4 px-6">
+            <Card tone="white" className="flex flex-col items-center gap-3 px-8 py-6">
+              <LoadingSpinner size="large" />
+              <p className="font-display text-xl font-semibold">{t('loading')}</p>
+            </Card>
           </div>
         )}
 
@@ -244,6 +299,7 @@ function AppContent() {
             regions={lobbyState.regions}
             tasteCandidates={buildTasteCandidates(auth.taste)}
             preferredSource={lobbyState.preferredSource}
+            queueMode={lobbyState.queueMode ?? 'classic'}
             onMatchPlaying={(mId) => {
               setOnlineMatchId(mId);
               setScreen('online_playing');
@@ -267,10 +323,19 @@ function AppContent() {
             summary={result.summary}
             record={result.record}
             onPlayAgain={handlePlayAgain}
+            onPlaySource={(source) => {
+              if (!session) return Promise.resolve();
+              return startGame(source, session.settings, 'over');
+            }}
             onBackToHome={handleHome}
             onInspectProfile={(uid) => setInspectUserId(uid)}
+            onViewDetails={() => openHistory(result.entryId, 'over')}
           />
         )}
+
+        {screen === 'history' && <HistoryScreen onBack={closeSubScreen} initialEntryId={historyEntryId} />}
+
+        {screen === 'stats' && <StatsScreen onBack={closeSubScreen} />}
       </div>
 
       {/* Perfil aberto fora da Home (no Lobby ou GameOver) */}
@@ -290,18 +355,22 @@ function AppContent() {
 
       {/* Toast em tempo real de convite de sala */}
       {auth.incomingInvite && (
-        <div className="fixed bottom-4 right-4 z-50 max-w-xs w-full p-3 rounded-2xl bg-[#0f1729]/95 border border-[#4ff4f9] shadow-2xl font-['Outfit'] flex items-center gap-3">
-          <span className="text-2xl">
+        <Card
+          tone="white"
+          className="fixed bottom-4 right-4 left-4 sm:left-auto z-50 sm:max-w-xs flex items-center gap-3 !p-3"
+        >
+          <span className="text-3xl">
             {auth.incomingInvite.fromAvatar.startsWith('http') ? '🎧' : auth.incomingInvite.fromAvatar}
           </span>
           <div className="min-w-0 flex-1 leading-tight">
-            <div className="text-xs font-extrabold text-white truncate">{auth.incomingInvite.fromName}</div>
-            <div className="text-[0.7rem] text-[#4ff4f9] truncate">
+            <div className="font-display font-semibold truncate">{auth.incomingInvite.fromName}</div>
+            <div className="text-xs font-semibold opacity-70 truncate">
               {t('invitedYouToRoom')} ({auth.incomingInvite.roomCode})
             </div>
           </div>
-          <button
-            type="button"
+          <Button
+            variant="green"
+            size="sm"
             onClick={() => {
               const code = auth.incomingInvite!.roomCode;
               auth.dismissInvite();
@@ -316,31 +385,30 @@ function AppContent() {
                 preferredSource: null,
               });
             }}
-            className="px-2.5 py-1.5 rounded-lg bg-[#4ff4f9] text-[#0f1729] text-xs font-extrabold"
           >
             {t('joinRoomBtn')}
-          </button>
+          </Button>
           <button
             type="button"
             onClick={auth.dismissInvite}
-            className="text-xs text-[#ffffff80] hover:text-white"
+            className="min-h-[2.75rem] min-w-[2.75rem] text-sm font-bold opacity-60 hover:opacity-100"
           >
             ✕
           </button>
-        </div>
+        </Card>
       )}
 
       {error && (
         <div
           role="alert"
-          className="fixed top-4 right-4 left-4 sm:left-auto sm:max-w-md z-50 bg-red-500/95 text-white px-5 py-3 rounded-xl shadow-lg flex items-center justify-between gap-4 font-['Outfit']"
+          className="fixed top-4 right-4 left-4 sm:left-auto sm:max-w-md z-50 bg-candy-red text-white px-4 py-3 rounded-2xl border-[3px] border-ink shadow-pop flex items-center justify-between gap-3"
         >
-          <span className="text-sm font-medium">{error}</span>
+          <span className="text-sm font-bold">⚠️ {error}</span>
           <button
             type="button"
             onClick={() => setError(null)}
             aria-label={t('cancel')}
-            className="text-white/80 hover:text-white font-bold text-lg leading-none"
+            className="min-h-[2.75rem] min-w-[2.75rem] font-display font-bold text-xl leading-none"
           >
             ×
           </button>

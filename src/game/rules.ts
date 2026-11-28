@@ -1,18 +1,36 @@
 import { Difficulty, GameMode, GameSettings } from '../types/game';
 
-export const REVEAL_MS = 4500;
+/** Tempo entre o palpite (ou fim do tempo) e a proxima musica. */
+export const REVEAL_MS = 2000;
 export const COUNTDOWN_START = 3;
 export const TIME_BONUS_MS = 5000;
 export const SURVIVAL_LIVES = 3;
+/** Tempo total da maratona: vale acertar o máximo de músicas antes dele acabar. */
+export const MARATHON_MS = 90_000;
+/** Abaixo disso não cabe outra música, então a maratona encerra. */
+export const MARATHON_MIN_ROUND_MS = 1000;
 export const DOUBLE_PENALTY = 100;
 export const MAX_COMPLETE_ATTEMPTS = 3;
 
+/** O tempo não muda com a dificuldade: fácil, médio e difícil usam o mesmo limite. */
+const SAME_TIME: Record<GameMode, number> = {
+  classic: 10000,
+  artist: 10000,
+  complete: 22000,
+  snippets: 24000,
+  survival: 10000,
+  year: 10000,
+  marathon: MARATHON_MS,
+};
+
 const BASE_LIMITS: Record<GameMode, Record<Difficulty, number>> = {
-  classic: { easy: 15000, medium: 10000, hard: 5000 },
-  artist: { easy: 15000, medium: 10000, hard: 6000 },
-  complete: { easy: 30000, medium: 22000, hard: 15000 },
-  snippets: { easy: 28000, medium: 24000, hard: 19000 },
-  survival: { easy: 15000, medium: 10000, hard: 6000 },
+  classic: { easy: SAME_TIME.classic, medium: SAME_TIME.classic, hard: SAME_TIME.classic },
+  artist: { easy: SAME_TIME.artist, medium: SAME_TIME.artist, hard: SAME_TIME.artist },
+  complete: { easy: SAME_TIME.complete, medium: SAME_TIME.complete, hard: SAME_TIME.complete },
+  snippets: { easy: SAME_TIME.snippets, medium: SAME_TIME.snippets, hard: SAME_TIME.snippets },
+  survival: { easy: SAME_TIME.survival, medium: SAME_TIME.survival, hard: SAME_TIME.survival },
+  year: { easy: SAME_TIME.year, medium: SAME_TIME.year, hard: SAME_TIME.year },
+  marathon: { easy: SAME_TIME.marathon, medium: SAME_TIME.marathon, hard: SAME_TIME.marathon },
 };
 
 export function getBaseTimeLimit(mode: GameMode, difficulty: Difficulty): number {
@@ -57,7 +75,7 @@ export function isSnippetAudible(elapsedMs: number): boolean {
 
 export function multiplayerAllowed(mode: GameMode, multiplayer: 'solo' | 'duel' | 'turns'): boolean {
   if (multiplayer === 'solo') return true;
-  if (mode === 'survival') return false;
+  if (mode === 'survival' || mode === 'marathon') return false;
   if (mode === 'complete' && multiplayer === 'duel') return false;
   return true;
 }

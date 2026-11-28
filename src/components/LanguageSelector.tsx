@@ -1,37 +1,69 @@
-import { useLanguage } from '../context/LanguageContext';
-import { Language } from '../context/LanguageContext';
+import { useLanguage, Language } from '../context/LanguageContext';
 
+const LANGUAGES: { code: Language; name: string }[] = [
+  { code: 'pt', name: 'Português' },
+  { code: 'en', name: 'English' },
+  { code: 'es', name: 'Español' },
+];
+
+/** Bandeiras em SVG: emoji regional nao desenha bandeira no Windows. */
+function Flag({ code }: { code: Language }) {
+  if (code === 'pt') {
+    return (
+      <svg viewBox="0 0 24 16" className="h-5 w-7" aria-hidden="true">
+        <rect width="24" height="16" fill="#009B3A" />
+        <polygon points="12,1.6 22.2,8 12,14.4 1.8,8" fill="#FEDD00" />
+        <circle cx="12" cy="8" r="3.1" fill="#002776" />
+      </svg>
+    );
+  }
+  if (code === 'es') {
+    return (
+      <svg viewBox="0 0 24 16" className="h-5 w-7" aria-hidden="true">
+        <rect width="24" height="16" fill="#AA151B" />
+        <rect y="4" width="24" height="8" fill="#F1BF00" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 24 16" className="h-5 w-7" aria-hidden="true">
+      <rect width="24" height="16" fill="#BF0A30" />
+      <rect y="1.23" width="24" height="1.23" fill="#FFFFFF" />
+      <rect y="3.69" width="24" height="1.23" fill="#FFFFFF" />
+      <rect y="6.15" width="24" height="1.23" fill="#FFFFFF" />
+      <rect y="8.62" width="24" height="1.23" fill="#FFFFFF" />
+      <rect y="11.08" width="24" height="1.23" fill="#FFFFFF" />
+      <rect y="13.54" width="24" height="1.23" fill="#FFFFFF" />
+      <rect width="10" height="8.6" fill="#002868" />
+    </svg>
+  );
+}
+
+/** Tres bandeiras sempre visiveis: um clique troca o idioma. */
 export default function LanguageSelector() {
-  const { language, setLanguage } = useLanguage();
-
-  const languages: { code: Language; name: string }[] = [
-    { code: 'en', name: 'English' },
-    { code: 'pt', name: 'Português' },
-    { code: 'es', name: 'Español' }
-  ];
+  const { language, setLanguage, t } = useLanguage();
 
   return (
-    <select
-      value={language}
-      onChange={(e) => setLanguage(e.target.value as Language)}
-      className="py-2 px-4 rounded-xl font-medium transition-all duration-300
-        bg-[#ffffff08] border border-[#ffffff20] text-white
-        hover:bg-[#ffffff10] hover:border-[#ffffff30] hover:scale-[1.02]
-        focus:outline-none focus:border-[#4ff4f940] focus:ring-1 focus:ring-[#4ff4f940]
-        appearance-none cursor-pointer"
-      style={{
-        backgroundImage: `url("data:image/svg+xml;charset=UTF-8,%3csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3e%3cpolyline points='6 9 12 15 18 9'%3e%3c/polyline%3e%3c/svg%3e")`,
-        backgroundRepeat: 'no-repeat',
-        backgroundPosition: 'right 1rem center',
-        backgroundSize: '1em',
-        paddingRight: '2.5rem'
-      }}
-    >
-      {languages.map((lang) => (
-        <option key={lang.code} value={lang.code} className="bg-[#0f1729] text-white">
-          {lang.name}
-        </option>
-      ))}
-    </select>
+    <div role="group" aria-label={t('commonLanguage')} className="inline-flex items-center gap-1.5">
+      {LANGUAGES.map((lang) => {
+        const selected = lang.code === language;
+        return (
+          <button
+            key={lang.code}
+            type="button"
+            aria-pressed={selected}
+            aria-label={lang.name}
+            onClick={() => setLanguage(lang.code)}
+            className={`inline-flex h-9 w-9 items-center justify-center rounded-full border-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/70 ${
+              selected ? 'border-candy-yellow bg-white/20' : 'border-white/25 bg-white/10 hover:bg-white/20'
+            }`}
+          >
+            <span className="overflow-hidden rounded-sm border border-ink/30 leading-none">
+              <Flag code={lang.code} />
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
-} 
+}

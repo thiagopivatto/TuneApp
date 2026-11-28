@@ -28,6 +28,9 @@ function makeAnswer(playerId: number, correct: boolean): RoundAnswer {
 
 const players = [makePlayer(0, { score: 1200 }), makePlayer(1, { score: 300, combo: 3 })];
 
+/** Cartao do jogador a partir do nome. */
+const card = (name: string) => screen.getByText(name).closest('div.rounded-2xl');
+
 function renderBoard(multiplayer: Multiplayer, opts: { activePlayer?: number; answers?: RoundAnswer[]; answering?: boolean } = {}) {
   return renderWithProviders(
     <Scoreboard
@@ -66,9 +69,11 @@ describe('Scoreboard', () => {
   it('modo turnos: sinaliza "vez" so do jogador ativo durante a resposta', () => {
     renderBoard('turns', { activePlayer: 1, answering: true });
     expect(screen.getAllByText('Playing')).toHaveLength(1);
-    const card = screen.getByText('Jogador 2').closest('div.rounded-xl');
-    expect(card).toHaveClass('border-[#ff6fb5]');
-    expect(screen.getByText('Jogador 1').closest('div.rounded-xl')).toHaveClass('border-[#ffffff12]');
+    expect(card('Jogador 2')).toHaveClass('ring-4');
+    expect(card('Jogador 2')).not.toHaveClass('opacity-70');
+    // Quem espera a vez fica esmaecido e sem destaque.
+    expect(card('Jogador 1')).not.toHaveClass('ring-4');
+    expect(card('Jogador 1')).toHaveClass('opacity-70');
   });
 
   it('modo turnos: sem fase de resposta nao ha indicador de vez', () => {
@@ -79,10 +84,28 @@ describe('Scoreboard', () => {
   it('nao e turno ativo em modos diferentes de turnos', () => {
     renderBoard('solo', { activePlayer: 0, answering: true });
     expect(screen.queryByText('Playing')).not.toBeInTheDocument();
-    expect(screen.getByText('Jogador 1').closest('div.rounded-xl')).toHaveClass('border-[#ffffff12]');
+    expect(card('Jogador 1')).not.toHaveClass('ring-4');
+    expect(card('Jogador 1')).not.toHaveClass('opacity-70');
   });
 
-  it('duelo: mostra acerto/erro de quem ja respondeu durante a resposta', () => {
+  it('modo turnos fora da fase de resposta nao esmaece ninguem', () => {
+    renderBoard('turns', { activePlayer: 0, answering: false });
+    expect(card('Jogador 2')).not.toHaveClass('opacity-70');
+  });
+
+  it('dois cartoes: jogador 1 rosa e jogador 2 azul', () => {
+    renderBoard('duel', { answering: false });
+    expect(card('Jogador 1')).toHaveClass('bg-candy-pink');
+    expect(card('Jogador 2')).toHaveClass('bg-candy-blue');
+  });
+
+  it('duelo: quem ainda nao respondeu fica em destaque e quem respondeu nao', () => {
+    renderBoard('duel', { answers: [makeAnswer(0, true)], answering: true });
+    expect(card('Jogador 1')).not.toHaveClass('ring-4');
+    expect(card('Jogador 2')).toHaveClass('ring-4');
+  });
+
+  it('duelo: acerto/erro de quem ja respondeu durante a resposta', () => {
     renderBoard('duel', { answers: [makeAnswer(0, true), makeAnswer(1, false)], answering: true });
     expect(screen.getByText('✓')).toBeInTheDocument();
     expect(screen.getByText('✗')).toBeInTheDocument();
@@ -103,7 +126,7 @@ describe('Scoreboard', () => {
     renderWithProviders(
       <Scoreboard players={[makePlayer(2, { name: 'P3' })]} activePlayer={2} multiplayer="turns" answers={[]} answering />
     );
-    // id 2 -> cor 0 (ciano)
-    expect(screen.getByText('P3')).toHaveClass('text-[#4ff4f9]');
+    // id 2 -> cor 0 (rosa)
+    expect(card('P3')).toHaveClass('bg-candy-pink');
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { SNIPPET_STAGES } from '../../game/rules';
-import { formatMs, formatMsShort } from '../../game/time';
+import { formatMs } from '../../game/time';
 import { useLanguage } from '../../context/LanguageContext';
 
 interface Props {
@@ -16,13 +16,16 @@ interface Props {
 }
 
 /**
- * Cronometro crescente com milissegundos. O texto e a barra sao atualizados direto no DOM
- * via requestAnimationFrame para ficar suave sem re-renderizar a tela inteira.
+ * Cronometro regressivo: segundos grandes, milissegundos menores e barra grossa que esvazia.
+ * Muda de cor (verde, amarelo, vermelho) e pulsa nos 3 ultimos segundos. Texto e barra sao
+ * atualizados direto no DOM via requestAnimationFrame para nao re-renderizar a tela inteira.
  */
 export default function TimerBar({ getElapsed, limitMs, buffering, running, frozenMs, snippetStage }: Props) {
   const { t } = useLanguage();
   const textRef = useRef<HTMLSpanElement>(null);
+  const msRef = useRef<HTMLSpanElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const trackRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const limitRef = useRef(limitMs);
   limitRef.current = limitMs;
@@ -39,63 +42,70 @@ export default function TimerBar({ getElapsed, limitMs, buffering, running, froz
       const frozen = frozenRef.current;
       const elapsed = frozen !== null && frozen !== undefined ? frozen : getRef.current();
       const limit = Math.max(1, limitRef.current);
-      const ratio = Math.max(0, Math.min(1, elapsed / limit));
-      const left = limit - elapsed;
+      const left = Math.min(limit, Math.max(0, limit - elapsed));
+      const ratioLeft = left / limit;
+      const seconds = String(Math.ceil(left / 1000));
+      const clock = formatMs(left);
+      const dot = clock.indexOf('.');
 
-      if (textRef.current) textRef.current.textContent = formatMs(elapsed);
-      if (barRef.current) barRef.current.style.width = `${ratio * 100}%`;
+      // Os refs existem enquanto o efeito esta ativo (montado e ainda nao limpo).
+      textRef.current!.textContent = clock.slice(0, dot);
+      msRef.current!.textContent = clock.slice(dot);
+      barRef.current!.style.width = `${(left * 100) / limit}%`;
+      trackRef.current!.setAttribute('aria-valuenow', seconds);
 
-      const level = left <= 3000 ? 'danger' : ratio > 0.5 ? 'warn' : 'ok';
-      if (level !== lastLevel && rootRef.current) {
-        rootRef.current.dataset.level = level;
+      const level = left <= 3000 ? 'danger' : ratioLeft < 0.5 ? 'warn' : 'ok';
+      if (level !== lastLevel) {
+        rootRef.current!.dataset.level = level;
         lastLevel = level;
       }
       raf = requestAnimationFrame(draw);
     };
 
-    raf = requestAnimationFrame(draw);
+    draw();
     return () => cancelAnimationFrame(raf);
   }, []);
 
+  const limitSeconds = Math.ceil(Math.max(1, limitMs) / 1000);
+
   return (
-    <div ref={rootRef} data-level="ok" className="group w-full">
-      <div className="flex items-end justify-between gap-2 mb-1">
-        <div className="flex items-baseline gap-1.5 tabular-nums">
-          <span
-            ref={textRef}
-            className="text-[clamp(1.6rem,4.2vh,2.4rem)] leading-none font-extrabold text-white transition-colors group-data-[level=warn]:text-[#ffd166] group-data-[level=danger]:text-[#ff5c7a] group-data-[level=danger]:animate-pulse"
-          >
-            00.000
-          </span>
-          <span className="text-sm font-semibold text-[#ffffff90]">s</span>
-          <span className="text-xs text-[#ffffff60]" aria-label={`${t('timeLimit')} ${formatMsShort(limitMs)}s`}>
-            / {formatMsShort(limitMs)}s
-          </span>
+    <div ref={rootRef} data-level="ok" className="group w-full flex items-center gap-3">
+      <div
+        data-testid="timer-seconds"
+        className="shrink-0 min-w-[7rem] flex items-baseline justify-end gap-0 whitespace-nowrap font-display font-bold tabular-nums text-white text-outline transition-colors
+          group-data-[level=warn]:text-candy-yellow group-data-[level=danger]:text-candy-red group-data-[level=danger]:animate-pulse motion-reduce:group-data-[level=danger]:animate-none"
+      >
+        <span ref={textRef} className="text-[clamp(1.7rem,4.6vh,2.6rem)] leading-none" />
+        <span ref={msRef} data-testid="timer-ms" className="text-[clamp(0.95rem,2.2vh,1.25rem)] leading-none" />
+      </div>
+      <div className="flex-1 min-w-0">
+        <div
+          ref={trackRef}
+          role="progressbar"
+          aria-label={t('timeLimit')}
+          aria-valuemin={0}
+          aria-valuemax={limitSeconds}
+          className="h-[clamp(1rem,2.6vh,1.5rem)] rounded-full border-[3px] border-ink bg-white/30 overflow-hidden"
+        >
+          <div
+            ref={barRef}
+            className={`h-full rounded-full bg-candy-green group-data-[level=warn]:bg-candy-yellow group-data-[level=danger]:bg-candy-red ${
+              buffering ? 'opacity-50' : ''
+            }`}
+            style={{ width: '100%' }}
+          />
         </div>
-        <span className="text-xs text-[#ffffff80] h-4 text-right">
+        <div className="h-4 mt-0.5 text-center text-xs font-bold leading-4 text-white/90">
           {!running ? (
             t('audioLoading')
           ) : buffering ? (
             t('buffering')
           ) : snippetStage !== undefined ? (
-            <span className="text-[#c8b6ff]">
+            <span>
               {t('snippetStage')} {snippetStage + 1}/{SNIPPET_STAGES.length}
             </span>
           ) : null}
-        </span>
-      </div>
-      <div
-        className="h-[0.6rem] rounded-full bg-[#ffffff12] overflow-hidden"
-        role="progressbar"
-        aria-label={t('timeLimit')}
-      >
-        <div
-          ref={barRef}
-          className={`h-full rounded-full bg-gradient-to-r from-[#4ff4f9] to-[#4facff] group-data-[level=warn]:from-[#ffd166] group-data-[level=warn]:to-[#ff8a3d] group-data-[level=danger]:from-[#ff6b6b] group-data-[level=danger]:to-[#ff3d71] ${
-            buffering ? 'opacity-50' : ''
-          }`}
-          style={{ width: '0%' }}
-        />
+        </div>
       </div>
     </div>
   );

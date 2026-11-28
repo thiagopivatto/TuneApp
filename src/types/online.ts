@@ -91,6 +91,9 @@ export interface FriendEntry {
   profile: UserProfile;
   presence: PresenceState;
   roomCode?: string;
+  /** Melhor rank entre as filas ranqueadas. */
+  tier: number;
+  division: number;
 }
 
 export interface RoomInvite {
@@ -125,6 +128,9 @@ export interface OnlineMatchPlayer {
   fastestMs: number | null;
   placement: number | null;
   ready: boolean;
+  /** Nível e XP da conta. Visitante fica em 1 e 0. */
+  level: number;
+  xp: number;
 }
 
 export interface OnlineMatch {
@@ -138,6 +144,8 @@ export interface OnlineMatch {
   mode: GameMode;
   difficulty: Difficulty;
   questionsCount: number;
+  maxPlayers: number;
+  listed: boolean;
   themeCandidates: Source[];
   themeVotes: Record<string, number>;
   selectedSource: Source | null;

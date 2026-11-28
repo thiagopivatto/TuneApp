@@ -1,9 +1,10 @@
+import { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Question, TrackDetails } from '../../types/game';
 import { LastResult, PlayerState, RoundAnswer } from '../../game/gameReducer';
-import { useCountUp, useTypewriter } from '../../game/useCountUp';
-import { formatMsShort } from '../../game/time';
 import { useLanguage } from '../../context/LanguageContext';
+import Card from '../ui/Card';
+import Chip from '../ui/Chip';
 
 interface Props {
   question: Question;
@@ -11,14 +12,26 @@ interface Props {
   result: LastResult | null;
   answers: RoundAnswer[];
   players: PlayerState[];
+  /** Mais de um jogador: lista o resultado de cada um em etiquetas. */
   multi: boolean;
+  /** Duelo: nao ha um unico resultado, entao o selo de acerto/erro some. */
   duel: boolean;
-  nextLabel: string;
+  /** Ultima rodada: o texto indica "ver resultado" em vez de "proxima". */
+  isLast: boolean;
+  /** Duracao da revelacao (ms): a barrinha de progresso esvazia neste tempo. */
   durationMs: number;
   roundKey: string;
-  onNext: () => void;
+  /** Local: Enter/Espaco pulam a espera (mostra a dica da tecla). */
+  skippable?: boolean;
+  /** Curtida ja registrada para esta faixa. */
+  trackVote?: 'like' | 'dislike' | null;
+  onTrackVote?: (vote: 'like' | 'dislike') => void;
 }
 
+/**
+ * Faixa compacta de revelacao (a capa fica nitida logo acima): titulo - artista, album e ano,
+ * resultado do jogador (acertou/errou/tempo esgotado + pontos + combo) e barrinha "proxima em Ns".
+ */
 export default function RevealCard({
   question,
   details,
@@ -27,122 +40,146 @@ export default function RevealCard({
   players,
   multi,
   duel,
-  nextLabel,
+  isLast,
   durationMs,
   roundKey,
-  onNext,
+  skippable = false,
+  trackVote = null,
+  onTrackVote,
 }: Props) {
   const { t } = useLanguage();
   const reduceMotion = useReducedMotion();
   const { track } = question;
+  const [left, setLeft] = useState(durationMs);
 
-  const title = useTypewriter(track.title, !reduceMotion);
-  const points = useCountUp(result?.correct ? result.points : 0, 800, !reduceMotion);
+  // Contagem regressiva da revelacao (reinicia a cada rodada).
+  useEffect(() => {
+    const startedAt = Date.now();
+    setLeft(durationMs);
+    const id = setInterval(() => setLeft(Math.max(0, durationMs - (Date.now() - startedAt))), 100);
+    return () => clearInterval(id);
+  }, [durationMs, roundKey]);
+
   const albumTitle = details?.albumTitle || track.album.title;
-  const cover = details?.albumCover || track.album.cover;
   const year = details?.year;
+  const seconds = Math.max(1, Math.ceil(left / 1000));
+  const nextLabel = isLast ? t('gameResultsIn', { n: seconds }) : t('gameNextIn', { n: seconds });
 
-  const shownAnswer = answers.find((a) => a.correct) ?? answers[answers.length - 1];
-
-  const row = (icon: string, label: string, value: string) => (
-    <div className="flex items-baseline gap-2 min-w-0">
-      <span aria-hidden="true" className="shrink-0">
-        {icon}
-      </span>
-      <span className="text-xs text-[#ffffff70] shrink-0">{label}</span>
-      <span className="font-semibold text-white truncate">{value}</span>
-    </div>
-  );
+  let badge = '✓';
+  let badgeColor = 'bg-candy-green text-ink';
+  let resultLabel = t('gameResultCorrect');
+  if (result && !result.correct) {
+    badge = result.timedOut ? '⏰' : '✗';
+    badgeColor = result.timedOut ? 'bg-candy-orange text-ink' : 'bg-candy-red text-white';
+    resultLabel = result.timedOut ? t('timeUp') : t('gameResultWrong');
+  }
 
   return (
     <motion.div
       key={`reveal-${roundKey}`}
       initial={reduceMotion ? false : { opacity: 0, scale: 0.94 }}
       animate={{ opacity: 1, scale: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.25 }}
-      className="h-full min-h-0 flex flex-col gap-2 p-3 rounded-2xl bg-[#0b1020]/85 border border-[#ffffff18] backdrop-blur-md overflow-hidden"
+      transition={{ duration: 0.2 }}
+      className="h-full"
     >
-      <div className="flex-1 min-h-0 flex flex-row lg:flex-col gap-[clamp(0.6rem,1.6vh,1.2rem)] items-center lg:items-stretch">
-        <div
-          className="h-full max-h-[11rem] aspect-square shrink-0 min-w-0 lg:h-auto lg:max-h-none lg:aspect-auto lg:flex-1 lg:min-h-0 lg:w-full flex justify-center"
-          style={{ perspective: '900px' }}
-        >
-          <motion.img
-            src={cover}
-            alt={albumTitle}
-            initial={reduceMotion ? false : { rotateY: -100, filter: 'blur(14px)' }}
-            animate={{ rotateY: 0, filter: 'blur(0px)' }}
-            transition={{ duration: 0.65, ease: 'easeOut' }}
-            className="h-full max-w-full aspect-square object-cover rounded-xl shadow-[0_10px_40px_rgba(0,0,0,0.6)]"
-          />
-        </div>
-
-        <div className="min-w-0 flex-1 lg:flex-none flex flex-col justify-center gap-1 text-sm">
+      <Card tone="white" flush className="h-full min-w-0 px-3 py-2 flex flex-col justify-center gap-1">
+        <div className="flex items-center gap-2 min-w-0">
           {!duel && result && (
-            <div className={`text-base font-extrabold ${result.correct ? 'text-[#6dff9c]' : 'text-[#ff8a8a]'}`}>
-              {t(result.reaction)}
-            </div>
+            <span
+              role="img"
+              aria-label={resultLabel}
+              className={`shrink-0 w-10 h-10 flex items-center justify-center rounded-full border-[3px] border-ink font-display text-xl font-bold leading-none ${badgeColor}`}
+            >
+              {badge}
+            </span>
           )}
 
-          <div className="text-[clamp(1.1rem,3.2vh,1.8rem)] font-extrabold leading-tight text-white break-words min-h-[1.2em]">
-            {title}
-            {title.length < track.title.length && <span className="caret" />}
+          <div className="flex-1 min-w-0 leading-tight">
+            <div className="font-display text-lg font-bold truncate" title={`${track.title} - ${track.artist.name}`}>
+              {track.title}
+            </div>
+            <div className="text-sm font-bold text-grape-800 truncate">{track.artist.name}</div>
+            <div className="text-sm font-semibold text-grape-700 truncate">
+              {albumTitle}
+              {year ? ` · ${year}` : ''}
+            </div>
           </div>
 
-          {row('🎤', t('artist'), track.artist.name)}
-          {row('💿', t('album'), albumTitle)}
-          {row('📅', t('releaseYear'), year ? String(year) : '—')}
-
-          {shownAnswer && !multi && (
-            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[#ffd166]">
-              {result?.correct && (
-                <span className="font-bold tabular-nums">
-                  +{points} {t('points')}
-                  {result.multiplier > 1 && ` · x${result.multiplier}`}
-                </span>
-              )}
-              {!shownAnswer.timedOut && (
-                <span className="text-xs text-[#ffffffb0] tabular-nums">
-                  ⏱ {t('answeredIn')} {formatMsShort(shownAnswer.elapsedMs)}s
-                </span>
-              )}
-            </div>
-          )}
-
-          {multi && (
-            <ul className="mt-1 space-y-0.5 text-xs">
+          {multi ? (
+            <ul className="shrink min-w-0 max-w-[45%] max-h-[2.75rem] overflow-hidden flex flex-wrap justify-end gap-1">
               {answers.map((answer) => (
-                <li key={answer.playerId} className="flex gap-2 text-[#ffffffd0] tabular-nums">
-                  <span className="font-semibold">{players[answer.playerId].name}</span>
-                  <span className={answer.correct ? 'text-[#6dff9c]' : 'text-[#ff8a8a]'}>
-                    {answer.correct ? `✓ +${answer.points}` : answer.timedOut ? t('timeUp') : '✗'}
-                  </span>
-                  {!answer.timedOut && <span className="text-[#ffffff80]">{formatMsShort(answer.elapsedMs)}s</span>}
+                <li key={answer.playerId} className="min-w-0">
+                  <Chip tone={answer.playerId % 2 === 0 ? 'pink' : 'blue'} className="max-w-full">
+                    <span className="truncate">{players[answer.playerId].name}</span>
+                    <span className="shrink-0 tabular-nums">
+                      {answer.correct ? `✓ +${answer.points}` : answer.timedOut ? '⏰' : '✗'}
+                    </span>
+                  </Chip>
                 </li>
               ))}
             </ul>
+          ) : (
+            result && (
+              <div className="shrink-0 flex flex-col items-end gap-0.5 leading-none">
+                {result.correct && (
+                  <span className="px-2.5 py-0.5 rounded-full border-[3px] border-ink bg-candy-green font-display text-lg font-bold tabular-nums">
+                    +{result.points}
+                  </span>
+                )}
+                {(result.combo >= 2 || result.multiplier > 1) && (
+                  <span className="text-xs font-bold tabular-nums">
+                    {result.combo >= 2 && `🔥 ${result.combo}`}
+                    {result.combo >= 2 && result.multiplier > 1 && ' · '}
+                    {result.multiplier > 1 && `x${result.multiplier}`}
+                  </span>
+                )}
+              </div>
+            )
           )}
         </div>
-      </div>
 
-      <div className="shrink-0 flex items-center gap-3">
-        <button
-          type="button"
-          onClick={onNext}
-          className="px-5 h-[2.3rem] rounded-xl font-bold text-sm bg-gradient-to-r from-[#4ff4f9] to-[#4facff] text-[#0f1729] active:scale-95 transition-transform"
-        >
-          {nextLabel} ↵
-        </button>
-        <div className="flex-1 h-1 rounded-full bg-[#ffffff12] overflow-hidden">
-          <motion.div
-            initial={{ width: '100%' }}
-            animate={{ width: '0%' }}
-            transition={{ duration: durationMs / 1000, ease: 'linear' }}
-            className="h-full bg-[#4ff4f9]"
-          />
+        <div className="flex items-center gap-2 text-xs font-bold text-grape-800">
+          <span className="shrink-0 tabular-nums">{nextLabel}</span>
+          <div aria-hidden="true" className="flex-1 h-1.5 rounded-full bg-grape-100 overflow-hidden">
+            <div
+              data-testid="reveal-progress"
+              className="h-full rounded-full bg-candy-pink"
+              style={{ width: `${(left * 100) / Math.max(1, durationMs)}%` }}
+            />
+          </div>
+          {skippable && (
+            <kbd aria-hidden="true" className="px-1.5 rounded-md border-2 border-ink bg-white text-ink max-sm:hidden">
+              ↵
+            </kbd>
+          )}
+          {onTrackVote && (
+            <span className="flex shrink-0 gap-1">
+              <button
+                type="button"
+                aria-label={t('gameLike')}
+                aria-pressed={trackVote === 'like'}
+                onClick={() => onTrackVote('like')}
+                className={`h-7 min-w-7 rounded-full border-2 border-ink px-1.5 text-sm leading-none ${
+                  trackVote === 'like' ? 'bg-candy-green' : 'bg-white'
+                }`}
+              >
+                <span aria-hidden="true">👍</span>
+              </button>
+              <button
+                type="button"
+                aria-label={t('gameDislike')}
+                aria-pressed={trackVote === 'dislike'}
+                onClick={() => onTrackVote('dislike')}
+                className={`h-7 min-w-7 rounded-full border-2 border-ink px-1.5 text-sm leading-none ${
+                  trackVote === 'dislike' ? 'bg-candy-red text-white' : 'bg-white'
+                }`}
+              >
+                <span aria-hidden="true">👎</span>
+              </button>
+            </span>
+          )}
         </div>
-      </div>
+      </Card>
     </motion.div>
   );
 }

@@ -17,7 +17,7 @@ function mmrBadge(): HTMLElement {
 }
 
 function barWidth(container: HTMLElement): string | undefined {
-  return container.querySelector<HTMLElement>('.bg-gradient-to-r.from-\\[\\#4ff4f9\\]')?.style.width;
+  return container.querySelector<HTMLElement>('[role="progressbar"] > div')?.style.width;
 }
 
 describe('RankProgressBanner', () => {
@@ -51,20 +51,20 @@ describe('RankProgressBanner', () => {
       renderBanner({ mmrBefore: 700, mmrAfter: 730 });
       const badge = mmrBadge();
       expect(badge.textContent).toBe('730 MMR (+30)');
-      expect(badge.className).toContain('text-[#6dff9c]');
+      expect(badge.className).toContain('bg-candy-green');
     });
 
     it('delta negativo: mostra "-N" (valor absoluto) com estilo vermelho', () => {
       renderBanner({ mmrBefore: 730, mmrAfter: 705 });
       const badge = mmrBadge();
       expect(badge.textContent).toBe('705 MMR (-25)');
-      expect(badge.className).toContain('text-[#ff8a8a]');
+      expect(badge.className).toContain('bg-candy-pink');
     });
 
     it('delta zero: mostra "+0" com estilo verde', () => {
       renderBanner({ mmrBefore: 700, mmrAfter: 700 });
       expect(mmrBadge().textContent).toBe('700 MMR (+0)');
-      expect(mmrBadge().className).toContain('text-[#6dff9c]');
+      expect(mmrBadge().className).toContain('bg-candy-green');
     });
 
     it('mmrAfter nulo usa mmrBefore (delta 0)', () => {
@@ -100,6 +100,7 @@ describe('RankProgressBanner', () => {
       // Tier 11 comeca em 700 e tem 60 de largura: 730 => 50%.
       const { container } = renderBanner({ mmrBefore: 700, mmrAfter: 730 });
       expect(barWidth(container)).toBe('50%');
+      expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '50');
       expect(screen.queryByText(/Placement:/)).not.toBeInTheDocument();
     });
 
@@ -110,6 +111,7 @@ describe('RankProgressBanner', () => {
       );
       expect(screen.getByText('Placement: 3/10 matches')).toBeInTheDocument();
       expect(barWidth(container)).toBeUndefined();
+      expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
       expect(screen.getByText('Unranked')).toBeInTheDocument();
     });
 

@@ -9,6 +9,9 @@ import { PERFECT_BONUS } from '../../src/game/scoring';
 import {
   COUNTDOWN_START,
   DOUBLE_PENALTY,
+  MARATHON_MIN_ROUND_MS,
+  MARATHON_MS,
+  REVEAL_MS,
   SURVIVAL_LIVES,
   TIME_BONUS_MS,
   getRoundTimeLimit,
@@ -114,7 +117,7 @@ describe('createInitialState', () => {
 
   it('o limite de tempo inicial segue modo e dificuldade', () => {
     const state = createInitialState(solo({ mode: 'complete', difficulty: 'hard' }), makeQuestions(1), []);
-    expect(state.roundLimitMs).toBe(15000);
+    expect(state.roundLimitMs).toBe(22000);
   });
 });
 
@@ -231,7 +234,7 @@ describe('ANSWER - pontuacao e estatisticas', () => {
 
   it('repassa estagio e tentativas para o calculo de pontos', () => {
     const state = started(solo({ mode: 'snippets' }));
-    // Limite de snippets/medio = 24000ms; tempo restante cheio => ratio 1.
+    // Limite de snippets = 24000ms em qualquer dificuldade; tempo restante cheio => ratio 1.
     const next = gameReducer(state, answer({ timeLeftMs: 24000, stageIndex: 0, attemptsUsed: 1 }));
     // 300 * 2 (estagio 0) * 0.75 (1 tentativa)
     expect(next.answers[0].points).toBe(450);
@@ -607,6 +610,39 @@ describe('NEXT', () => {
     expect(done.index).toBe(0);
     expect(done.perfect).toBe(false);
     expect(done.perfectBonus).toBe(0);
+  });
+
+  it('na maratona um erro nao encerra e o relogio desconta o tempo da resposta e da revelacao', () => {
+    const state = started(solo({ mode: 'marathon' }), 5);
+    expect(state.roundLimitMs).toBe(MARATHON_MS);
+    expect(state.marathonLeftMs).toBe(MARATHON_MS);
+
+    const answered = gameReducer(state, answer({ correct: false, elapsedMs: 4000 }));
+    expect(answered.phase).toBe('reveal');
+    expect(answered.players[0].lives).toBe(0);
+    expect(answered.players[0].wrong).toBe(1);
+    expect(answered.marathonLeftMs).toBe(MARATHON_MS - 4000);
+
+    const next = gameReducer(answered, { type: 'NEXT' });
+    expect(next.phase).toBe('question');
+    expect(next.index).toBe(1);
+    expect(next.marathonLeftMs).toBe(MARATHON_MS - 4000 - REVEAL_MS);
+    expect(next.roundLimitMs).toBe(next.marathonLeftMs);
+  });
+
+  it('na maratona o orcamento inicial e o tempo escolhido', () => {
+    const state = started(solo({ mode: 'marathon', marathonMs: 60_000 }), 5);
+    expect(state.roundLimitMs).toBe(60_000);
+    expect(state.marathonLeftMs).toBe(60_000);
+  });
+
+  it('na maratona o tempo esgotado encerra a partida na proxima musica', () => {
+    const state = started(solo({ mode: 'marathon' }), 5);
+    const answered = gameReducer(state, answer({ elapsedMs: MARATHON_MS - 500 }));
+    const done = gameReducer(answered, { type: 'NEXT' });
+    expect(done.phase).toBe('finished');
+    expect(done.players[0].correct).toBe(1);
+    expect(done.marathonLeftMs).toBeLessThan(MARATHON_MIN_ROUND_MS);
   });
 
   it('em survival finaliza assim que alguem fica sem vidas', () => {

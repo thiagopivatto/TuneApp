@@ -776,6 +776,187 @@ describe('getTracksForSource', () => {
   });
 });
 
+describe('searchArtists / searchPlaylists / getTrendingPlaylists', () => {
+  it('searchArtists devolve [] para consulta em branco sem chamar a rede', async () => {
+    const { searchArtists } = await loadMusic();
+    const stub = stubDeezer({});
+
+    await expect(searchArtists('   ')).resolves.toEqual([]);
+    expect(stub.fn).not.toHaveBeenCalled();
+  });
+
+  it('searchArtists consulta so artistas (aparada/codificada) e mapeia os campos validos', async () => {
+    const { searchArtists } = await loadMusic();
+    const stub = stubDeezer({
+      '/search/artist?q=Daft%20Punk&limit=18': {
+        data: [
+          { id: 1, name: 'Daft Punk', picture_medium: 'a.jpg', nb_fan: 99 },
+          { id: 0, name: 'Sem id' },
+          null,
+        ],
+      },
+    });
+
+    const result = await searchArtists('  Daft Punk ');
+
+    expect(stub.calls).toEqual(['/search/artist?q=Daft%20Punk&limit=18']);
+    expect(result).toEqual([{ id: '1', name: 'Daft Punk', type: 'artist', image: 'a.jpg', fans: 99 }]);
+  });
+
+  it('searchArtists sem "data" devolve []', async () => {
+    const { searchArtists } = await loadMusic();
+    stubDeezer({ '/search/artist?q=x&limit=18': {} });
+
+    await expect(searchArtists('x')).resolves.toEqual([]);
+  });
+
+  it('searchArtists lanca SEARCH_FAILED quando a requisicao falha', async () => {
+    const { searchArtists } = await loadMusic();
+    stubDeezer({ '/search/artist?q=x&limit=18': new Error('rede') });
+
+    await expect(searchArtists('x')).rejects.toThrow('SEARCH_FAILED');
+  });
+
+  it('searchPlaylists devolve [] para consulta em branco sem chamar a rede', async () => {
+    const { searchPlaylists } = await loadMusic();
+    const stub = stubDeezer({});
+
+    await expect(searchPlaylists('')).resolves.toEqual([]);
+    expect(stub.fn).not.toHaveBeenCalled();
+  });
+
+  it('searchPlaylists consulta so playlists e mapeia os campos validos', async () => {
+    const { searchPlaylists } = await loadMusic();
+    const stub = stubDeezer({
+      '/search/playlist?q=rock%20br&limit=18': {
+        data: [
+          { id: 10, title: 'Hits', picture_medium: 'p.jpg', nb_tracks: 50 },
+          { id: 11, title: 'Vazia' },
+          { id: 12, title: '' },
+        ],
+      },
+    });
+
+    const result = await searchPlaylists('rock br');
+
+    expect(stub.calls).toEqual(['/search/playlist?q=rock%20br&limit=18']);
+    expect(result).toEqual([
+      { id: '10', name: 'Hits', type: 'playlist', image: 'p.jpg', tracksCount: 50 },
+      { id: '11', name: 'Vazia', type: 'playlist', image: undefined, tracksCount: 0 },
+    ]);
+  });
+
+  it('searchPlaylists sem "data" devolve []', async () => {
+    const { searchPlaylists } = await loadMusic();
+    stubDeezer({ '/search/playlist?q=x&limit=18': {} });
+
+    await expect(searchPlaylists('x')).resolves.toEqual([]);
+  });
+
+  it('searchPlaylists lanca SEARCH_FAILED quando a requisicao falha', async () => {
+    const { searchPlaylists } = await loadMusic();
+    stubDeezer({ '/search/playlist?q=x&limit=18': new Error('rede') });
+
+    await expect(searchPlaylists('x')).rejects.toThrow('SEARCH_FAILED');
+  });
+
+  it('getTrendingPlaylists mapeia as playlists em alta', async () => {
+    const { getTrendingPlaylists } = await loadMusic();
+    const stub = stubDeezer({
+      '/chart/0/playlists?limit=12': {
+        data: [{ id: 1, title: 'Top', picture_medium: 't.jpg', nb_tracks: 40 }, { id: 2, title: '' }],
+      },
+    });
+
+    await expect(getTrendingPlaylists()).resolves.toEqual([
+      { id: '1', name: 'Top', type: 'playlist', image: 't.jpg', tracksCount: 40 },
+    ]);
+    expect(stub.calls).toEqual(['/chart/0/playlists?limit=12']);
+  });
+
+  it('getTrendingPlaylists sem "data" devolve []', async () => {
+    const { getTrendingPlaylists } = await loadMusic();
+    stubDeezer({ '/chart/0/playlists?limit=12': {} });
+
+    await expect(getTrendingPlaylists()).resolves.toEqual([]);
+  });
+});
+
+describe('getTracksForSource: mix do DNA musical', () => {
+  const dnaSource: Source = { id: 'mix', type: 'dna', name: 'Mix do meu DNA', image: 'dna.jpg' };
+  const artist = (id: number): Source => ({ id: String(id), type: 'artist', name: `A${id}` });
+  const genre = (id: number): Source => ({ id: String(id), type: 'genre', name: `G${id}` });
+  const taste = (favoriteArtists: Source[], favoriteGenres: Source[]) => ({
+    userId: 'u',
+    favoriteArtists,
+    favoriteGenres,
+    favoriteDecades: [],
+    learnedAffinities: [],
+    connectedPlatforms: {},
+  });
+
+  it('usa ate 4 artistas e 3 generos favoritos, deduplica e mantem rotulo/imagem da fonte', async () => {
+    const { getTracksForSource } = await loadMusic();
+    identityShuffle();
+    const stub = stubDeezer({
+      '/artist/1/top?limit=25': { data: rawTracks(2, 1) },
+      '/artist/2/top?limit=25': { data: rawTracks(2, 1) }, // mesmas faixas: duplicadas
+      '/artist/3/top?limit=25': new Error('falhou'), // ignorada
+      '/artist/4/top?limit=25': { data: rawTracks(1, 50) },
+      '/chart/10/tracks?limit=25': { data: rawTracks(1, 60) },
+      '/chart/11/tracks?limit=25': { data: rawTracks(1, 70) },
+      '/chart/12/tracks?limit=25': { data: rawTracks(1, 80) },
+    });
+
+    const loaded = await getTracksForSource(
+      dnaSource,
+      'classic',
+      taste([1, 2, 3, 4, 5].map(artist), [10, 11, 12, 13].map(genre))
+    );
+
+    expect(stub.calls).toHaveLength(7);
+    expect(stub.calls).not.toContain('/artist/5/top?limit=25');
+    expect(stub.calls).not.toContain('/chart/13/tracks?limit=25');
+    expect(loaded.tracks.map((t) => t.id)).toEqual(['1', '2', '50', '60', '70', '80']);
+    expect(loaded.label).toBe('Mix do meu DNA');
+    expect(loaded.image).toBe('dna.jpg');
+  });
+
+  it('so com generos favoritos usa apenas o chart dos generos', async () => {
+    const { getTracksForSource } = await loadMusic();
+    const stub = stubDeezer({ '/chart/10/tracks?limit=25': { data: rawTracks(2) } });
+
+    const loaded = await getTracksForSource(dnaSource, 'classic', taste([], [genre(10)]));
+
+    expect(stub.calls).toEqual(['/chart/10/tracks?limit=25']);
+    expect(loaded.tracks).toHaveLength(2);
+  });
+
+  it('sem taste (ou sem favoritos) usa o chart global', async () => {
+    const { getTracksForSource } = await loadMusic();
+    const stub = stubDeezer({ '/chart/0/tracks?limit=100': { data: rawTracks(3) } });
+
+    const withoutTaste = await getTracksForSource(dnaSource, 'classic');
+    const withoutFavorites = await getTracksForSource(dnaSource, 'classic', taste([], []));
+
+    expect(withoutTaste.tracks).toHaveLength(3);
+    expect(withoutFavorites.tracks).toHaveLength(3);
+    expect(stub.calls.every((c) => c === '/chart/0/tracks?limit=100')).toBe(true);
+  });
+
+  it('se todas as requisicoes dos favoritos falharem, cai no chart global', async () => {
+    const { getTracksForSource } = await loadMusic();
+    stubDeezer({
+      '/artist/1/top?limit=25': new Error('falhou'),
+      '/chart/0/tracks?limit=100': { data: rawTracks(2) },
+    });
+
+    const loaded = await getTracksForSource(dnaSource, 'classic', taste([artist(1)], []));
+
+    expect(loaded.tracks).toHaveLength(2);
+  });
+});
+
 describe('mapeamento de faixas (fetchTracks via playlist)', () => {
   const playlist: Source = { id: '1', type: 'playlist', name: 'P' };
 

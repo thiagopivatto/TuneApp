@@ -43,10 +43,7 @@ export function RevealCardStub(props: AnyProps) {
   captured.revealCard = props;
   return (
     <div data-testid="reveal-card">
-      <span>{props.nextLabel}</span>
-      <button type="button" onClick={props.onNext}>
-        next-reveal
-      </button>
+      <span>{props.isLast ? 'reveal-last' : 'reveal-next'}</span>
     </div>
   );
 }

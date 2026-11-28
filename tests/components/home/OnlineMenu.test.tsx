@@ -1,0 +1,225 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import OnlineMenu from '../../../src/components/home/OnlineMenu';
+import type { StoredPrefs } from '../../../src/components/home/prefs';
+import { familyLabelKey, formatRankFullName } from '../../../src/game/mmr';
+import { translations } from '../../../src/i18n/translations';
+import { renderWithProviders } from '../../helpers/g8-render';
+import { makeRating, setAuth, type AuthValue } from '../../helpers/g9-auth';
+
+vi.mock('../../../src/context/AuthContext', async () => {
+  const helper = await import('../../helpers/g9-auth');
+  return { useAuth: () => helper.authHolder.current };
+});
+
+const { listOpenRooms } = vi.hoisted(() => ({
+  listOpenRooms: vi.fn(async () => [] as { id: string; code: string; hostName: string; mode: string; difficulty: string; questionsCount: number; maxPlayers: number; playerCount: number }[]),
+}));
+vi.mock('../../../src/online/matchmaking', () => ({
+  listOpenRooms,
+}));
+
+const pt = translations.pt;
+
+const basePrefs: StoredPrefs = {
+  arena: 'online',
+  onlineQueue: 'duel_1v1',
+  onlineTab: 'ranked',
+  casualMaxPlayers: 4,
+  rankedMode: 'classic',
+  regions: ['SA'],
+  mode: 'classic',
+  difficulty: 'medium',
+  questionsCount: 10,
+  marathonSeconds: 90,
+  multiplayer: 'solo',
+  names: ['', ''],
+};
+
+interface Options {
+  prefs?: Partial<StoredPrefs>;
+  auth?: Partial<AuthValue>;
+  roomCode?: string;
+  isLoading?: boolean;
+}
+
+function setup(options: Options = {}) {
+  setAuth(options.auth);
+  const handlers = {
+    onPrefsChange: vi.fn(),
+    onRoomCodeChange: vi.fn(),
+    onJoinOpenRoom: vi.fn(),
+    onBack: vi.fn(),
+    onAction: vi.fn(),
+  };
+  renderWithProviders(
+    <OnlineMenu
+      prefs={{ ...basePrefs, ...options.prefs }}
+      roomCode={options.roomCode ?? ''}
+      isLoading={options.isLoading ?? false}
+      {...handlers}
+    />
+  );
+  return { ...handlers, user: userEvent.setup() };
+}
+
+const rx = (text: string) => new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+const queueButton = () => screen.getByRole('button', { name: new RegExp(`${pt.searchRegionalBtn}|${pt.unlockRankedBtn}`) });
+
+beforeEach(() => {
+  localStorage.setItem('language', 'pt');
+  listOpenRooms.mockReset();
+  listOpenRooms.mockResolvedValue([]);
+});
+
+describe('OnlineMenu', () => {
+  describe('abas', () => {
+    it('abre no ranqueado, so 1v1, com os quatro modos', () => {
+      setup();
+      expect(screen.getByRole('button', { name: pt.onlineTabRanked })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: rx(pt.mode_classic) })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: rx(pt.mode_artist) })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: rx(pt.mode_year) })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: rx(pt.mode_marathon) })).toBeInTheDocument();
+      expect(screen.getByText(pt.rankedAlwaysTen)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: rx(pt.playlist_doubles_2v2) })).toBeNull();
+      expect(screen.queryByRole('button', { name: pt.homeCreateRoom })).toBeNull();
+    });
+
+    it('troca de aba e de modo ranqueado', async () => {
+      const { user, onPrefsChange } = setup();
+      await user.click(screen.getByRole('button', { name: rx(pt.mode_year) }));
+      expect(onPrefsChange).toHaveBeenLastCalledWith({ rankedMode: 'year' });
+      await user.click(screen.getByRole('button', { name: pt.onlineTabCasual }));
+      expect(onPrefsChange).toHaveBeenLastCalledWith({ onlineTab: 'casual' });
+      await user.click(screen.getByRole('button', { name: pt.onlineTabFriends }));
+      expect(onPrefsChange).toHaveBeenLastCalledWith({ onlineTab: 'friends' });
+    });
+
+    it('voltar chama onBack', async () => {
+      const { user, onBack } = setup();
+      await user.click(screen.getByRole('button', { name: pt.back }));
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('ranqueado', () => {
+    it('visitante: aviso e botao com cadeado', async () => {
+      const { user, onAction } = setup({ auth: { isGuest: true, isAuthenticated: false } });
+      expect(screen.getByText(`🔒 ${pt.rankedLockedGuestTitle}`)).toBeInTheDocument();
+      expect(queueButton()).toHaveTextContent(`🔒 ${pt.unlockRankedBtn}`);
+      await user.click(queueButton());
+      expect(onAction).toHaveBeenCalledWith('queue');
+    });
+
+    it('autenticado em colocacao: progresso limitado a 10 partidas', () => {
+      setup({
+        auth: {
+          ratings: {
+            duel_1v1: makeRating('duel_1v1', { tier: 0, matchesPlayed: 14, mmr: 612 }),
+            doubles_2v2: makeRating('doubles_2v2'),
+            arena_ffa: makeRating('arena_ffa'),
+          },
+        },
+      });
+      expect(screen.getByText(/612 MMR ·/)).toHaveTextContent(
+        `612 MMR · ${pt.placementProgress.replace('{n}', '10').replace('{total}', '10')}`
+      );
+    });
+
+    it('autenticado ranqueado: nome completo do rank do 1v1', () => {
+      setup({
+        auth: {
+          ratings: {
+            duel_1v1: makeRating('duel_1v1', { tier: 5, division: 2, mmr: 1234, wins: 3, losses: 1 }),
+            doubles_2v2: makeRating('doubles_2v2'),
+            arena_ffa: makeRating('arena_ffa'),
+          },
+        },
+      });
+      const name = formatRankFullName(5, 2, (family) => pt[familyLabelKey(family)], pt.divisionShort);
+      expect(screen.getByText(name)).toBeInTheDocument();
+      expect(screen.getByText(/1234 MMR ·/)).toHaveTextContent('1234 MMR · 3W / 1L');
+    });
+
+    it('buscar dispara a fila e a maratona explica o relogio', async () => {
+      const { user, onAction } = setup({ prefs: { rankedMode: 'marathon' } });
+      expect(screen.getByText(pt.rankedMarathonNote)).toBeInTheDocument();
+      await user.click(queueButton());
+      expect(onAction).toHaveBeenCalledWith('queue');
+    });
+
+    it('enquanto carrega o botao mostra o spinner e fica desabilitado', () => {
+      setup({ isLoading: true });
+      const button = screen.getAllByRole('button').find((b) => b.textContent === '🎵');
+      expect(button).toBeDisabled();
+    });
+  });
+
+  describe('casual', () => {
+    it('mostra criar sala e a lista vazia', async () => {
+      setup({ prefs: { onlineTab: 'casual' } });
+      expect(await screen.findByText(pt.openRoomsEmpty)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: pt.homeCreateRoom })).toBeInTheDocument();
+    });
+
+    it('criar sala dispara create_casual', async () => {
+      const { user, onAction } = setup({ prefs: { onlineTab: 'casual' } });
+      await user.click(screen.getByRole('button', { name: pt.homeCreateRoom }));
+      expect(onAction).toHaveBeenCalledWith('create_casual');
+    });
+
+    it('entrar numa sala aberta repassa o codigo', async () => {
+      listOpenRooms.mockResolvedValue([
+        { id: 'room-1', code: 'AB1C', hostName: 'Ana', mode: 'classic', difficulty: 'easy', questionsCount: 10, maxPlayers: 4, playerCount: 1 },
+      ]);
+      const { user, onJoinOpenRoom } = setup({ prefs: { onlineTab: 'casual' } });
+      const join = await screen.findByRole('button', { name: /Ana/ });
+      expect(join).toHaveTextContent('1/4');
+      await user.click(join);
+      expect(onJoinOpenRoom).toHaveBeenCalledWith('AB1C');
+    });
+  });
+
+  describe('amigos', () => {
+    const friends = { onlineTab: 'friends' } as const;
+
+    it('mostra Criar sala, codigo e Entrar, sem buscar partida', () => {
+      setup({ prefs: friends });
+      expect(screen.queryByRole('button', { name: pt.searchRegionalBtn })).toBeNull();
+      expect(screen.getByRole('button', { name: pt.homeCreateRoom })).toBeInTheDocument();
+      expect(screen.getByPlaceholderText(pt.enterCodePlaceholder)).toHaveAttribute('maxLength', '8');
+      expect(screen.getByRole('button', { name: pt.joinRoomBtn })).toBeDisabled();
+    });
+
+    it('Criar sala dispara create_room', async () => {
+      const { user, onAction } = setup({ prefs: friends });
+      await user.click(screen.getByRole('button', { name: pt.homeCreateRoom }));
+      expect(onAction).toHaveBeenCalledWith('create_room');
+    });
+
+    it('digitar o codigo repassa em maiusculas', async () => {
+      const { user, onRoomCodeChange } = setup({ prefs: friends });
+      await user.type(screen.getByPlaceholderText(pt.enterCodePlaceholder), 'a');
+      expect(onRoomCodeChange).toHaveBeenLastCalledWith('A');
+    });
+
+    it('Entrar fica desabilitado com menos de 4 caracteres', () => {
+      setup({ prefs: friends, roomCode: ' AB1' });
+      expect(screen.getByRole('button', { name: pt.joinRoomBtn })).toBeDisabled();
+    });
+
+    it('com codigo valido o botao Entrar dispara join_room', async () => {
+      const { user, onAction } = setup({ prefs: friends, roomCode: 'AB1C' });
+      await user.click(screen.getByRole('button', { name: pt.joinRoomBtn }));
+      expect(onAction).toHaveBeenCalledWith('join_room');
+    });
+
+    it('enquanto carrega, criar e entrar ficam desabilitados', () => {
+      setup({ prefs: friends, roomCode: 'AB1C', isLoading: true });
+      expect(screen.getByRole('button', { name: pt.joinRoomBtn })).toBeDisabled();
+      const create = screen.getAllByRole('button').find((b) => b.textContent === '🎵' && b.className.includes('bg-candy-yellow'));
+      expect(create).toBeDisabled();
+    });
+  });
+});

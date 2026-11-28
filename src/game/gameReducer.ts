@@ -3,6 +3,9 @@ import { PERFECT_BONUS, ReactionKey, reactionFor, scoreAnswer } from './scoring'
 import {
   COUNTDOWN_START,
   DOUBLE_PENALTY,
+  MARATHON_MIN_ROUND_MS,
+  MARATHON_MS,
+  REVEAL_MS,
   SURVIVAL_LIVES,
   TIME_BONUS_MS,
   getRoundTimeLimit,
@@ -62,6 +65,8 @@ export interface GameState {
   roundKey: string;
   skipCount: number;
   roundLimitMs: number;
+  /** Tempo que ainda resta na maratona. Nos outros modos fica em zero. */
+  marathonLeftMs: number;
   bonusMs: number;
   activePlayer: number;
   players: PlayerState[];
@@ -101,6 +106,7 @@ export function createInitialState(
   questions: Question[],
   spares: Question[]
 ): GameState {
+  const marathonBudget = settings.mode === 'marathon' ? settings.marathonMs ?? MARATHON_MS : 0;
   const powerUpCount = settings.multiplayer === 'duel' ? 0 : 1;
   const players: PlayerState[] = settings.playerNames.map((name, id) => ({
     id,
@@ -126,7 +132,8 @@ export function createInitialState(
     index: 0,
     roundKey: '0',
     skipCount: 0,
-    roundLimitMs: getRoundTimeLimit(settings, 0),
+    roundLimitMs: settings.mode === 'marathon' ? marathonBudget : getRoundTimeLimit(settings, 0),
+    marathonLeftMs: marathonBudget,
     bonusMs: 0,
     activePlayer: 0,
     players,
@@ -138,6 +145,11 @@ export function createInitialState(
     perfect: false,
     perfectBonus: 0,
   };
+}
+
+function spendMarathon(state: GameState, elapsedMs: number): number {
+  if (state.settings.mode !== 'marathon') return state.marathonLeftMs;
+  return Math.max(0, state.marathonLeftMs - elapsedMs);
 }
 
 function updatePlayer(players: PlayerState[], id: number, next: PlayerState): PlayerState[] {
@@ -154,6 +166,7 @@ function finishGame(state: GameState): GameState {
   const perfect =
     isSolo &&
     state.settings.mode !== 'survival' &&
+    state.settings.mode !== 'marathon' &&
     state.history.length >= 5 &&
     state.players[0].wrong === 0;
 
@@ -240,14 +253,13 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
 
       let lives = player.lives;
       let powerUps = player.powerUps;
-      if (state.settings.mode === 'survival') {
-        if (!action.correct) {
-          lives = Math.max(0, lives - 1);
-        } else {
-          if (streak % 10 === 0) lives += 1;
-          const totalCorrect = player.correct + 1;
-          if (totalCorrect % 5 === 0) powerUps = grantPowerUp(powerUps, totalCorrect / 5 - 1);
-        }
+      if (state.settings.mode === 'survival' && !action.correct) {
+        lives = Math.max(0, lives - 1);
+      }
+      if (state.settings.mode === 'survival' && action.correct) {
+        if (streak % 10 === 0) lives += 1;
+        const totalCorrect = player.correct + 1;
+        if (totalCorrect % 5 === 0) powerUps = grantPowerUp(powerUps, totalCorrect / 5 - 1);
       }
 
       const updated: PlayerState = {
@@ -295,6 +307,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         ...state,
         players,
         answers,
+        marathonLeftMs: spendMarathon(state, action.elapsedMs),
         phase: roundOver ? 'reveal' : 'question',
         resultSeq: state.resultSeq + 1,
         lastResult: {
@@ -351,6 +364,7 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         ...state,
         players,
         answers,
+        marathonLeftMs: state.settings.mode === 'marathon' ? 0 : state.marathonLeftMs,
         phase: 'reveal',
         resultSeq: state.resultSeq + 1,
         lastResult: first
@@ -375,18 +389,20 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         ...state.history,
         { question: state.questions[state.index], answers: state.answers },
       ];
-      const survivalOver =
-        state.settings.mode === 'survival' && state.players.some((p) => p.lives <= 0);
+      const marathonLeftMs = spendMarathon(state, state.settings.mode === 'marathon' ? REVEAL_MS : 0);
+      const timeOver = state.settings.mode === 'marathon' && marathonLeftMs < MARATHON_MIN_ROUND_MS;
+      const survivalOver = state.settings.mode === 'survival' && state.players.some((p) => p.lives <= 0);
       const lastQuestion = state.index + 1 >= state.questions.length;
 
-      if (survivalOver || lastQuestion) {
-        return finishGame({ ...state, history });
+      if (survivalOver || timeOver || lastQuestion) {
+        return finishGame({ ...state, history, marathonLeftMs });
       }
 
       const index = state.index + 1;
       return {
         ...state,
         history,
+        marathonLeftMs,
         phase: 'question',
         index,
         roundKey: `${index}`,
@@ -395,7 +411,10 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
         eliminated: [],
         bonusMs: 0,
         activePlayer: state.settings.multiplayer === 'turns' ? index % state.players.length : 0,
-        roundLimitMs: getRoundTimeLimit(state.settings, state.players[0].correct),
+        roundLimitMs:
+          state.settings.mode === 'marathon'
+            ? marathonLeftMs
+            : getRoundTimeLimit(state.settings, state.players[0].correct),
       };
     }
 
@@ -431,6 +450,8 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
           return {
             ...state,
             bonusMs: state.bonusMs + TIME_BONUS_MS,
+            marathonLeftMs:
+              state.settings.mode === 'marathon' ? state.marathonLeftMs + TIME_BONUS_MS : state.marathonLeftMs,
             players: updatePlayer(state.players, player.id, {
               ...player,
               powerUps: { ...player.powerUps, time: player.powerUps.time - 1 },

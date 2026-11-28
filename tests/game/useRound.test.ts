@@ -8,6 +8,7 @@ const engine = vi.hoisted(() => ({
   play: vi.fn(),
   stop: vi.fn(),
   preload: vi.fn(),
+  warm: vi.fn(),
 }));
 
 vi.mock('../../src/audio/audioEngine', () => ({ audioEngine: engine }));
@@ -112,6 +113,8 @@ beforeEach(() => {
   engine.play.mockReset();
   engine.stop.mockReset();
   engine.preload.mockReset();
+  engine.warm.mockReset();
+  engine.warm.mockResolvedValue(undefined);
   engine.prepare.mockImplementation(async () => audio.asElement());
   engine.play.mockImplementation(async (el: FakeAudioElement) => {
     el.paused = false;
@@ -150,6 +153,11 @@ describe('useRound: inicio da rodada', () => {
     expect(result.current.status).toBe('preparing');
     expect(engine.prepare).toHaveBeenCalledWith('http://cdn/1.mp3');
     expect(engine.play).not.toHaveBeenCalled();
+    expect(engine.preload.mock.calls.map(([url]) => url)).toEqual([
+      'http://cdn/next1.mp3',
+      'http://cdn/next2.mp3',
+    ]);
+    expect(engine.warm).toHaveBeenCalledWith('http://cdn/next1.mp3');
     expect(vi.getTimerCount()).toBe(0); // cronometro ainda nao comecou
 
     prepare.resolve(audio.asElement());
@@ -182,7 +190,8 @@ describe('useRound: inicio da rodada', () => {
 
     expect(result.current.status).toBe('blocked');
     expect(vi.getTimerCount()).toBe(0);
-    expect(engine.preload).not.toHaveBeenCalled();
+    // A proxima previa ja foi aquecida no inicio da rodada, antes do play falhar.
+    expect(engine.warm).toHaveBeenCalledWith('http://cdn/next1.mp3');
   });
 
   it.each([
@@ -216,6 +225,16 @@ describe('useRound: cronometro', () => {
 
     advance(80); // chega a 112ms: passou de 90ms desde o ultimo render
     expect(result.current.timeLeftMs).toBe(BASE - 112);
+  });
+
+  it('getSnapshot no meio do intervalo de 16ms devolve o milissegundo extrapolado', async () => {
+    const { result } = mount();
+    await flush();
+
+    advance(16);
+    advance(8);
+    expect(result.current.getSnapshot().elapsedMs).toBe(24);
+    expect(result.current.getSnapshot().timeLeftMs).toBe(BASE - 24);
   });
 
   it('chama onTimeout uma unica vez ao zerar e para o relogio', async () => {
@@ -454,7 +473,9 @@ describe('useRound: troca de rodada e corridas', () => {
 
     expect(m.result.current.status).toBe('preparing');
     expect(vi.getTimerCount()).toBe(0);
-    expect(engine.preload).not.toHaveBeenCalled();
+    // O preload da rodada antiga aconteceu no inicio dela, nao quando o play atrasado termina.
+    expect(engine.preload).toHaveBeenCalledTimes(1);
+    expect(engine.preload).toHaveBeenCalledWith('http://cdn/antiga.mp3');
   });
 
   it('descarta o erro de play() de uma rodada substituida', async () => {

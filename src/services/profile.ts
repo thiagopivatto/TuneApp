@@ -55,6 +55,22 @@ export const TITLE_IDS = [
   'supersonic_legend',
 ] as const;
 
+/** Cada título exige uma conquista. Sem ela, o título fica bloqueado. */
+export const TITLE_UNLOCK: Record<(typeof TITLE_IDS)[number], string> = {
+  rookie_listener: 'first_game',
+  speed_demon: 'speedster',
+  combo_master: 'combo5',
+  hit_hunter: 'explorer',
+  gold_challenger: 'hard_hero',
+  grand_champion: 'veteran',
+  supersonic_legend: 'level_5',
+};
+
+export function isTitleUnlocked(titleId: string, achievements: string[]): boolean {
+  const needed = TITLE_UNLOCK[titleId as (typeof TITLE_IDS)[number]];
+  return Boolean(needed && achievements.includes(needed));
+}
+
 export function bannerGradient(bannerId: string): string {
   return BANNER_PRESETS.find((b) => b.id === bannerId)?.gradient ?? BANNER_PRESETS[0].gradient;
 }
@@ -323,6 +339,14 @@ export async function migrateLocalProgressIfNeeded(userId: string, current: User
   }
 }
 
+/** Nota de 0 a 100: o acerto pesa mais e jogar mais vezes sobe até um teto. */
+export function artistNote(plays: number, correct: number): number {
+  if (plays <= 0) return 0;
+  const accuracy = correct / plays;
+  const volume = Math.min(30, plays * 3);
+  return Math.round(Math.min(100, accuracy * 70 + volume));
+}
+
 /** Aprende automaticamente as bandas e generos que a pessoa mais joga e acerta rapido. */
 export function computeUpdatedAffinities(summary: GameSummary, current: MusicTaste): MusicTaste {
   const map = new Map<string, LearnedAffinity>();
@@ -417,6 +441,8 @@ export interface LeaderboardRow {
   division: number;
   wins: number;
   matchesPlayed: number;
+  level: number;
+  xp: number;
 }
 
 export async function fetchLeaderboard(
@@ -426,7 +452,7 @@ export async function fetchLeaderboard(
   if (!supabase) return [];
   const { data } = await supabase
     .from('player_ratings')
-    .select('user_id, mmr, tier, division, wins, matches_played, profiles!inner(display_name, username, avatar_url, region)')
+    .select('user_id, mmr, tier, division, wins, matches_played, profiles!inner(display_name, username, avatar_url, region, level, xp)')
     .eq('playlist', playlist)
     .eq('season', 1)
     .gt('matches_played', 0)
@@ -456,6 +482,8 @@ export async function fetchLeaderboard(
       division: Number(r.division ?? 0),
       wins: Number(r.wins ?? 0),
       matchesPlayed: Number(r.matches_played ?? 0),
+      level: Number(prof.level ?? 1),
+      xp: Number(prof.xp ?? 0),
     };
   });
 }
@@ -480,6 +508,26 @@ export async function fetchFriendsList(userId: string): Promise<FriendEntry[]> {
     byId.set(mapped.id, mapped);
   });
 
+  const bestRank = new Map<string, { tier: number; division: number; mmr: number }>();
+  const { data: ratingRows } = await supabase
+    .from('player_ratings')
+    .select('user_id, tier, division, mmr')
+    .in('user_id', otherIds)
+    .eq('season', 1);
+  for (const row of ratingRows ?? []) {
+    const record = row as Record<string, unknown>;
+    const id = String(record.user_id ?? '');
+    const next = {
+      tier: Number(record.tier ?? 0),
+      division: Number(record.division ?? 0),
+      mmr: Number(record.mmr ?? 0),
+    };
+    const prev = bestRank.get(id);
+    if (!prev || next.tier > prev.tier || (next.tier === prev.tier && next.mmr > prev.mmr)) {
+      bestRank.set(id, next);
+    }
+  }
+
   const out: FriendEntry[] = [];
   for (const f of data) {
     const isRequester = String(f.requester_id) === userId;
@@ -497,6 +545,8 @@ export async function fetchFriendsList(userId: string): Promise<FriendEntry[]> {
       status,
       profile: prof,
       presence: 'offline',
+      tier: bestRank.get(otherId)?.tier ?? 0,
+      division: bestRank.get(otherId)?.division ?? 0,
     });
   }
   return out;

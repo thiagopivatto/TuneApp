@@ -160,6 +160,8 @@ export function makeOnlinePlayer(overrides: Partial<OnlineMatchPlayer> = {}): On
     fastestMs: 1500,
     placement: 1,
     ready: true,
+    level: 1,
+    xp: 0,
     ...overrides,
   };
 }
@@ -209,6 +211,7 @@ export function makeGameState(overrides: Partial<GameState> = {}): GameState {
     roundKey: '0',
     skipCount: 0,
     roundLimitMs: 10000,
+    marathonLeftMs: 0,
     bonusMs: 0,
     activePlayer: 0,
     players: [makePlayerState(0)],

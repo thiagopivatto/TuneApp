@@ -20,7 +20,8 @@ interface Particle {
   life: number;
 }
 
-const COLORS = ['#4ff4f9', '#4facff', '#9c6fff', '#ff6fb5', '#ffd166', '#6dff9c'];
+// Paleta "candy" do design system.
+const COLORS = ['#ffd23f', '#2fd493', '#6ef2c5', '#ff5c9a', '#3ea6ff', '#ff9640'];
 
 export default function Confetti({ burstKey, amount = 120 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { LanguageProvider } from '../../../src/context/LanguageContext';
 import OnlineLobby from '../../../src/components/online/OnlineLobby';
@@ -38,6 +38,7 @@ vi.mock('../../../src/online/matchmaking', () => ({
   leaveQueue: vi.fn(),
   pickWinningTheme: vi.fn(),
   seedOnlineMatchRounds: vi.fn(),
+  setPlayerReady: vi.fn(),
   submitThemeVote: vi.fn(),
 }));
 vi.mock('../../../src/components/rank/RankEmblem', async () => ({
@@ -153,7 +154,7 @@ describe('OnlineLobby - busca na fila regional', () => {
     await flush();
 
     expect(screen.getByText('Searching for Opponents...')).toBeInTheDocument();
-    expect(screen.getByText('1v1 Solo Duel · SA, NA')).toBeInTheDocument();
+    expect(screen.getByText('1v1 Solo Duel')).toBeInTheDocument();
     expect(screen.getByText('0s · ±120 MMR')).toBeInTheDocument();
     expect(auth.setPresenceActivity).toHaveBeenCalledWith('queue');
     expect(mEnqueue).toHaveBeenCalledTimes(1);
@@ -163,6 +164,7 @@ describe('OnlineLobby - busca na fila regional', () => {
       avatarUrl: '🎧',
       titleId: 'rookie_listener',
       playlist: 'duel_1v1',
+      mode: 'classic',
       regions: REGIONS,
       tasteCandidates: TASTE,
     });
@@ -190,7 +192,7 @@ describe('OnlineLobby - busca na fila regional', () => {
   it('na fila casual mostra a descricao casual em vez do MMR', async () => {
     renderLobby(queueProps({ queuePlaylist: 'casual' }));
     await flush();
-    expect(screen.getByText('0s · Unranked regional matches — open to everyone!')).toBeInTheDocument();
+    expect(screen.getByText('0s · Unranked matches, open to everyone.')).toBeInTheDocument();
     expect(screen.queryByText(/MMR/)).not.toBeInTheDocument();
   });
 
@@ -210,7 +212,7 @@ describe('OnlineLobby - busca na fila regional', () => {
 
     expect(mFetch).toHaveBeenCalledWith('m1');
     expect(fake.client.channel).toHaveBeenCalledWith('match-lobby:m1');
-    expect(screen.getByText('Players in Lobby (2)')).toBeInTheDocument();
+    expect(screen.getByText('Players in Lobby (2/6)')).toBeInTheDocument();
     expect(screen.queryByText('Searching for Opponents...')).not.toBeInTheDocument();
     // parou de consultar a fila
     await advance(10000);
@@ -320,7 +322,7 @@ describe('OnlineLobby - sala (bundle, realtime e sincronia)', () => {
     const { props } = renderLobby();
     await flush();
     expect(props.onMatchPlaying).not.toHaveBeenCalled();
-    expect(screen.getByText('Players in Lobby (2)')).toBeInTheDocument();
+    expect(screen.getByText('Players in Lobby (2/6)')).toBeInTheDocument();
   });
 
   it('marca a presenca "playing" sem codigo em salas publicas e com codigo em salas privadas', async () => {
@@ -341,7 +343,7 @@ describe('OnlineLobby - sala (bundle, realtime e sincronia)', () => {
     setBundle(makeMatch({ playlist: 'duel_1v1', region: 'EU' }));
     const { props } = renderLobby();
     await flush();
-    expect(screen.getByText('1v1 Solo Duel · EU')).toBeInTheDocument();
+    expect(screen.getByText('1v1 Solo Duel')).toBeInTheDocument();
 
     fireEvent.click(screen.getByText('← Leave'));
     await flush();
@@ -352,32 +354,44 @@ describe('OnlineLobby - sala (bundle, realtime e sincronia)', () => {
 });
 
 describe('OnlineLobby - codigo da sala, link e convite', () => {
+  it('mostra o codigo da sala em destaque, acessivel pelo rotulo', async () => {
+    setBundle(makeMatch());
+    renderLobby();
+    await flush();
+    expect(screen.getByText('CODE')).toBeInTheDocument();
+    const code = screen.getByText('ABC123');
+    expect(code).toHaveAttribute('aria-label', 'CODE: ABC123');
+    expect(code.className).toContain('text-4xl');
+  });
+
   it('copia o codigo, mostra feedback e volta ao normal apos 1,5s', async () => {
     setBundle(makeMatch());
     renderLobby();
     await flush();
     const writeText = stubClipboard();
 
-    fireEvent.click(screen.getByText('CODE: ABC123'));
+    fireEvent.click(screen.getByText('Copy code'));
     expect(writeText).toHaveBeenCalledWith('ABC123');
-    expect(screen.getByText('✓ COPIED')).toBeInTheDocument();
+    expect(screen.getByText('✓ Copied!')).toBeInTheDocument();
 
     await advance(1500);
-    expect(screen.getByText('CODE: ABC123')).toBeInTheDocument();
+    expect(screen.queryByText('✓ Copied!')).not.toBeInTheDocument();
+    expect(screen.getByText('Copy code')).toBeInTheDocument();
   });
 
-  it('copia o link ?room= e alterna o icone', async () => {
+  it('copia o link ?room= e mostra o feedback so no botao do link', async () => {
     setBundle(makeMatch());
     renderLobby();
     await flush();
     const writeText = stubClipboard();
 
-    fireEvent.click(screen.getByText('🔗'));
+    fireEvent.click(screen.getByText('🔗 Copy link'));
     expect(writeText).toHaveBeenCalledWith(`${window.location.origin}?room=ABC123`);
-    expect(screen.getByText('✓')).toBeInTheDocument();
+    expect(screen.getByText('✓ Copied!')).toBeInTheDocument();
+    expect(screen.getByText('Copy code')).toBeInTheDocument();
 
     await advance(1500);
-    expect(screen.getByText('🔗')).toBeInTheDocument();
+    expect(screen.getByText('🔗 Copy link')).toBeInTheDocument();
   });
 
   it('nao quebra quando a Clipboard API nao existe', async () => {
@@ -386,10 +400,10 @@ describe('OnlineLobby - codigo da sala, link e convite', () => {
     await flush();
     expect(navigator.clipboard).toBeUndefined();
 
-    fireEvent.click(screen.getByText('CODE: ABC123'));
-    expect(screen.getByText('✓ COPIED')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('🔗'));
-    expect(screen.getByText('✓')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Copy code'));
+    expect(screen.getByText('✓ Copied!')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('🔗 Copy link'));
+    expect(screen.getByText('✓ Copied!')).toBeInTheDocument();
   });
 
   it('usuario autenticado ve o botao Convidar e ele envia o codigo da sala', async () => {
@@ -411,17 +425,19 @@ describe('OnlineLobby - codigo da sala, link e convite', () => {
 });
 
 describe('OnlineLobby - lista de jogadores', () => {
-  it('partida casual: mostra avatar emoji, 🎧 para avatar http e nome sem MMR', async () => {
+  it('partida casual: mostra avatar emoji, imagem para avatar http e nome sem MMR', async () => {
     setBundle(makeMatch({ playlist: 'casual', isRanked: false }), [
       makePlayer({ avatarUrl: '🦊' }),
       makePlayer({ actorKey: 'u:b', userId: null, displayName: 'Visitante', avatarUrl: 'http://x/y.png' }),
     ]);
-    renderLobby();
+    const { container } = renderLobby();
     await flush();
 
     expect(screen.getByText('🦊')).toBeInTheDocument();
-    expect(screen.getByText('🎧')).toBeInTheDocument();
-    expect(screen.queryByTestId('rank-emblem')).not.toBeInTheDocument();
+    expect(container.querySelector('img[src="http://x/y.png"]')).not.toBeNull();
+    expect(screen.getAllByTestId('rank-emblem')).toHaveLength(2);
+    expect(screen.getAllByText('Lv. 1')).toHaveLength(2);
+    expect(screen.getAllByText('0 XP')).toHaveLength(2);
     expect(screen.queryByText(/MMR/)).not.toBeInTheDocument();
     expect(screen.queryByText('Blue vs Orange')).not.toBeInTheDocument();
   });
@@ -451,7 +467,7 @@ describe('OnlineLobby - lista de jogadores', () => {
     expect(screen.getByText('Speed Demon · 1234 MMR')).toBeInTheDocument();
   });
 
-  it('2v2 mostra "Azul vs Laranja" e colore a borda por time', async () => {
+  it('2v2 agrupa os jogadores em Time Azul e Time Laranja e colore cada linha', async () => {
     setBundle(makeMatch({ playlist: 'doubles_2v2', isRanked: true }), [
       makePlayer({ displayName: 'Azul', team: 0 }),
       makePlayer({ actorKey: 'u:b', userId: 'b', displayName: 'Laranja', team: 1 }),
@@ -460,15 +476,40 @@ describe('OnlineLobby - lista de jogadores', () => {
     await flush();
 
     expect(screen.getByText('Blue vs Orange')).toBeInTheDocument();
-    expect(screen.getByText('Azul').closest('.rounded-xl')).toHaveClass('border-[#38bdf8]');
-    expect(screen.getByText('Laranja').closest('.rounded-xl')).toHaveClass('border-[#fb923c]');
+    expect(screen.getByText('Blue Team')).toBeInTheDocument();
+    expect(screen.getByText('Orange Team')).toBeInTheDocument();
+    const blueRow = screen.getByText('Azul').closest('li') as HTMLElement;
+    const orangeRow = screen.getByText('Laranja').closest('li') as HTMLElement;
+    expect(blueRow).toHaveClass('bg-candy-blue/25');
+    expect(orangeRow).toHaveClass('bg-candy-orange/25');
+    // Cada equipe fica na sua propria lista.
+    expect(blueRow.parentElement).not.toBe(orangeRow.parentElement);
   });
 
-  it('fora do 2v2 todos usam a borda neutra', async () => {
+  it('fora do 2v2 nao ha equipes e todos usam o cartao neutro', async () => {
     setBundle(makeMatch({ playlist: 'arena_ffa', isRanked: true }), [makePlayer({ displayName: 'Solo' })]);
     renderLobby();
     await flush();
-    expect(screen.getByText('Solo').closest('.rounded-xl')).toHaveClass('border-[#ffffff1a]');
+    expect(screen.getByText('Solo').closest('li')).toHaveClass('bg-white');
+    expect(screen.queryByText('Blue Team')).not.toBeInTheDocument();
+  });
+
+  it('marca o anfitriao, o proprio jogador e quem esta pronto ou aguardando', async () => {
+    setBundle(makeMatch({ hostActorKey: 'u:other' }), [
+      makePlayer({ actorKey: 'u:other', userId: 'other', displayName: 'Ana', ready: true }),
+      makePlayer({ displayName: 'Eu', ready: false }),
+    ]);
+    renderLobby();
+    await flush();
+
+    const ana = screen.getByText('Ana').closest('li') as HTMLElement;
+    const me = screen.getByText('Eu', { selector: 'button' }).closest('li') as HTMLElement;
+    expect(ana).toHaveTextContent('Host');
+    expect(ana).not.toHaveTextContent('You');
+    expect(ana).toHaveTextContent('✓ Ready');
+    expect(me).not.toHaveTextContent('Host');
+    expect(me).toHaveTextContent('You');
+    expect(me).toHaveTextContent('Waiting');
   });
 });
 
@@ -477,8 +518,9 @@ describe('OnlineLobby - quick chat', () => {
     setBundle(makeMatch());
     renderLobby();
     await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
 
-    fireEvent.click(screen.getByText('[1] Good luck!'));
+    fireEvent.click(screen.getByRole('button', { name: 'Good luck!' }));
     await flush();
 
     expect(fake.channel.send).toHaveBeenCalledWith({
@@ -487,16 +529,20 @@ describe('OnlineLobby - quick chat', () => {
       payload: { id: expect.stringMatching(/^\d+_/), sender: 'Eu', textKey: 'qcGoodLuck' },
     });
     expect(screen.getByText('Eu:')).toBeInTheDocument();
-    expect(screen.getByText('Good luck!')).toBeInTheDocument();
+    // O balao (span) aparece alem do botao de resposta.
+    expect(screen.getByText('Good luck!', { selector: 'span' })).toBeInTheDocument();
   });
 
-  it('oferece os 4 atalhos numerados', async () => {
+  it('oferece os 4 atalhos de resposta rapida e nao mostra baloes antes de alguem falar', async () => {
     setBundle(makeMatch());
     renderLobby();
     await flush();
-    for (const label of ['[1] Good luck!', '[2] Great music taste!', '[3] Ready!', '[4] Here we go!']) {
-      expect(screen.getByText(label)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    const group = screen.getByRole('group', { name: 'Quick chat' });
+    for (const label of ['Good luck!', 'Great music taste!', 'Ready!', 'Here we go!']) {
+      expect(within(group).getByRole('button', { name: label })).toBeInTheDocument();
     }
+    expect(screen.queryByText(/:$/)).not.toBeInTheDocument();
   });
 
   it('recebe mensagens de outros jogadores e mantem apenas as 4 mais recentes', async () => {
@@ -509,6 +555,7 @@ describe('OnlineLobby - quick chat', () => {
         fake.handlers.quick_chat({ payload: { id: `id${i}`, sender: `P${i}`, textKey: 'qcReady' } }),
       );
     }
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
     expect(screen.queryByText('P1:')).not.toBeInTheDocument();
     for (const n of [2, 3, 4, 5]) expect(screen.getByText(`P${n}:`)).toBeInTheDocument();
   });
@@ -522,7 +569,8 @@ describe('OnlineLobby - quick chat', () => {
     await flush();
 
     fake.channel.send.mockClear();
-    fireEvent.click(screen.getByText('[2] Great music taste!'));
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Great music taste!' }));
     await flush();
     expect(fake.channel.send).not.toHaveBeenCalled();
     expect(screen.queryByText('Eu:')).not.toBeInTheDocument();
@@ -561,14 +609,17 @@ describe('OnlineLobby - votacao de tema', () => {
     mFetch.mockClear();
 
     const btn = screen.getByText('ABBA').closest('button')!;
-    expect(btn.className).not.toContain('shadow-[0_0_14px');
+    expect(btn).toHaveAttribute('aria-pressed', 'false');
+    expect(btn.className).not.toContain('bg-candy-yellow');
     fireEvent.click(btn);
     await flush();
 
     expect(mVote).toHaveBeenCalledWith('m1', 'u:me', 1);
     expect(fake.channel.send).toHaveBeenCalledWith({ type: 'broadcast', event: 'refresh', payload: {} });
     expect(mFetch).toHaveBeenCalledWith('m1');
-    expect(screen.getByText('ABBA').closest('button')!.className).toContain('shadow-[0_0_14px');
+    expect(screen.getByText('ABBA').closest('button')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('ABBA').closest('button')!.className).toContain('bg-candy-yellow');
+    expect(screen.getByText('Queen').closest('button')).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('votar sem canal ativo ainda registra o voto', async () => {

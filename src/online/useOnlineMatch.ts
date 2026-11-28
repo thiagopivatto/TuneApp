@@ -46,6 +46,8 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
   const [resultSeq, setResultSeq] = useState(0);
 
   const elapsedRef = useRef(0);
+  const lastTickRef = useRef(0);
+  const tickingRef = useRef(false);
   const historyRef = useRef<RoundRecord[]>([]);
   const detailsMapRef = useRef<Record<string, TrackDetails>>({});
   const channelRef = useRef<RealtimeChannel | null>(null);
@@ -54,9 +56,14 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
   // Espelha `myPick` de forma sincrona: o relogio da rodada (timeout) precisa saber se o jogador
   // ja respondeu sem depender do fechamento do render em que a rodada comecou.
   const myPickRef = useRef<string | null>(null);
+  const marathonStartRef = useRef<number | null>(null);
+  const marathonModeRef = useRef(false);
+  const [marathonSongLimit, setMarathonSongLimit] = useState<number | null>(null);
+  marathonModeRef.current = match?.mode === 'marathon';
 
   const currentRound = rounds[roundIndex] ?? null;
-  const limitMs = currentRound?.limitMs ?? 10000;
+  const limitMs =
+    match?.mode === 'marathon' && marathonSongLimit !== null ? marathonSongLimit : currentRound?.limitMs ?? 10000;
 
   const refreshPlayers = useCallback(async () => {
     const bundle = await fetchMatchBundle(matchId);
@@ -229,8 +236,16 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
   useEffect(() => {
     if (phase !== 'question' || !currentRound) return;
 
+    if (marathonModeRef.current && marathonStartRef.current === null) {
+      marathonStartRef.current = performance.now();
+    }
+    const songLimit = marathonModeRef.current
+      ? Math.max(0, 90_000 - (performance.now() - (marathonStartRef.current ?? performance.now())))
+      : currentRound.limitMs;
+    if (marathonModeRef.current) setMarathonSongLimit(songLimit);
+
     elapsedRef.current = 0;
-    setTimeLeftMs(currentRound.limitMs);
+    setTimeLeftMs(songLimit);
     setMyPick(null);
     myPickRef.current = null;
     setAnsweredActors([]);
@@ -267,17 +282,22 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
         if (cancelled) return;
         setAudioStatus('running');
         lastTick = performance.now();
+        lastTickRef.current = lastTick;
+        tickingRef.current = true;
+        elapsedRef.current = 0;
         clockId = setInterval(() => {
           const now = performance.now();
           const dt = now - lastTick;
           lastTick = now;
-          if (isBuffering) return;
-          elapsedRef.current = Math.min(currentRound.limitMs, elapsedRef.current + dt);
-          const remaining = Math.max(0, currentRound.limitMs - elapsedRef.current);
+          const counting = !isBuffering;
+          if (counting) elapsedRef.current = Math.min(songLimit, elapsedRef.current + dt);
+          tickingRef.current = counting;
+          lastTickRef.current = now;
+          const remaining = Math.max(0, songLimit - elapsedRef.current);
           setTimeLeftMs(remaining);
-          if (remaining <= 0) {
+          if (songLimit <= 0 || remaining <= 0) {
             if (clockId) clearInterval(clockId);
-            void handleTimeout(roundIndex, currentRound.limitMs);
+            void handleTimeout(roundIndex, songLimit);
           }
         }, 16);
       })
@@ -289,6 +309,7 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
 
     return () => {
       cancelled = true;
+      tickingRef.current = false;
       if (clockId) clearInterval(clockId);
       if (currentAudio) {
         currentAudio.removeEventListener('waiting', onWaiting);
@@ -317,10 +338,13 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
 
   const selectOption = useCallback(
     async (option: string) => {
-      if (phase !== 'question' || !currentRound || myPick !== null) return;
-      const snapMs = Math.round(elapsedRef.current);
-      setMyPick(option);
+      if (phase !== 'question' || !currentRound || myPickRef.current !== null || myPick !== null) return;
+      const now = performance.now();
+      const extra = tickingRef.current && lastTickRef.current > 0 ? Math.max(0, now - lastTickRef.current) : 0;
+      const snapMs = Math.round(Math.min(currentRound.limitMs, elapsedRef.current + extra));
       myPickRef.current = option;
+      setMyPick(option);
+      setTimeLeftMs(Math.max(0, currentRound.limitMs - snapMs));
       setAnsweredActors((prev) => (prev.includes(auth.actorKey) ? prev : [...prev, auth.actorKey]));
 
       void channelRef.current?.send({
@@ -431,7 +455,11 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
   moveToRoundRef.current = moveToRound;
 
   const requestNextRound = useCallback(async () => {
-    const nextIdx = roundIndex + 1;
+    const clockOver =
+      match?.mode === 'marathon' &&
+      marathonStartRef.current !== null &&
+      performance.now() - marathonStartRef.current >= 90_000;
+    const nextIdx = clockOver ? rounds.length : roundIndex + 1;
     if (nextIdx < rounds.length) {
       await advanceOnlineMatchRound(matchId, nextIdx);
     }
@@ -441,7 +469,7 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
       payload: { nextRound: nextIdx },
     });
     moveToRound(nextIdx);
-  }, [roundIndex, rounds.length, matchId, moveToRound]);
+  }, [roundIndex, rounds.length, matchId, match, moveToRound]);
 
   useEffect(() => {
     if (phase !== 'reveal') return;
@@ -477,7 +505,11 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
     reveal,
     lastResult,
     resultSeq,
-    getElapsed: () => elapsedRef.current,
+    getElapsed: () => {
+      const now = performance.now();
+      const extra = tickingRef.current && lastTickRef.current > 0 ? Math.max(0, now - lastTickRef.current) : 0;
+      return Math.min(limitMs, elapsedRef.current + extra);
+    },
     selectOption,
     requestNextRound,
     resumeBlockedAudio,

@@ -51,6 +51,8 @@ function makeMatch(overrides: Partial<OnlineMatch> = {}): OnlineMatch {
     mode: 'classic',
     difficulty: 'medium',
     questionsCount: 5,
+    maxPlayers: 6,
+    listed: false,
     themeCandidates: [],
     themeVotes: {},
     selectedSource: null,
@@ -143,6 +145,7 @@ describe('enqueueOrFindMatch', () => {
       p_playlist: 'duel_1v1',
       p_regions: ['EU', 'NA'],
       p_taste: [SOURCE],
+      p_mode: 'classic',
     });
   });
 
@@ -197,12 +200,34 @@ describe('createRoom', () => {
       p_difficulty: 'hard',
       p_questions_count: 8,
       p_taste: [SOURCE],
+      p_max_players: 6,
+      p_listed: false,
+      p_playlist: 'private',
     });
   });
 
   it('propaga a mensagem do erro retornado', async () => {
     fake.rpcHandlers.create_private_room = { data: null, error: { message: 'limite' } };
     await expect(createRoom(params)).rejects.toThrow('limite');
+  });
+
+  it('usa a funcao antiga quando o banco ainda nao tem teto, lista e playlist', async () => {
+    fake.rpcHandlers.create_private_room = async (args) =>
+      'p_max_players' in args
+        ? { data: null, error: { message: 'Could not find the function public.create_private_room' } }
+        : { data: 'ROOM-OLD', error: null };
+    await expect(createRoom({ ...params, maxPlayers: 8, listed: true, playlist: 'casual' })).resolves.toBe('ROOM-OLD');
+    expect(fake.rpc).toHaveBeenLastCalledWith('create_private_room', {
+      p_actor_key: 'user:1',
+      p_display_name: 'Ana',
+      p_avatar_url: '🎧',
+      p_title_id: 'rookie_listener',
+      p_region: 'EU',
+      p_mode: 'artist',
+      p_difficulty: 'hard',
+      p_questions_count: 8,
+      p_taste: [SOURCE],
+    });
   });
 
   it('lanca ROOM_CREATE_FAILED quando nao ha dado nem erro', async () => {
@@ -278,6 +303,8 @@ describe('fetchMatchBundle', () => {
       mode: 'classic',
       difficulty: 'medium',
       questionsCount: 10,
+      maxPlayers: 6,
+      listed: false,
       themeCandidates: [],
       themeVotes: {},
       selectedSource: null,
@@ -307,6 +334,8 @@ describe('fetchMatchBundle', () => {
         fastestMs: null,
         placement: null,
         ready: false,
+        level: 1,
+        xp: 0,
       },
     ]);
     expect(bundle.rounds).toEqual([
@@ -403,6 +432,8 @@ describe('fetchMatchBundle', () => {
       mode: 'artist',
       difficulty: 'hard',
       questionsCount: 7,
+      maxPlayers: 6,
+      listed: false,
       themeCandidates: [SOURCE],
       themeVotes: { a: 0, b: 1 },
       selectedSource: SOURCE,
@@ -431,6 +462,8 @@ describe('fetchMatchBundle', () => {
       fastestMs: 1200,
       placement: 1,
       ready: true,
+      level: 1,
+      xp: 0,
     });
     expect(bundle.players[1]).toMatchObject({
       actorKey: 'user:2',
@@ -560,27 +593,46 @@ describe('seedOnlineMatchRounds', () => {
     music.getTrackDetails.mockReset();
   });
 
-  it('usa apenas a Edge Function match-create quando ela responde ok', async () => {
+  it('ranqueada usa apenas a Edge Function match-create quando ela responde ok', async () => {
     fake.functions.invoke.mockResolvedValue({ data: { ok: true }, error: null });
-    await seedOnlineMatchRounds(makeMatch({ mode: 'artist', difficulty: 'hard' }), SOURCE);
+    await seedOnlineMatchRounds(makeMatch({ mode: 'artist', difficulty: 'hard', isRanked: true }), SOURCE);
 
     expect(fake.functions.invoke).toHaveBeenCalledWith('match-create', {
-      body: { matchId: 'm1', source: SOURCE, questionsCount: 5, mode: 'artist', limitMs: 6000 },
+      body: { matchId: 'm1', source: SOURCE, questionsCount: 5, mode: 'artist', limitMs: 10000 },
     });
     expect(music.getTracksForSource).not.toHaveBeenCalled();
     expect(fake.rpc).not.toHaveBeenCalled();
+  });
+
+  it('casual e amigos montam as faixas no cliente, mesmo se a Edge Function responderia ok', async () => {
+    setupFallback();
+    fake.functions.invoke.mockResolvedValue({ data: { ok: true }, error: null });
+    const taste = {
+      userId: 'u1',
+      favoriteArtists: [],
+      favoriteGenres: [],
+      favoriteDecades: [],
+      learnedAffinities: [],
+      connectedPlatforms: {},
+    };
+
+    await seedOnlineMatchRounds(makeMatch({ playlist: 'private' }), SOURCE, taste);
+
+    expect(music.getTracksForSource).toHaveBeenCalledWith(SOURCE, 'classic', taste);
+    expect(fake.functions.invoke).not.toHaveBeenCalled();
+    expect(fake.rpc).toHaveBeenCalledWith('seed_match_rounds', expect.objectContaining({ p_match_id: 'm1' }));
   });
 
   it('modos que nao sao artist usam classic; survival usa o limite do classic', async () => {
     fake.functions.invoke.mockResolvedValue({ data: { ok: true }, error: null });
     await seedOnlineMatchRounds(makeMatch({ mode: 'survival', difficulty: 'easy' }), SOURCE);
     expect(fake.functions.invoke.mock.calls[0][1]).toMatchObject({
-      body: { mode: 'classic', limitMs: 15000 },
+      body: { mode: 'classic', limitMs: 10000 },
     });
 
     await seedOnlineMatchRounds(makeMatch({ mode: 'complete', difficulty: 'easy' }), SOURCE);
     expect(fake.functions.invoke.mock.calls[1][1]).toMatchObject({
-      body: { mode: 'classic', limitMs: 30000 },
+      body: { mode: 'classic', limitMs: 22000 },
     });
   });
 
@@ -608,7 +660,7 @@ describe('seedOnlineMatchRounds', () => {
           coverUrl: 'http://c1',
           kind: 'title',
           options: ['x', 'y'],
-          limitMs: 15000,
+          limitMs: 10000,
           correctAnswer: 'One',
           title: 'One',
           artistName: 'Artist 1',
@@ -621,7 +673,7 @@ describe('seedOnlineMatchRounds', () => {
           coverUrl: 'http://c2',
           kind: 'artist',
           options: ['x', 'y'],
-          limitMs: 15000,
+          limitMs: 10000,
           correctAnswer: 'Artist 2',
           title: 'Two',
           artistName: 'Artist 2',

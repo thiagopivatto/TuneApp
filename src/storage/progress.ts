@@ -184,3 +184,33 @@ export function recordGame(summary: GameSummary): GameRecordResult {
     levelAfter: levelFromScore(next.totalScore).level,
   };
 }
+
+export type TrackVote = 'like' | 'dislike';
+
+const VOTES_KEY = 'tuneapp.trackVotes.v1';
+
+function readTrackVotes(): Record<string, TrackVote> {
+  try {
+    const raw = localStorage.getItem(VOTES_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, TrackVote>;
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+export function loadTrackVote(trackId: string): TrackVote | null {
+  const vote = readTrackVotes()[trackId];
+  return vote === 'like' || vote === 'dislike' ? vote : null;
+}
+
+export function saveTrackVote(trackId: string, vote: TrackVote): void {
+  const votes = readTrackVotes();
+  votes[trackId] = vote;
+  try {
+    localStorage.setItem(VOTES_KEY, JSON.stringify(votes));
+  } catch {
+    // Armazenamento indisponivel: a curtida vale so nesta rodada.
+  }
+}

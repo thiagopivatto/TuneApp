@@ -48,6 +48,17 @@ vi.mock('../../src/services/music', () => ({
   shuffleArray: mocks.shuffleArray,
   getTrackDetails: mocks.getTrackDetails,
 }));
+vi.mock('../../src/context/AuthContext', () => ({
+  useAuth: () => ({
+    avatarUrl: '🎧',
+    profile: null,
+    ratings: {
+      duel_1v1: { tier: 0 },
+      doubles_2v2: { tier: 0 },
+      arena_ffa: { tier: 0 },
+    },
+  }),
+}));
 
 // Mantem as regras reais, mas permite forcar o limite de tempo (ramo defensivo limite 0).
 vi.mock('../../src/game/rules', async (importOriginal) => {
@@ -164,13 +175,22 @@ function renderGame({ settings, questions: qs, spares }: Setup = {}) {
 }
 
 const optionButton = (text: string): HTMLButtonElement => {
-  // O titulo tambem aparece no cartao de revelacao; as opcoes ficam dentro do grupo de respostas.
+  // O titulo tambem aparece na faixa de revelacao; as opcoes ficam dentro do grupo de respostas.
   const button = within(screen.getByRole('group')).getByText(text).closest('button');
   if (!button) throw new Error(`Botao da opcao "${text}" nao encontrado`);
   return button;
 };
 
 const powerUp = (label: string, count = 1) => screen.getByRole('button', { name: `${label}: ${count}` });
+
+/** Limite de tempo da rodada em segundos (aria-valuemax da barra de tempo). */
+const limitSeconds = () => screen.getByRole('progressbar', { name: 'limit' }).getAttribute('aria-valuemax');
+
+/** Pontos exibidos na revelacao (chip da faixa e chip flutuante). */
+const shownPoints = (points: number) => screen.getAllByText(`+${points}`);
+
+const nextIn = (seconds = 2) => screen.getByText(`Next song in ${seconds}s`);
+const resultsIn = (seconds = 2) => screen.getByText(`Results in ${seconds}s`);
 
 /** Responde (tecla) e avanca ate a proxima pergunta pelo avanco automatico. */
 async function answerAndAdvance(key = '1') {
@@ -187,7 +207,7 @@ describe('Game - contagem regressiva e preparo', () => {
     expect(within(overlay).getByText('Guess the song title from 4 options.')).toBeInTheDocument();
     expect(within(overlay).getByText('3')).toBeInTheDocument();
     expect(mocks.sound.playTickSound).toHaveBeenCalledTimes(1);
-    expect(mocks.sound.playTickSound).toHaveBeenLastCalledWith(70, false);
+    expect(mocks.sound.playTickSound).toHaveBeenLastCalledWith(100, false);
 
     await advance(900);
     expect(within(overlay).getByText('2')).toBeInTheDocument();
@@ -197,7 +217,7 @@ describe('Game - contagem regressiva e preparo', () => {
     await advance(900);
     expect(within(overlay).getByText('GO!')).toBeInTheDocument();
     expect(mocks.sound.playGoSound).toHaveBeenCalledTimes(1);
-    expect(mocks.sound.playGoSound).toHaveBeenCalledWith(70, false);
+    expect(mocks.sound.playGoSound).toHaveBeenCalledWith(100, false);
 
     await advance(450);
     await settle();
@@ -239,24 +259,25 @@ describe('Game - contagem regressiva e preparo', () => {
     expect(screen.getByText('Type the title and press Enter. Typos are forgiven!')).toBeInTheDocument();
     unmount();
     renderGame({ settings: { multiplayer: 'duel', playerNames: ['Alice', 'Bob'] } });
-    expect(screen.getByText('Player 1: A S D F · Player 2: J K L ;')).toBeInTheDocument();
+    expect(screen.getByText('Player 1: 1 2 3 4 · Player 2: 6 7 8 9')).toBeInTheDocument();
   });
 
-  it('com animacoes ativas desenha a onda (shockwave) a cada numero', () => {
+  it('com animacoes ativas desenha o anel animado a cada numero', () => {
     setReducedMotion(false);
-    const { container } = renderGame();
-    expect(container.querySelector('.shockwave')).not.toBeNull();
+    renderGame();
+    expect(screen.getByTestId('countdown-ring')).toBeInTheDocument();
   });
 
-  it('com reduced motion nao desenha a onda (shockwave)', () => {
-    const { container } = renderGame();
-    expect(container.querySelector('.shockwave')).toBeNull();
+  it('com reduced motion nao desenha o anel animado', () => {
+    renderGame();
+    expect(screen.queryByTestId('countdown-ring')).not.toBeInTheDocument();
   });
 
-  it('sem perguntas nao quebra e permanece sem prompt', async () => {
-    renderGame({ questions: [] });
+  it('sem perguntas nao quebra e permanece sem prompt nem capa', async () => {
+    const { container } = renderGame({ questions: [] });
     await startRound();
     expect(screen.queryByText('Which song is this?')).not.toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
     expect(mocks.audio.prepare).not.toHaveBeenCalled();
     expect(mocks.audio.warm).not.toHaveBeenCalled();
   });
@@ -264,7 +285,7 @@ describe('Game - contagem regressiva e preparo', () => {
   it('limite de tempo zero (dado defensivo) renderiza sem dividir por zero', () => {
     vi.mocked(getRoundTimeLimit).mockReturnValueOnce(0);
     renderGame();
-    expect(screen.getByText('/ 0.000s')).toBeInTheDocument();
+    expect(limitSeconds()).toBe('1');
   });
 });
 
@@ -272,20 +293,34 @@ describe('Game - tela da pergunta (classico)', () => {
   it('mostra cabecalho, prompt, opcoes com teclas 1-4, capa, timer e barra de power-ups', async () => {
     renderGame();
     await startRound();
-    expect(screen.getByText('Question 1 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Round 1/3')).toBeInTheDocument();
     expect(screen.getByText('Which song is this?')).toBeInTheDocument();
     ['Song 1', 'Wrong A1', 'Wrong B1', 'Wrong C1'].forEach((text, i) => {
       expect(within(optionButton(text)).getByText(String(i + 1))).toBeInTheDocument();
       expect(optionButton(text)).toBeEnabled();
     });
     expect(screen.getByRole('progressbar', { name: 'limit' })).toBeInTheDocument();
-    expect(screen.getByText('/ 10.000s')).toBeInTheDocument();
+    expect(limitSeconds()).toBe('10');
+    expect(screen.getByTestId('timer-seconds')).toHaveTextContent('10.000');
     expect(screen.getByRole('toolbar', { name: 'Power-ups' })).toBeInTheDocument();
     expect(screen.getByText('Score')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Quit' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Combo 0, x1')).toBeInTheDocument();
     // Faixa tocando: audio preparado e iniciado do comeco.
     expect(mocks.audio.prepare).toHaveBeenCalledWith('https://cdn.test/preview-1.mp3');
     expect(mocks.audio.play).toHaveBeenCalledWith(audios[0], true);
     expect(screen.getByTestId('visualizer')).toHaveAttribute('data-active', 'true');
+  });
+
+  it('o tempo restante em milissegundos acompanha o relogio e a capa fica menos desfocada', async () => {
+    const { container } = renderGame();
+    await startRound();
+    const blur = () => container.querySelector('img')!.style.filter;
+    expect(blur()).toBe('blur(24px)');
+    await advance(5100);
+    // O relogio anda de 16 em 16 ms e o quadro seguinte soma o trecho ate o frame.
+    expect(screen.getByTestId('timer-seconds')).toHaveTextContent('04.910');
+    expect(blur()).toBe('blur(18px)');
   });
 
   it('enquanto o audio prepara, as opcoes ficam desabilitadas e o timer mostra "Loading audio..."', async () => {
@@ -327,23 +362,39 @@ describe('Game - tela da pergunta (classico)', () => {
 
   it('resposta certa por clique: soma pontos, toca som, vibra e revela a faixa', async () => {
     Object.defineProperty(navigator, 'vibrate', { configurable: true, writable: true, value: vibrateMock });
-    renderGame();
+    const { container } = renderGame();
     await startRound();
     fireEvent.click(optionButton('Song 1'));
 
-    expect(mocks.sound.playCorrectSound).toHaveBeenCalledWith(70, false, 1);
+    expect(mocks.sound.playCorrectSound).toHaveBeenCalledWith(100, false, 1);
     expect(mocks.sound.playWrongSound).not.toHaveBeenCalled();
     expect(mocks.sound.playComboSound).not.toHaveBeenCalled(); // combo 1 nao sobe de nivel
     expect(vibrateMock).toHaveBeenCalledWith(40);
-    // Cartao de revelacao com reacao e pontos (300 = pontuacao maxima sem combo).
+    // Reacao sobre a capa e faixa compacta com resultado e pontos (300 = pontuacao maxima sem combo).
     expect(screen.getByText('Lightning fast! ⚡')).toBeInTheDocument();
-    expect(screen.getByText('+300 points')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Next/ })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Correct!' })).toHaveTextContent('✓');
+    expect(shownPoints(300).length).toBeGreaterThan(0);
+    expect(screen.getByTitle('Song 1 - Artist 1')).toHaveTextContent('Song 1');
+    expect(screen.getByText('Artist 1')).toBeInTheDocument();
+    expect(screen.getByText('Album 1')).toBeInTheDocument();
+    // Nao existe botao de proxima: a faixa mostra a barrinha com a contagem.
+    expect(nextIn()).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Next/ })).not.toBeInTheDocument();
+    // A capa fica nitida.
+    expect(container.querySelector('img')!.style.filter).toBe('blur(0px)');
     // Placar no cabecalho.
     expect(within(screen.getByText('Score').parentElement!).getByText('300')).toBeInTheDocument();
     // Opcao correta marcada.
     expect(optionButton('Song 1')).toBeDisabled();
     expect(within(optionButton('Song 1')).getByText('✓')).toBeInTheDocument();
+  });
+
+  it('a faixa de revelacao mostra album e ano dos detalhes carregados', async () => {
+    detailsFor = (id) => (id === 't1' ? makeDetails({ albumTitle: 'Album Oficial', year: 2001 }) : {});
+    renderGame();
+    await startRound();
+    press('1');
+    expect(screen.getByText('Album Oficial · 2001')).toBeInTheDocument();
   });
 
   it('resposta errada: toca som de erro, vibra em padrao e marca a opcao escolhida', async () => {
@@ -352,12 +403,16 @@ describe('Game - tela da pergunta (classico)', () => {
     await startRound();
     fireEvent.click(optionButton('Wrong A1'));
 
-    expect(mocks.sound.playWrongSound).toHaveBeenCalledWith(70, false);
+    expect(mocks.sound.playWrongSound).toHaveBeenCalledWith(100, false);
     expect(mocks.sound.playCorrectSound).not.toHaveBeenCalled();
     expect(vibrateMock).toHaveBeenCalledWith([80, 40, 80]);
     expect(screen.getByText('Oops! 😬')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: 'Wrong' })).toHaveTextContent('✗');
+    expect(optionButton('Wrong A1')).toHaveClass('bg-candy-red');
     expect(within(optionButton('Wrong A1')).getByText('✗')).toBeInTheDocument();
     expect(within(optionButton('Song 1')).getByText('✓')).toBeInTheDocument();
+    // As demais esmaecem.
+    expect(optionButton('Wrong B1')).toHaveClass('opacity-40');
   });
 
   it('resposta errada com animacoes ativas tambem funciona (tremor da tela)', async () => {
@@ -394,6 +449,7 @@ describe('Game - tela da pergunta (classico)', () => {
     await startRound();
     await advance(10100);
     expect(screen.getByText("Time's up! ⏰")).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: "Time's up!" })).toHaveTextContent('⏰');
     expect(mocks.sound.playWrongSound).toHaveBeenCalledTimes(1);
     expect(within(optionButton('Song 1')).getByText('✓')).toBeInTheDocument();
   });
@@ -434,18 +490,46 @@ describe('Game - tela da pergunta (classico)', () => {
   });
 });
 
-describe('Game - revelacao e avanco', () => {
-  it('avanca sozinho para a proxima pergunta apos o tempo de revelacao', async () => {
+describe('Game - revelacao e troca automatica de musica', () => {
+  it('a revelacao dura exatamente REVEAL_MS (2s) e a proxima musica entra sozinha', async () => {
     renderGame();
     await startRound();
     press('1');
-    await advance(REVEAL_MS - 100);
-    expect(screen.getByText('Question 1 of 3')).toBeInTheDocument();
-    await advance(200);
+    expect(REVEAL_MS).toBe(2000);
+    await advance(REVEAL_MS - 1);
+    expect(screen.getByText('Round 1/3')).toBeInTheDocument();
+    expect(nextIn(1)).toBeInTheDocument();
+    await advance(1);
     await settle();
-    expect(screen.getByText('Question 2 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Round 2/3')).toBeInTheDocument();
     expect(mocks.audio.prepare).toHaveBeenLastCalledWith('https://cdn.test/preview-2.mp3');
     expect(optionButton('Song 2')).toBeEnabled();
+    // A faixa de revelacao some e a pergunta volta.
+    expect(screen.queryByText(/Next song in/)).not.toBeInTheDocument();
+    expect(screen.getByText('Which song is this?')).toBeInTheDocument();
+  });
+
+  it('a barrinha de progresso "proxima em Ns" conta o tempo da revelacao', async () => {
+    renderGame();
+    await startRound();
+    press('1');
+    const bar = screen.getByTestId('reveal-progress');
+    expect(nextIn(2)).toBeInTheDocument();
+    expect(bar.style.width).toBe('100%');
+    await advance(1000);
+    expect(nextIn(1)).toBeInTheDocument();
+    expect(bar.style.width).toBe('50%');
+    expect(screen.getByText('↵')).toBeInTheDocument(); // Enter/Espaco pulam a espera
+  });
+
+  it('o tempo esgotado tambem troca de musica sozinho depois de 2s', async () => {
+    renderGame();
+    await startRound();
+    await advance(10100);
+    expect(screen.getByText("Time's up! ⏰")).toBeInTheDocument();
+    await advance(REVEAL_MS);
+    await settle();
+    expect(screen.getByText('Round 2/3')).toBeInTheDocument();
   });
 
   it('toca o som de revelacao ~120ms apos mostrar a resposta', async () => {
@@ -454,16 +538,16 @@ describe('Game - revelacao e avanco', () => {
     press('1');
     expect(mocks.sound.playRevealSound).not.toHaveBeenCalled();
     await advance(130);
-    expect(mocks.sound.playRevealSound).toHaveBeenCalledWith(70, false);
+    expect(mocks.sound.playRevealSound).toHaveBeenCalledWith(100, false);
   });
 
-  it('botao "Next" avanca imediatamente', async () => {
+  it('Enter pula a espera e vai direto para a proxima pergunta', async () => {
     renderGame();
     await startRound();
     press('1');
-    fireEvent.click(screen.getByRole('button', { name: /Next/ }));
+    press('Enter');
     await settle();
-    expect(screen.getByText('Question 2 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Round 2/3')).toBeInTheDocument();
   });
 
   it('Enter e Espaco na revelacao avancam; outras teclas e modificadores nao', async () => {
@@ -472,15 +556,15 @@ describe('Game - revelacao e avanco', () => {
     press('1');
     press('x'); // tecla qualquer
     press('Enter', { ctrlKey: true }); // com modificador
-    expect(screen.getByText('Question 1 of 5')).toBeInTheDocument();
+    expect(screen.getByText('Round 1/5')).toBeInTheDocument();
     press('Enter');
     await settle();
-    expect(screen.getByText('Question 2 of 5')).toBeInTheDocument();
+    expect(screen.getByText('Round 2/5')).toBeInTheDocument();
 
     press('1');
     press(' ');
     await settle();
-    expect(screen.getByText('Question 3 of 5')).toBeInTheDocument();
+    expect(screen.getByText('Round 3/5')).toBeInTheDocument();
   });
 
   it('na revelacao, Espaco dentro de um campo e ignorado, mas Enter avanca', async () => {
@@ -489,24 +573,25 @@ describe('Game - revelacao e avanco', () => {
     const input = screen.getByLabelText('Type the title...');
     fireEvent.change(input, { target: { value: 'Song 1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    expect(screen.getByRole('button', { name: /Next/ })).toBeInTheDocument();
+    expect(nextIn()).toBeInTheDocument();
 
     fireEvent.keyDown(input, { key: ' ' });
-    expect(screen.getByText('Question 1 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Round 1/3')).toBeInTheDocument();
     fireEvent.keyDown(input, { key: 'Enter' });
     await settle();
-    expect(screen.getByText('Question 2 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Round 2/3')).toBeInTheDocument();
   });
 
-  it('a ultima pergunta oferece "See results", faz fade-out do audio e chama onFinish uma vez', async () => {
+  it('a ultima pergunta indica "ver resultado", faz fade-out do audio e chama onFinish uma vez', async () => {
     detailsFor = (id) => makeDetails({ albumTitle: `Det ${id}` });
     const { onFinish, session } = renderGame({ questions: questions(1) });
     await startRound();
     press('1');
-    expect(screen.getByRole('button', { name: /See results/ })).toBeInTheDocument();
+    expect(resultsIn()).toBeInTheDocument();
+    expect(screen.queryByText(/Next song in/)).not.toBeInTheDocument();
     expect(onFinish).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: /See results/ }));
+    press('Enter'); // pula a espera
     await settle();
     expect(mocks.audio.stop).toHaveBeenCalledWith(audios[0], 350);
     expect(onFinish).toHaveBeenCalledTimes(1);
@@ -521,6 +606,15 @@ describe('Game - revelacao e avanco', () => {
     expect(summary.winnerId).toBeNull();
     // Mais renders depois do fim nao chamam onFinish de novo.
     await advance(REVEAL_MS * 2);
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it('na ultima pergunta o avanco automatico em 2s tambem chama onFinish', async () => {
+    const { onFinish } = renderGame({ questions: questions(1) });
+    await startRound();
+    press('1');
+    await advance(REVEAL_MS);
+    await settle();
     expect(onFinish).toHaveBeenCalledTimes(1);
   });
 
@@ -566,7 +660,7 @@ describe('Game - combos e efeitos', () => {
 
     expect(mocks.sound.playCorrectSound.mock.calls.map((c) => c[2])).toEqual([1, 2, 3, 4, 5, 6]);
     expect(mocks.sound.playComboSound.mock.calls.map((c) => c[2])).toEqual([2, 3, 4, 5, 6]);
-    expect(mocks.sound.playComboSound).toHaveBeenCalledWith(70, false, 6);
+    expect(mocks.sound.playComboSound).toHaveBeenCalledWith(100, false, 6);
 
     const summary = onFinish.mock.calls[0][0];
     expect(summary.history.map((h) => h.answers[0].points)).toEqual([300, 450, 600, 900, 1200, 1500]);
@@ -574,6 +668,14 @@ describe('Game - combos e efeitos', () => {
     expect(summary.perfect).toBe(true);
     expect(summary.perfectBonus).toBe(500);
     expect(summary.players[0].score).toBe(4950 + 500);
+  });
+
+  it('a faixa de revelacao mostra o combo e o multiplicador', async () => {
+    renderGame({ questions: questions(4) });
+    await startRound();
+    await answerAndAdvance('1');
+    press('1');
+    expect(screen.getByText('🔥 2 · x1.5')).toBeInTheDocument();
   });
 
   it('banner "COMBO xN!" aparece ao subir de nivel e some na pergunta seguinte', async () => {
@@ -603,7 +705,7 @@ describe('Game - combos e efeitos', () => {
     await answerAndAdvance('1');
     expect(screen.getByLabelText('Combo 3, x2')).toBeInTheDocument();
     expect(container.querySelector('.edge-glow')).not.toBeNull();
-    // As chamas ficam sobre a capa (so na pergunta, nao na revelacao).
+    // As chamas ficam sobre a capa.
     expect(container.querySelectorAll('.flame').length).toBeGreaterThan(0);
   });
 
@@ -634,10 +736,12 @@ describe('Game - combos e efeitos', () => {
     await advance(7500); // ~2,5s restantes => 3 segundos
     expect(mocks.sound.playHeartbeatSound).toHaveBeenCalledTimes(1);
     expect(container.querySelector('.vignette-danger')).not.toBeNull();
+    // A barra de tempo entra no nivel de perigo (vermelho e pulsando).
+    expect(container.querySelector('[data-level="danger"]')).not.toBeNull();
     await advance(1000);
     await advance(1000);
     expect(mocks.sound.playHeartbeatSound).toHaveBeenCalledTimes(3);
-    expect(mocks.sound.playHeartbeatSound).toHaveBeenCalledWith(70, false);
+    expect(mocks.sound.playHeartbeatSound).toHaveBeenCalledWith(100, false);
   });
 
   it('reduced motion nao mostra a vinheta de perigo, mesmo com pouco tempo', async () => {
@@ -648,15 +752,19 @@ describe('Game - combos e efeitos', () => {
   });
 
   it('flash verde/vermelho do resultado acompanha o acerto/erro', async () => {
+    const flash = (container: HTMLElement, color: string) =>
+      container.querySelector(`.pointer-events-none.fixed.inset-0.z-20.${color}`);
     const { container, unmount } = renderGame();
     await startRound();
+    expect(flash(container, 'bg-candy-green')).toBeNull();
     press('1');
-    expect(container.querySelector('.bg-\\[\\#2fd27a\\]')).not.toBeNull();
+    expect(flash(container, 'bg-candy-green')).not.toBeNull();
+    expect(flash(container, 'bg-candy-red')).toBeNull();
     unmount();
     const second = renderGame();
     await startRound();
     press('2');
-    expect(second.container.querySelector('.bg-\\[\\#ff3d3d\\]')).not.toBeNull();
+    expect(flash(second.container, 'bg-candy-red')).not.toBeNull();
   });
 });
 
@@ -682,7 +790,7 @@ describe('Game - power-ups (solo)', () => {
     press('Q');
     expect(powerUp('50/50', 0)).toBeDisabled();
     press('e');
-    expect(screen.getByText('/ 15.000s')).toBeInTheDocument();
+    expect(limitSeconds()).toBe('15');
     press('R');
     expect(powerUp('x2', 0)).toBeDisabled();
   });
@@ -697,7 +805,7 @@ describe('Game - power-ups (solo)', () => {
     expect(mocks.audio.prepare).toHaveBeenLastCalledWith('https://cdn.test/preview-9.mp3');
     expect(powerUp('Skip', 0)).toBeDisabled();
     // Numero da pergunta nao muda.
-    expect(screen.getByText('Question 1 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Round 1/3')).toBeInTheDocument();
   });
 
   it('pular fica indisponivel sem perguntas reserva (botao e tecla)', async () => {
@@ -712,9 +820,9 @@ describe('Game - power-ups (solo)', () => {
   it('+5s aumenta o limite de tempo e consome o power-up', async () => {
     renderGame();
     await startRound();
-    expect(screen.getByText('/ 10.000s')).toBeInTheDocument();
+    expect(limitSeconds()).toBe('10');
     fireEvent.click(powerUp('+5s'));
-    expect(screen.getByText('/ 15.000s')).toBeInTheDocument();
+    expect(limitSeconds()).toBe('15');
     expect(powerUp('+5s', 0)).toBeDisabled();
   });
 
@@ -722,18 +830,19 @@ describe('Game - power-ups (solo)', () => {
     renderGame();
     await startRound();
     press('e'); // usa o unico +5s
-    expect(screen.getByText('/ 15.000s')).toBeInTheDocument();
+    expect(limitSeconds()).toBe('15');
     press('e'); // sem estoque: disponivel mas contagem 0
-    expect(screen.getByText('/ 15.000s')).toBeInTheDocument();
+    expect(limitSeconds()).toBe('15');
   });
 
   it('x2 dobra os pontos do proximo acerto e fica marcado como ativo', async () => {
     renderGame();
     await startRound();
     fireEvent.click(powerUp('x2'));
-    expect(powerUp('x2', 0).className).toContain('border-[#ffd166]');
+    expect(powerUp('x2', 0)).toHaveAttribute('aria-pressed', 'true');
+    expect(powerUp('x2', 0)).toHaveClass('ring-candy-yellow');
     fireEvent.click(optionButton('Song 1'));
-    expect(screen.getByText('+600 points')).toBeInTheDocument();
+    expect(shownPoints(600).length).toBeGreaterThan(0);
   });
 
   it('x2 + erro aplica penalidade (nao fica negativo)', async () => {
@@ -841,7 +950,7 @@ describe('Game - teclado e pausa', () => {
   it('botao do cabecalho abre a confirmacao; "Quit" para o audio e chama onQuit', async () => {
     const { onQuit } = renderGame();
     await startRound();
-    fireEvent.click(screen.getByRole('button', { name: /← Quit/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Quit' }));
     const dialog = screen.getByRole('dialog');
     expect(onQuit).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Quit' }));
@@ -855,11 +964,11 @@ describe('Game - teclado e pausa', () => {
     press('1');
     press('Escape');
     await advance(REVEAL_MS * 2);
-    expect(screen.getByText('Question 1 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Round 1/3')).toBeInTheDocument();
     press('Escape'); // fecha
     await advance(REVEAL_MS + 100);
     await settle();
-    expect(screen.getByText('Question 2 of 3')).toBeInTheDocument();
+    expect(screen.getByText('Round 2/3')).toBeInTheDocument();
   });
 
   it('Esc depois do fim do jogo nao abre o dialogo', async () => {
@@ -929,7 +1038,6 @@ describe('Game - artista e complete', () => {
     renderGame({ settings: { mode: 'artist' }, questions: qs });
     await startRound();
     expect(screen.getByText('Who is the artist?')).toBeInTheDocument();
-    expect(screen.getByText('Guess the Artist')).toBeInTheDocument();
     fireEvent.click(optionButton('Artist 1'));
     expect(mocks.sound.playCorrectSound).toHaveBeenCalledTimes(1);
   });
@@ -938,10 +1046,11 @@ describe('Game - artista e complete', () => {
     renderGame({ settings: { mode: 'complete' }, questions: questions(2, 'complete') });
     await startRound();
     expect(screen.getByText('Complete the song title')).toBeInTheDocument();
-    expect(screen.queryByRole('group')).not.toBeInTheDocument(); // sem opcoes
+    expect(screen.queryByText(/^Wrong/)).not.toBeInTheDocument(); // sem opcoes
     fireEvent.change(screen.getByLabelText('Type the title...'), { target: { value: 'song 1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    expect(screen.getByText('+450 points')).toBeInTheDocument();
+    expect(shownPoints(450).length).toBeGreaterThan(0);
+    expect(nextIn()).toBeInTheDocument();
   });
 
   it('complete: tentativa errada consome uma chance, limpa o campo e a proxima certa vale menos', async () => {
@@ -952,16 +1061,17 @@ describe('Game - artista e complete', () => {
 
     fireEvent.change(input, { target: { value: 'completamente errado' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    expect(mocks.sound.playWrongSound).toHaveBeenCalledWith(70, false);
+    expect(mocks.sound.playWrongSound).toHaveBeenCalledWith(100, false);
     expect(vibrateMock).toHaveBeenCalledWith(60);
     expect(screen.getByText(/Not quite, try again!/)).toBeInTheDocument();
+    expect(screen.getAllByTestId('attempt-heart')[0]).toHaveClass('opacity-30');
     expect(input.value).toBe('');
     // Ainda na pergunta.
     expect(screen.getByText('Complete the song title')).toBeInTheDocument();
 
     fireEvent.change(input, { target: { value: 'Song 1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    expect(screen.getByText('+338 points')).toBeInTheDocument(); // 300 * 1.5 * 0.75
+    expect(shownPoints(338).length).toBeGreaterThan(0); // 300 * 1.5 * 0.75
   });
 
   it('complete: 3 erros encerram a rodada como erro', async () => {
@@ -974,7 +1084,8 @@ describe('Game - artista e complete', () => {
     }
     expect(screen.getByText('Oops! 😬')).toBeInTheDocument();
     expect(mocks.sound.playWrongSound).toHaveBeenCalledTimes(3); // 2 tentativas + resposta final
-    fireEvent.click(screen.getByRole('button', { name: /See results/ }));
+    expect(resultsIn()).toBeInTheDocument();
+    press('Enter');
     await settle();
     const summary = onFinish.mock.calls[0][0];
     expect(summary.players[0]).toMatchObject({ correct: 0, wrong: 1, score: 0 });
@@ -994,7 +1105,7 @@ describe('Game - artista e complete', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
     await advance(REVEAL_MS);
     await settle();
-    expect(screen.getByText('Question 2 of 2')).toBeInTheDocument();
+    expect(screen.getByText('Round 2/2')).toBeInTheDocument();
     expect(screen.queryByText(/Not quite, try again!/)).not.toBeInTheDocument();
   });
 });
@@ -1013,7 +1124,7 @@ describe('Game - trechos crescentes (snippets)', () => {
     renderGame({ settings: { mode: 'snippets' } });
     await startRound();
     press('1');
-    expect(screen.getByText('+600 points')).toBeInTheDocument();
+    expect(shownPoints(600).length).toBeGreaterThan(0);
     // A dica some depois de responder.
     expect(screen.queryByText('The earlier you guess, the more points you get.')).not.toBeInTheDocument();
   });
@@ -1026,12 +1137,12 @@ describe('Game - sobrevivencia', () => {
     expect(screen.getByText('Round 1')).toBeInTheDocument();
     const hearts = () => screen.getByLabelText(/^Lives: /);
     expect(hearts()).toHaveAttribute('aria-label', 'Lives: 3');
-    expect(hearts().querySelectorAll('span.opacity-25')).toHaveLength(0);
+    expect(hearts().querySelectorAll('span.opacity-30')).toHaveLength(0);
 
     press('2'); // erro 1
     expect(hearts()).toHaveAttribute('aria-label', 'Lives: 2');
     expect(hearts().querySelectorAll('span')).toHaveLength(3);
-    expect(hearts().querySelectorAll('span.opacity-25')).toHaveLength(1);
+    expect(hearts().querySelectorAll('span.opacity-30')).toHaveLength(1);
     await advance(REVEAL_MS);
     await settle();
     expect(screen.getByText('Round 2')).toBeInTheDocument();
@@ -1040,8 +1151,9 @@ describe('Game - sobrevivencia', () => {
     expect(hearts()).toHaveAttribute('aria-label', 'Lives: 1');
     press('2'); // erro 3 -> 0 vidas
     expect(hearts()).toHaveAttribute('aria-label', 'Lives: 0');
-    // Em sobrevivencia o botao nunca vira "See results".
-    expect(screen.getByRole('button', { name: /Next/ })).toBeInTheDocument();
+    // Em sobrevivencia a faixa nunca vira "ver resultado".
+    expect(nextIn()).toBeInTheDocument();
+    expect(screen.queryByText(/Results in/)).not.toBeInTheDocument();
     await advance(REVEAL_MS);
     await settle();
     expect(onFinish).toHaveBeenCalledTimes(1);
@@ -1077,6 +1189,16 @@ describe('Game - multijogador por turnos', () => {
     expect(screen.getByText("Alice's turn")).toBeInTheDocument();
   });
 
+  it('a revelacao mostra o resultado de quem respondeu na vez', async () => {
+    renderGame({ settings: turns, questions: questions(2) });
+    await startRound();
+    press('1');
+    const list = screen.getByRole('list');
+    expect(within(list).getByText('Alice')).toBeInTheDocument();
+    expect(list).toHaveTextContent('✓ +300');
+    expect(screen.getByRole('img', { name: 'Correct!' })).toBeInTheDocument();
+  });
+
   it('a resposta e atribuida ao jogador da vez e os pontos vao para ele', async () => {
     const { onFinish } = renderGame({ settings: turns, questions: questions(2) });
     await startRound();
@@ -1106,7 +1228,8 @@ describe('Game - multijogador por turnos', () => {
     const { onFinish } = renderGame({ settings: turns, questions: questions(1) });
     await startRound();
     await advance(10100);
-    fireEvent.click(screen.getByRole('button', { name: /See results/ }));
+    expect(resultsIn()).toBeInTheDocument();
+    press('Enter');
     await settle();
     const summary = onFinish.mock.calls[0][0];
     expect(summary.history[0].answers).toHaveLength(1);
@@ -1150,12 +1273,12 @@ describe('Game - duelo', () => {
     renderGame({ settings: duel });
     await startRound();
     expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
-    expect(screen.getByText('Player 1: A S D F · Player 2: J K L ;')).toBeInTheDocument();
+    expect(screen.getByText('Player 1: 1 2 3 4 · Player 2: 6 7 8 9')).toBeInTheDocument();
     const first = optionButton('Song 1');
-    expect(within(first).getByText('A')).toBeInTheDocument();
-    expect(within(first).getByText('J')).toBeInTheDocument();
-    expect(within(optionButton('Wrong C1')).getByText('F')).toBeInTheDocument();
-    expect(within(optionButton('Wrong C1')).getByText(';')).toBeInTheDocument();
+    expect(within(first).getByText('1')).toBeInTheDocument();
+    expect(within(first).getByText('6')).toBeInTheDocument();
+    expect(within(optionButton('Wrong C1')).getByText('4')).toBeInTheDocument();
+    expect(within(optionButton('Wrong C1')).getByText('9')).toBeInTheDocument();
     // Atalhos de power-up nao existem no duelo.
     press('q');
     press('e');
@@ -1165,10 +1288,13 @@ describe('Game - duelo', () => {
   it('acerto de um jogador encerra a rodada imediatamente', async () => {
     const { onFinish } = renderGame({ settings: duel, questions: questions(1) });
     await startRound();
-    press('j'); // Bob (J = opcao 1)
-    expect(screen.getByRole('button', { name: /See results/ })).toBeInTheDocument();
-    expect(screen.queryByText('Player 1: A S D F · Player 2: J K L ;')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /See results/ }));
+    press('6'); // Bob (6 = opcao 1)
+    expect(resultsIn()).toBeInTheDocument();
+    expect(screen.queryByText('Player 1: 1 2 3 4 · Player 2: 6 7 8 9')).not.toBeInTheDocument();
+    // Duelo nao tem selo/reacao unicos.
+    expect(screen.queryByRole('img', { name: 'Correct!' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Lightning fast! ⚡')).not.toBeInTheDocument();
+    press('Enter');
     await settle();
     const summary = onFinish.mock.calls[0][0];
     expect(summary.history[0].answers).toHaveLength(1);
@@ -1180,15 +1306,15 @@ describe('Game - duelo', () => {
   it('erro de um jogador mantem a pergunta aberta ate o outro responder', async () => {
     const { onFinish } = renderGame({ settings: duel, questions: questions(1) });
     await startRound();
-    press('s'); // Alice erra (opcao 2)
+    press('2'); // Alice erra (opcao 2)
     expect(screen.getByText('Which song is this?')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /See results/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Results in/)).not.toBeInTheDocument();
     // Alice nao pode responder de novo.
-    press('a');
+    press('1');
     expect(mocks.sound.playCorrectSound).not.toHaveBeenCalled();
-    press('l'); // Bob erra tambem (opcao 3)
-    expect(screen.getByRole('button', { name: /See results/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /See results/ }));
+    press('8'); // Bob erra tambem (opcao 3)
+    expect(resultsIn()).toBeInTheDocument();
+    press('Enter');
     await settle();
     const summary = onFinish.mock.calls[0][0];
     expect(summary.history[0].answers.map((a) => [a.playerId, a.correct])).toEqual([
@@ -1203,7 +1329,7 @@ describe('Game - duelo', () => {
     await startRound();
     fireEvent.click(optionButton('Wrong A1')); // jogador 1
     fireEvent.click(optionButton('Wrong B1')); // jogador 2
-    expect(screen.getByRole('button', { name: /See results/ })).toBeInTheDocument();
+    expect(resultsIn()).toBeInTheDocument();
     // Etiquetas dos jogadores nas opcoes escolhidas.
     expect(within(optionButton('Wrong A1')).getByText('Alice')).toBeInTheDocument();
     expect(within(optionButton('Wrong B1')).getByText('Bob')).toBeInTheDocument();
@@ -1213,24 +1339,25 @@ describe('Game - duelo', () => {
     const short = { ...makeQuestion(1), options: ['Song 1', 'Wrong A1'] };
     renderGame({ settings: duel, questions: [short] });
     await startRound();
-    press('f'); // opcao 4 inexistente (jogador 1)
-    press(';'); // opcao 4 inexistente (jogador 2)
+    press('4'); // opcao 4 inexistente (jogador 1)
+    press('9'); // opcao 4 inexistente (jogador 2)
     press('z');
     expect(mocks.sound.playCorrectSound).not.toHaveBeenCalled();
     expect(mocks.sound.playWrongSound).not.toHaveBeenCalled();
-    press('k'); // jogador 2 - opcao 2 existe
+    press('7'); // jogador 2 - opcao 2 existe
     expect(mocks.sound.playWrongSound).toHaveBeenCalledTimes(1);
   });
 
   it('timeout penaliza todos que ainda nao responderam e zera os combos', async () => {
     const { onFinish } = renderGame({ settings: duel, questions: questions(2) });
     await startRound();
-    press('a'); // Alice acerta
+    press('1'); // Alice acerta
     await advance(REVEAL_MS);
     await settle();
-    press('s'); // Alice erra
+    press('2'); // Alice erra
     await advance(10100); // Bob estoura o tempo
-    fireEvent.click(screen.getByRole('button', { name: /See results/ }));
+    expect(resultsIn()).toBeInTheDocument();
+    press('Enter');
     await settle();
     const summary = onFinish.mock.calls[0][0];
     expect(summary.history[1].answers.map((a) => [a.playerId, a.timedOut])).toEqual([
@@ -1243,20 +1370,33 @@ describe('Game - duelo', () => {
   it('revelacao do duelo lista cada jogador (sem texto de reacao unica)', async () => {
     renderGame({ settings: duel, questions: questions(1) });
     await startRound();
-    press('s');
-    press('l');
+    press('2');
+    press('8');
     expect(screen.queryByText('Oops! 😬')).not.toBeInTheDocument();
     const list = screen.getByRole('list');
     expect(within(list).getByText('Alice')).toBeInTheDocument();
     expect(within(list).getByText('Bob')).toBeInTheDocument();
   });
 
-  it('o primeiro jogador usa A-S-D-F e o segundo J-K-L-;', async () => {
+  it('o placar mostra os dois cartoes (rosa e azul) com quem ja respondeu', async () => {
     renderGame({ settings: duel, questions: questions(1) });
     await startRound();
-    press('d'); // Alice - opcao 3 (Wrong B1)
+    const alice = screen.getByText('Alice').closest('div.rounded-2xl')!;
+    const bob = screen.getByText('Bob').closest('div.rounded-2xl')!;
+    expect(alice).toHaveClass('bg-candy-pink');
+    expect(bob).toHaveClass('bg-candy-blue');
+    press('2'); // Alice erra
+    expect(within(alice as HTMLElement).getByText('✗')).toBeInTheDocument();
+    expect(alice).not.toHaveClass('ring-4');
+    expect(bob).toHaveClass('ring-4');
+  });
+
+  it('o primeiro jogador usa 1-2-3-4 e o segundo 6-7-8-9', async () => {
+    renderGame({ settings: duel, questions: questions(1) });
+    await startRound();
+    press('3'); // Alice - opcao 3 (Wrong B1)
     expect(within(optionButton('Wrong B1')).getByText('Alice')).toBeInTheDocument();
-    press(';'); // Bob - opcao 4 (Wrong C1)
+    press('9'); // Bob - opcao 4 (Wrong C1)
     expect(within(optionButton('Wrong C1')).getByText('Bob')).toBeInTheDocument();
   });
 });

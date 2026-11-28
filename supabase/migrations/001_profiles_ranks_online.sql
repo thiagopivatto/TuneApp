@@ -96,6 +96,7 @@ create table if not exists public.matchmaking_queue (
   title_id text not null default 'rookie_listener',
   is_guest boolean not null default false,
   playlist text not null check (playlist in ('duel_1v1', 'doubles_2v2', 'arena_ffa', 'casual')),
+  mode text not null default 'classic',
   regions text[] not null default array['SA'],
   mmr integer not null default 600,
   taste_candidates jsonb not null default '[]'::jsonb,
@@ -114,6 +115,8 @@ create table if not exists public.matches (
   mode text not null default 'classic',
   difficulty text not null default 'medium',
   questions_count integer not null default 10,
+  max_players integer not null default 6,
+  listed boolean not null default false,
   theme_candidates jsonb not null default '[]'::jsonb,
   theme_votes jsonb not null default '{}'::jsonb,
   selected_source jsonb,
@@ -401,7 +404,10 @@ create or replace function public.create_private_room(
   p_mode text default 'classic',
   p_difficulty text default 'medium',
   p_questions_count int default 10,
-  p_taste jsonb default '[]'::jsonb
+  p_taste jsonb default '[]'::jsonb,
+  p_max_players int default 6,
+  p_listed boolean default false,
+  p_playlist text default 'private'
 )
 returns uuid
 language plpgsql
@@ -429,15 +435,26 @@ begin
   end if;
 
   insert into public.matches (
-    code, playlist, is_ranked, region, host_actor_key, status, mode, difficulty, questions_count, theme_candidates
+    code, playlist, is_ranked, region, host_actor_key, status, mode, difficulty, questions_count, max_players, listed, theme_candidates
   )
   values (
-    v_code, 'private', false, coalesce(p_region, 'SA'), p_actor_key, 'lobby', p_mode, p_difficulty, p_questions_count, v_candidates
+    v_code,
+    case when p_playlist = 'casual' then 'casual' else 'private' end,
+    false,
+    coalesce(p_region, 'SA'),
+    p_actor_key,
+    'lobby',
+    p_mode,
+    p_difficulty,
+    p_questions_count,
+    least(10, greatest(2, coalesce(p_max_players, 6))),
+    coalesce(p_listed, false),
+    v_candidates
   )
   returning id into v_match_id;
 
   insert into public.match_players (match_id, actor_key, user_id, display_name, avatar_url, title_id, team, ready)
-  values (v_match_id, p_actor_key, v_uid, p_display_name, p_avatar_url, p_title_id, 0, true);
+  values (v_match_id, p_actor_key, v_uid, p_display_name, p_avatar_url, p_title_id, 0, false);
 
   return v_match_id;
 end;
@@ -472,12 +489,12 @@ begin
   end if;
 
   select count(*) into v_count from public.match_players where match_id = v_match.id;
-  if v_count >= 6 and not exists (select 1 from public.match_players where match_id = v_match.id and actor_key = p_actor_key) then
+  if v_count >= coalesce(v_match.max_players, 6) and not exists (select 1 from public.match_players where match_id = v_match.id and actor_key = p_actor_key) then
     raise exception 'ROOM_FULL';
   end if;
 
   insert into public.match_players (match_id, actor_key, user_id, display_name, avatar_url, title_id, team, ready)
-  values (v_match.id, p_actor_key, v_uid, p_display_name, p_avatar_url, p_title_id, (v_count % 2)::smallint, true)
+  values (v_match.id, p_actor_key, v_uid, p_display_name, p_avatar_url, p_title_id, (v_count % 2)::smallint, false)
   on conflict (match_id, actor_key) do update set display_name = excluded.display_name;
 
   return v_match.id;
@@ -491,7 +508,8 @@ create or replace function public.find_or_enqueue_match(
   p_title_id text,
   p_playlist text,
   p_regions text[],
-  p_taste jsonb default '[]'::jsonb
+  p_taste jsonb default '[]'::jsonb,
+  p_mode text default 'classic'
 )
 returns uuid
 language plpgsql
@@ -513,6 +531,12 @@ declare
   v_selected_keys text[] := array[]::text[];
   v_candidates jsonb := '[]'::jsonb;
   v_idx int := 0;
+  v_mode text := case when p_mode in ('classic', 'artist', 'year', 'marathon') then p_mode else 'classic' end;
+  v_questions int := case when v_mode = 'marathon' then 24 else 10 end;
+  v_difficulty text := 'medium';
+  v_band int := 0;
+  v_peer_tier int;
+  v_peer_level int;
 begin
   if v_ranked and v_uid is null then
     raise exception 'AUTH_REQUIRED_FOR_RANKED';
@@ -538,20 +562,21 @@ begin
   end if;
 
   insert into public.matchmaking_queue (
-    actor_key, user_id, display_name, avatar_url, title_id, is_guest, playlist, regions, mmr, taste_candidates, matched_match_id, enqueued_at
+    actor_key, user_id, display_name, avatar_url, title_id, is_guest, playlist, mode, regions, mmr, taste_candidates, matched_match_id, enqueued_at
   )
   values (
-    p_actor_key, v_uid, p_display_name, p_avatar_url, p_title_id, (v_uid is null), p_playlist, p_regions, v_mmr, coalesce(p_taste, '[]'::jsonb), null, now()
+    p_actor_key, v_uid, p_display_name, p_avatar_url, p_title_id, (v_uid is null), p_playlist, v_mode, p_regions, v_mmr, coalesce(p_taste, '[]'::jsonb), null, now()
   )
   on conflict (actor_key) do update set
     playlist = excluded.playlist,
+    mode = excluded.mode,
     regions = excluded.regions,
     mmr = excluded.mmr,
     taste_candidates = excluded.taste_candidates;
 
   v_needed := case
     when p_playlist = 'doubles_2v2' then 4
-    when p_playlist = 'arena_ffa' then 3
+    when p_playlist = 'arena_ffa' then 2
     else 2
   end;
 
@@ -560,6 +585,7 @@ begin
     select actor_key, enqueued_at
     from public.matchmaking_queue
     where playlist = p_playlist
+      and mode = v_mode
       and matched_match_id is null
       and regions && p_regions
       and (
@@ -567,7 +593,7 @@ begin
         or abs(mmr - v_mmr) <= (120 + extract(epoch from (now() - enqueued_at))::int * 15)
       )
     order by enqueued_at asc
-    limit case when p_playlist = 'arena_ffa' then 6 else v_needed end
+    limit case when p_playlist = 'arena_ffa' then 10 else v_needed end
     for update skip locked
   ) q;
 
@@ -577,6 +603,33 @@ begin
 
   v_code := public.generate_short_code(6);
   v_region := coalesce(p_regions[1], 'SA');
+
+  if p_playlist = 'duel_1v1' then
+    for v_peers in
+      select mq.user_id
+      from public.matchmaking_queue mq
+      where mq.actor_key = any(v_selected_keys)
+    loop
+      v_peer_tier := 0;
+      v_peer_level := 1;
+      if v_peers.user_id is not null then
+        select coalesce(pr.tier, 0) into v_peer_tier
+        from public.player_ratings pr
+        where pr.user_id = v_peers.user_id and pr.playlist = 'duel_1v1' and pr.season = 1;
+        select coalesce(pf.level, 1) into v_peer_level
+        from public.profiles pf
+        where pf.id = v_peers.user_id;
+      end if;
+      v_peer_tier := coalesce(v_peer_tier, 0);
+      v_peer_level := coalesce(v_peer_level, 1);
+      if v_peer_tier > 10 or v_peer_level > 15 then
+        v_band := greatest(v_band, 2);
+      elsif v_peer_tier > 3 or v_peer_level > 5 then
+        v_band := greatest(v_band, 1);
+      end if;
+    end loop;
+    v_difficulty := case v_band when 2 then 'hard' when 1 then 'medium' else 'easy' end;
+  end if;
 
   -- Monta 3 opcoes de tema combinando gostos dos jogadores + hits neutros
   select jsonb_agg(elem) into v_candidates
@@ -600,11 +653,17 @@ begin
     order by ord limit 3
   ) top3;
 
+  if p_playlist = 'duel_1v1' then
+    v_candidates := jsonb_build_array(
+      jsonb_build_object('id', '0', 'type', 'chart', 'name', 'Top Hits', 'emoji', '🔝')
+    );
+  end if;
+
   insert into public.matches (
-    code, playlist, is_ranked, region, host_actor_key, status, mode, difficulty, questions_count, theme_candidates
+    code, playlist, is_ranked, region, host_actor_key, status, mode, difficulty, questions_count, max_players, listed, theme_candidates
   )
   values (
-    v_code, p_playlist, v_ranked, v_region, v_selected_keys[1], 'voting', 'classic', 'medium', 10, v_candidates
+    v_code, p_playlist, v_ranked, v_region, v_selected_keys[1], 'voting', v_mode, v_difficulty, v_questions, 2, false, v_candidates
   )
   returning id into v_match_id;
 
@@ -959,7 +1018,12 @@ begin
       where match_id = p_match_id;
     else
       with ranked_p as (
-        select actor_key, rank() over (order by score desc, coalesce(fastest_ms, 999999) asc) as rnk
+        select actor_key, rank() over (
+          order by
+            case when v_match.mode = 'marathon' then correct else score end desc,
+            score desc,
+            coalesce(fastest_ms, 999999) asc
+        ) as rnk
         from public.match_players
         where match_id = p_match_id
       )
@@ -1110,4 +1174,41 @@ begin
 
   return v_players_out;
 end;
+$$;
+
+-- Salas casual listadas enquanto o lobby ainda tem vaga.
+create or replace function public.list_open_rooms()
+returns table (
+  id uuid,
+  code text,
+  host_name text,
+  mode text,
+  difficulty text,
+  questions_count int,
+  max_players int,
+  player_count int
+)
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select
+    m.id,
+    m.code,
+    coalesce(
+      (select p.display_name from public.match_players p where p.match_id = m.id and p.actor_key = m.host_actor_key limit 1),
+      'Host'
+    ),
+    m.mode,
+    m.difficulty,
+    m.questions_count,
+    m.max_players,
+    (select count(*)::int from public.match_players p where p.match_id = m.id)
+  from public.matches m
+  where m.listed
+    and m.status in ('lobby', 'voting')
+    and (select count(*) from public.match_players p where p.match_id = m.id) < m.max_players
+  order by m.created_at desc
+  limit 20;
 $$;

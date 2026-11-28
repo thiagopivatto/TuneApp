@@ -13,9 +13,12 @@ const PIXELS: Record<NonNullable<Props['size']>, number> = {
   lg: 68,
 };
 
+/** Cor "ink" do tema (contorno escuro dos cartoes). */
+const INK = '#1d1147';
+
 /**
  * Brasao vetorial inspirado nos tiers do Rocket League:
- * escudo geometrico, chevrons/estrelas para I-II-III, asas laterais em Champion+ e coroa neon em SSL.
+ * escudo geometrico, chevrons/estrelas para I-II-III, asas laterais em Champion+ e coroa rosa em SSL.
  */
 export default function RankEmblem({ tier, size = 'md', className = '' }: Props) {
   const info = getTierInfo(tier);
@@ -32,7 +35,7 @@ export default function RankEmblem({ tier, size = 'md', className = '' }: Props)
       viewBox="0 0 64 64"
       aria-hidden="true"
       className={`shrink-0 select-none ${className}`}
-      style={{ filter: `drop-shadow(0 0 6px ${info.glowColor})` }}
+      style={{ filter: `drop-shadow(0 2px 0 ${INK}) drop-shadow(0 0 4px ${info.glowColor})` }}
     >
       <defs>
         <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -58,7 +61,7 @@ export default function RankEmblem({ tier, size = 'md', className = '' }: Props)
       {/* Escudo externo */}
       <polygon
         points="32,5 52,14 48,41 32,58 16,41 12,14"
-        fill="#0b1020"
+        fill={INK}
         stroke={`url(#${gradId})`}
         strokeWidth="3.2"
       />
@@ -87,7 +90,7 @@ export default function RankEmblem({ tier, size = 'md', className = '' }: Props)
           fill={info.secondaryColor}
           fontSize="20"
           fontWeight="800"
-          fontFamily="Outfit, sans-serif"
+          fontFamily="Fredoka, sans-serif"
         >
           ?
         </text>

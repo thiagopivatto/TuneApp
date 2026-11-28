@@ -1,14 +1,17 @@
 ﻿import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from 'framer-motion';
+import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
+import { loadProgress, loadTrackVote, saveTrackVote, type TrackVote } from '../storage/progress';
+import PlayerMark from './game/PlayerMark';
 import { useVolume } from '../context/VolumeContext';
 import { audioEngine } from '../audio/audioEngine';
 import { unlockAudio } from '../audio/context';
-import { PowerUpType } from '../types/game';
+import { PowerUpType, QuestionKind, Source } from '../types/game';
 import { createInitialState, gameReducer } from '../game/gameReducer';
 import { useRound } from '../game/useRound';
 import { GameSession, GameSummary, buildSummary } from '../game/summary';
-import { MAX_COMBO_STREAK, COMBO_MULTIPLIERS } from '../game/scoring';
+import { MAX_COMBO_STREAK, COMBO_MULTIPLIERS, levelFromScore } from '../game/scoring';
 import { MAX_COMPLETE_ATTEMPTS, REVEAL_MS } from '../game/rules';
 import { useTrackDetails } from '../game/useTrackDetails';
 import { useAnimatedNumber } from '../game/useCountUp';
@@ -23,12 +26,18 @@ import {
   playTickSound,
   playWrongSound,
 } from '../utils/sound';
-import AudioVisualizer from './game/AudioVisualizer';
 import AnswerOptions from './game/AnswerOptions';
+import AudioBlockedOverlay from './game/AudioBlockedOverlay';
 import ComboBadge from './game/ComboBadge';
 import Confetti from './game/Confetti';
+import CountdownOverlay from './game/CountdownOverlay';
+import CoverArt from './game/CoverArt';
 import FloatingPoints from './game/FloatingPoints';
+import HudPill from './game/HudPill';
 import PowerUpBar, { POWER_UP_KEYS } from './game/PowerUpBar';
+import QuitButton from './game/QuitButton';
+import QuitDialog from './game/QuitDialog';
+import ReactionToast from './game/ReactionToast';
 import Scoreboard from './game/Scoreboard';
 import TimerBar from './game/TimerBar';
 import TitleInput from './game/TitleInput';
@@ -43,14 +52,15 @@ interface Props {
 }
 
 const DUEL_KEYS = [
-  ['a', 's', 'd', 'f'],
-  ['j', 'k', 'l', ';'],
+  ['1', '2', '3', '4'],
+  ['6', '7', '8', '9'],
 ];
 
-const PROMPT_KEYS: Record<'title' | 'artist' | 'complete', TranslationKey> = {
+const PROMPT_KEYS: Record<QuestionKind, TranslationKey> = {
   title: 'qTitle',
   artist: 'qArtist',
   complete: 'qComplete',
+  year: 'qYear',
 };
 
 const MODE_KEYS: Record<string, TranslationKey> = {
@@ -59,6 +69,8 @@ const MODE_KEYS: Record<string, TranslationKey> = {
   complete: 'mode_complete',
   snippets: 'mode_snippets',
   survival: 'mode_survival',
+  year: 'mode_year',
+  marathon: 'mode_marathon',
 };
 
 const MODE_DESC_KEYS: Record<string, TranslationKey> = {
@@ -67,6 +79,7 @@ const MODE_DESC_KEYS: Record<string, TranslationKey> = {
   complete: 'mode_complete_desc',
   snippets: 'mode_snippets_desc',
   survival: 'mode_survival_desc',
+  marathon: 'mode_marathon_desc',
 };
 
 function isTierUp(combo: number): boolean {
@@ -90,6 +103,13 @@ function vibrate(pattern: number | number[]): void {
 
 export default function Game({ session, onFinish, onQuit }: Props) {
   const { t } = useLanguage();
+  const auth = useAuth();
+  const accountLevel = auth.profile?.level || levelFromScore(loadProgress().totalScore).level;
+  const accountTier = Math.max(
+    auth.ratings?.duel_1v1.tier ?? 0,
+    auth.ratings?.doubles_2v2.tier ?? 0,
+    auth.ratings?.arena_ffa.tier ?? 0
+  );
   const { volume, isMuted } = useVolume();
   const reduceMotion = useReducedMotion();
   const shake = useAnimationControls();
@@ -140,6 +160,8 @@ export default function Game({ session, onFinish, onQuit }: Props) {
   const details = useTrackDetails(detailTracks);
   const running = round.status === 'running';
   const canAnswer = state.phase === 'question' && running && !showQuit;
+  const [trackVote, setTrackVote] = useState<TrackVote | null>(null);
+  const answeringRef = useRef(false);
 
   /* ---------------------------- Preload inicial ---------------------------- */
   useEffect(() => {
@@ -215,6 +237,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
   }, [state.phase, state.roundKey]);
 
   /* --------------------------- Avanco automatico --------------------------- */
+  // A revelacao dura exatamente REVEAL_MS e a proxima musica entra sozinha.
   const isLastQuestion = state.index + 1 >= state.questions.length;
   const goNext = useCallback(() => {
     if (isLastQuestion) stopAudio(350);
@@ -253,9 +276,45 @@ export default function Game({ session, onFinish, onQuit }: Props) {
     [getSnapshot]
   );
 
+  useEffect(() => {
+    answeringRef.current = false;
+  }, [state.roundKey]);
+
+  useEffect(() => {
+    if (state.phase !== 'reveal') return;
+    const id = state.questions[state.index]?.track.id;
+    setTrackVote(id ? loadTrackVote(id) : null);
+  }, [state.phase, state.roundKey, state.index, state.questions]);
+
+  const castTrackVote = useCallback(
+    (vote: TrackVote) => {
+      const current = state.questions[state.index];
+      if (!current) return;
+      setTrackVote(vote);
+      saveTrackVote(current.track.id, vote);
+      if (vote !== 'like' || !auth.taste || typeof auth.updateTaste !== 'function') return;
+      const name = current.track.artist.name;
+      const exists = auth.taste.favoriteArtists.some((item) => item.name.toLowerCase() === name.toLowerCase());
+      if (exists) return;
+      const artist: Source = {
+        id: current.track.artist.id || `name:${name}`,
+        type: 'artist',
+        name,
+        image: current.track.album.cover,
+      };
+      void auth.updateTaste({
+        ...auth.taste,
+        favoriteArtists: [...auth.taste.favoriteArtists, artist].slice(0, 20),
+      });
+    },
+    [auth, state.index, state.questions]
+  );
+
   const handleOption = useCallback(
     (option: string, forcedPlayer?: number) => {
+      if (!duel && answeringRef.current) return;
       if (!canAnswer || question.kind === 'complete') return;
+      if (!duel) answeringRef.current = true;
 
       let playerId = forcedPlayer ?? 0;
       if (forcedPlayer === undefined) {
@@ -330,19 +389,27 @@ export default function Game({ session, onFinish, onQuit }: Props) {
   );
 
   /* ------------------------------- Teclado -------------------------------- */
-  const latest = useRef({ handleOption, activatePowerUp, state, question, showQuit });
-  latest.current = { handleOption, activatePowerUp, state, question, showQuit };
+  const latest = useRef({ handleOption, activatePowerUp, goNext, state, question, showQuit });
+  latest.current = { handleOption, activatePowerUp, goNext, state, question, showQuit };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
-      const { handleOption: pick, activatePowerUp: power, state: s, question: q, showQuit: quitOpen } = latest.current;
+      const {
+        handleOption: pick,
+        activatePowerUp: power,
+        goNext: next,
+        state: s,
+        question: q,
+        showQuit: quitOpen,
+      } = latest.current;
       if (quitOpen) return;
 
+      // Enter/Espaco pulam a espera da revelacao.
       if (s.phase === 'reveal' && (event.key === 'Enter' || event.key === ' ')) {
         if (isTypingTarget(event.target) && event.key === ' ') return;
         event.preventDefault();
-        dispatch({ type: 'NEXT' });
+        next();
         return;
       }
 
@@ -395,6 +462,12 @@ export default function Game({ session, onFinish, onQuit }: Props) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [state.phase]);
 
+  const continueGame = useCallback(() => setShowQuit(false), []);
+  const confirmQuit = useCallback(() => {
+    stopAudio(0);
+    onQuit();
+  }, [stopAudio, onQuit]);
+
   /* -------------------------------- Render -------------------------------- */
   const revealed = state.phase === 'reveal';
   const ratio = limitMs > 0 ? round.timeLeftMs / limitMs : 0;
@@ -427,8 +500,13 @@ export default function Game({ session, onFinish, onQuit }: Props) {
   const bannerStreak =
     result?.correct && isTierUp(result.combo) && state.phase !== 'question' ? result.combo : 0;
 
+  const roundLabel =
+    survival || settings.mode === 'marathon'
+      ? t('roundNumber', { n: state.index + 1 })
+      : t('gameRoundShort', { n: state.index + 1, total: state.questions.length });
+
   return (
-    <div className="h-full relative overflow-hidden font-['Outfit']">
+    <div className="h-full relative overflow-hidden font-sans">
       <Confetti burstKey={confettiKey} amount={90} />
       <ComboScreenGlow streak={multi ? 0 : state.players[0].combo} />
 
@@ -441,73 +519,79 @@ export default function Game({ session, onFinish, onQuit }: Props) {
           <motion.div
             key={state.resultSeq}
             aria-hidden="true"
-            initial={{ opacity: reduceMotion ? 0 : 0.45 }}
+            initial={{ opacity: reduceMotion ? 0 : 0.4 }}
             animate={{ opacity: 0 }}
             transition={{ duration: 0.7 }}
-            className={`pointer-events-none fixed inset-0 z-20 ${
-              result.correct ? 'bg-[#2fd27a]' : 'bg-[#ff3d3d]'
-            }`}
+            className={`pointer-events-none fixed inset-0 z-20 ${result.correct ? 'bg-candy-green' : 'bg-candy-red'}`}
           />
         )}
       </AnimatePresence>
 
       <motion.div
         animate={shake}
-        className="h-full w-full max-w-[72rem] mx-auto flex flex-col gap-[clamp(0.3rem,1vh,0.7rem)] px-[clamp(0.6rem,2vw,1.5rem)] py-[clamp(0.4rem,1.2vh,1rem)] relative z-10"
+        className="relative z-10 mx-auto flex h-full w-full max-w-[72rem] flex-col gap-1 px-3 py-1 sm:px-4"
       >
         <div className="sr-only" aria-live="polite" role="status">
           {announcement}
         </div>
 
-        {/* Cabecalho */}
-        <div className="shrink-0 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => setShowQuit(true)}
-            className="h-[2.1rem] px-3 rounded-lg bg-[#ffffff0c] border border-[#ffffff20] text-[#ffffffb0] hover:text-white hover:bg-[#ffffff18] active:scale-95 text-sm"
-          >
-            ← {t('quit')}
-          </button>
-          <div className="text-xs text-[#ffffff90] text-center leading-tight">
-            <div className="font-semibold text-[#c8b6ff]">{t(MODE_KEYS[settings.mode])}</div>
-            <div>
-              {survival
-                ? t('roundNumber', { n: state.index + 1 })
-                : t('questionOf', { n: state.index + 1, total: state.questions.length })}
-            </div>
+        {/* Cabecalho enxuto */}
+        <div className="shrink-0 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
+            <QuitButton onClick={() => setShowQuit(true)} />
+            {!multi && (
+              <PlayerMark
+                avatar={auth.avatarUrl}
+                level={accountLevel}
+                tier={accountTier}
+                levelLabel={t('homeLevelShort')}
+              />
+            )}
+            <HudPill>{roundLabel}</HudPill>
           </div>
-          {!multi ? (
+          {!multi && (
             <div className="flex items-center gap-2">
               <ComboBadge streak={state.players[0].combo} />
+              {settings.mode === 'marathon' && (
+                <HudPill>
+                  <span className="sr-only">{t('correct')}</span>
+                  <span aria-hidden="true">✓</span>
+                  <span className="tabular-nums">{state.players[0].correct}</span>
+                </HudPill>
+              )}
               {survival && (
-                <div className="flex gap-0.5 text-sm" aria-label={`${t('lives')}: ${lives}`}>
+                <div
+                  role="img"
+                  className="flex items-center gap-0.5 h-8 px-2 rounded-full border-[3px] border-ink bg-white text-sm"
+                  aria-label={`${t('lives')}: ${lives}`}
+                >
                   {Array.from({ length: Math.max(lives, 3) }, (_, i) => (
-                    <span key={i} className={i < lives ? '' : 'opacity-25 grayscale'} aria-hidden="true">
+                    <span key={i} className={i < lives ? '' : 'opacity-30 grayscale'} aria-hidden="true">
                       ❤️
                     </span>
                   ))}
                 </div>
               )}
-              <div className="text-right leading-none">
-                <div className="text-[0.6rem] uppercase tracking-wide text-[#ffffff70]">{t('score')}</div>
-                <motion.div
+              <HudPill>
+                <span className="sr-only">{t('score')}</span>
+                <span aria-hidden="true">⭐</span>
+                <motion.span
                   key={state.players[0].score}
                   initial={reduceMotion ? false : { scale: 1.3 }}
                   animate={{ scale: 1 }}
-                  className="text-xl font-extrabold text-white tabular-nums origin-right"
+                  className="tabular-nums origin-center"
                 >
                   {animatedScore}
-                </motion.div>
-              </div>
+                </motion.span>
+              </HudPill>
             </div>
-          ) : (
-            <div className="w-[4.5rem]" />
           )}
         </div>
 
-        {multi ? (
+        {multi && (
           <div className="shrink-0">
             <Scoreboard
+              mark={{ avatar: auth.avatarUrl, level: accountLevel, tier: accountTier }}
               players={state.players}
               activePlayer={state.activePlayer}
               multiplayer={settings.multiplayer}
@@ -515,7 +599,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
               answering={state.phase === 'question'}
             />
           </div>
-        ) : null}
+        )}
 
         <div className="shrink-0">
           <TimerBar
@@ -528,13 +612,38 @@ export default function Game({ session, onFinish, onQuit }: Props) {
           />
         </div>
 
-        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-[clamp(0.4rem,1.2vh,0.9rem)]">
-          {/* Area visual: capa + visualizador, ou cartao de revelacao */}
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-2 lg:gap-6">
+          {/* Capa do album (nitida na revelacao) */}
           <div className="relative flex-1 min-h-0 lg:flex-[1.1]">
-            <AnimatePresence mode="wait" initial={false}>
+            {question && (
+              <CoverArt
+                src={question.track.album.cover}
+                blurPx={blurPx}
+                roundKey={question.id + state.roundKey}
+                visualizerActive={running && !round.buffering && state.phase !== 'finished'}
+              >
+                {!multi && <ComboFlames streak={state.players[0].combo} />}
+              </CoverArt>
+            )}
+
+            <FloatingPoints
+              resultId={state.resultSeq}
+              points={revealed && result?.correct ? result.points : 0}
+              multiplier={result?.multiplier ?? 1}
+            />
+            <ReactionToast
+              text={revealed && result && !duel ? t(result.reaction) : ''}
+              correct={result?.correct ?? false}
+              resultId={state.resultSeq}
+            />
+            <ComboFx bannerKey={state.resultSeq} bannerStreak={bannerStreak} />
+          </div>
+
+          {/* Pergunta (ou faixa de revelacao), respostas e power-ups */}
+          <div className="shrink-0 lg:flex-1 lg:min-h-0 flex flex-col justify-center gap-2">
+            <div className="flex min-h-[4.5rem] flex-col justify-center">
               {revealed && question ? (
                 <RevealCard
-                  key={`reveal-${state.roundKey}`}
                   question={question}
                   details={details[question.track.id]}
                   result={result}
@@ -542,75 +651,31 @@ export default function Game({ session, onFinish, onQuit }: Props) {
                   players={state.players}
                   multi={multi}
                   duel={duel}
-                  nextLabel={isLastQuestion && !survival ? t('seeResults') : t('nextSong')}
+                  isLast={isLastQuestion && !survival}
                   durationMs={REVEAL_MS}
                   roundKey={state.roundKey}
-                  onNext={goNext}
+                  skippable
+                  trackVote={trackVote}
+                  onTrackVote={castTrackVote}
                 />
               ) : (
-                <motion.div
-                  key="visual"
-                  initial={reduceMotion ? false : { opacity: 0, scale: 0.97 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.2 }}
-                  className="absolute inset-0 rounded-2xl overflow-hidden border border-[#ffffff15] bg-[#0b1020]"
-                >
-                  {question && (
-                    <img
-                      src={question.track.album.cover}
-                      alt=""
-                      aria-hidden="true"
-                      className="absolute inset-0 w-full h-full object-cover scale-125 transition-[filter] duration-700"
-                      style={{ filter: `blur(${Math.max(blurPx, 0)}px) brightness(0.55)` }}
-                    />
+                <div className="flex flex-col items-center gap-1 text-center leading-tight">
+                  {turns && state.phase === 'question' && (
+                    <p
+                      className={`font-display text-[clamp(1.4rem,4vh,2.2rem)] font-bold leading-none text-outline ${
+                        activeId % 2 === 0 ? 'text-candy-pink' : 'text-candy-blue'
+                      }`}
+                    >
+                      {t('turnOf', { name: activePlayer.name })}
+                    </p>
                   )}
-                  <div className="absolute inset-0 flex items-center justify-center pb-[20%]">
-                    {question && (
-                      <div
-                        className="h-[78%] aspect-square"
-                        style={{ transform: 'scale(calc(1 + var(--bass, 0) * 0.07))', transition: 'transform 80ms linear' }}
-                      >
-                        <motion.img
-                          key={question.id + state.roundKey}
-                          src={question.track.album.cover}
-                          alt=""
-                          initial={reduceMotion ? false : { scale: 0.8, opacity: 0, rotate: -6 }}
-                          animate={{ scale: 1, opacity: 1, rotate: 0 }}
-                          transition={{ type: 'spring', stiffness: 220, damping: 18 }}
-                          className="w-full h-full rounded-xl object-cover shadow-2xl transition-[filter] duration-700"
-                          style={{ filter: `blur(${Math.max(blurPx, 0)}px)` }}
-                        />
-                      </div>
-                    )}
-                  </div>
-                  <div className="absolute bottom-0 inset-x-0 h-[22%] px-3 pb-1 bg-gradient-to-t from-[#0b1020] to-transparent">
-                    <AudioVisualizer active={running && !round.buffering && state.phase !== 'finished'} />
-                  </div>
-                  {!multi && <ComboFlames streak={state.players[0].combo} />}
-                </motion.div>
-              )}
-            </AnimatePresence>
-
-            <FloatingPoints
-              resultId={state.resultSeq}
-              points={revealed && result?.correct ? result.points : 0}
-              multiplier={result?.multiplier ?? 1}
-            />
-            <ComboFx bannerKey={state.resultSeq} bannerStreak={bannerStreak} />
-          </div>
-
-          {/* Pergunta, respostas e power-ups */}
-          <div className="shrink-0 lg:flex-1 lg:min-h-0 flex flex-col justify-center gap-[clamp(0.3rem,1vh,0.7rem)]">
-            <div className="text-center leading-tight">
-              {turns && state.phase === 'question' && (
-                <div className="text-sm text-[#c8b6ff] font-semibold">{t('turnOf', { name: activePlayer.name })}</div>
-              )}
-              <h2 className="text-[clamp(1rem,2.6vh,1.5rem)] font-bold text-white">
-                {question && t(PROMPT_KEYS[question.kind])}
-              </h2>
-              {settings.mode === 'snippets' && state.phase === 'question' && (
-                <p className="text-xs text-[#ffffff70]">{t('snippetHint')}</p>
+                  <h2 className="font-display text-[clamp(1.2rem,3.2vh,1.7rem)] font-semibold text-white text-outline">
+                    {question && t(PROMPT_KEYS[question.kind])}
+                  </h2>
+                  {settings.mode === 'snippets' && state.phase === 'question' && (
+                    <p className="text-xs font-semibold text-white/80">{t('snippetHint')}</p>
+                  )}
+                </div>
               )}
             </div>
 
@@ -650,7 +715,9 @@ export default function Game({ session, onFinish, onQuit }: Props) {
                 onUse={activatePowerUp}
               />
             ) : (
-              state.phase === 'question' && <p className="text-center text-xs text-[#ffffff70]">{t('duelHint')}</p>
+              state.phase === 'question' && (
+                <p className="text-center text-xs font-semibold text-white/80">{t('duelHint')}</p>
+              )
             )}
           </div>
         </div>
@@ -659,90 +726,29 @@ export default function Game({ session, onFinish, onQuit }: Props) {
       {/* Contagem regressiva */}
       <AnimatePresence>
         {state.phase === 'countdown' && (
-          <motion.div
+          <CountdownOverlay
             key="countdown"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-30 flex flex-col items-center justify-center bg-[#0a0f1d]/95 px-6 text-center"
-          >
-            <div className="text-[#c8b6ff] font-semibold text-lg">{t(MODE_KEYS[settings.mode])}</div>
-            <p className="text-[#ffffffb0] max-w-md mt-1 mb-6 text-sm">{t(MODE_DESC_KEYS[settings.mode])}</p>
-            <div className="relative w-[12rem] h-[9rem] flex items-center justify-center">
-              {!reduceMotion && <span key={`wave-${state.countdown}`} className="shockwave" />}
-              <AnimatePresence mode="wait">
-                <motion.div
-                  key={state.countdown}
-                  initial={reduceMotion ? false : { scale: 2.2, opacity: 0 }}
-                  animate={{ scale: 1, opacity: 1 }}
-                  exit={reduceMotion ? undefined : { scale: 0.6, opacity: 0 }}
-                  transition={{ duration: 0.35 }}
-                  className="text-8xl font-extrabold bg-gradient-to-r from-[#4ff4f9] to-[#9c6fff] text-transparent bg-clip-text"
-                >
-                  {state.countdown > 0 ? state.countdown : t('go')}
-                </motion.div>
-              </AnimatePresence>
-            </div>
-            <p className="mt-6 text-[#ffffff80] text-sm">
-              {duel ? t('duelHint') : settings.mode === 'complete' ? t('typeHint') : t('keyboardHint')}
-            </p>
-          </motion.div>
+            title={t(MODE_KEYS[settings.mode])}
+            subtitle={t(MODE_DESC_KEYS[settings.mode])}
+            count={state.countdown}
+            goLabel={t('go')}
+            hint={duel ? t('duelHint') : settings.mode === 'complete' ? t('typeHint') : t('keyboardHint')}
+          />
         )}
       </AnimatePresence>
 
       {/* Audio bloqueado pelo navegador */}
       {round.status === 'blocked' && state.phase === 'question' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4">
-          <button
-            type="button"
-            onClick={() => {
-              unlockAudio();
-              void round.resumePlayback();
-            }}
-            className="px-8 py-5 rounded-2xl text-xl font-bold bg-gradient-to-r from-[#4ff4f9] to-[#4facff] text-[#0f1729]"
-          >
-            ▶ {t('audioBlocked')}
-          </button>
-        </div>
+        <AudioBlockedOverlay
+          onStart={() => {
+            unlockAudio();
+            void round.resumePlayback();
+          }}
+        />
       )}
 
       {/* Confirmacao de saida */}
-      <AnimatePresence>
-        {showQuit && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('quitConfirm')}
-          >
-            <div className="p-6 rounded-2xl bg-[#0f1729] border border-[#ffffff20] max-w-sm w-full text-center">
-              <h3 className="text-2xl font-bold text-white mb-5">{t('quitConfirm')}</h3>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => setShowQuit(false)}
-                  className="py-3 rounded-xl bg-[#ffffff10] border border-[#ffffff20] text-white font-semibold hover:bg-[#ffffff1a]"
-                >
-                  {t('continue')}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    stopAudio(0);
-                    onQuit();
-                  }}
-                  className="py-3 rounded-xl bg-[#ff3d71] text-white font-bold hover:bg-[#ff5c8a]"
-                >
-                  {t('quit')}
-                </button>
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <QuitDialog open={showQuit} onContinue={continueGame} onQuit={confirmQuit} />
     </div>
   );
 }

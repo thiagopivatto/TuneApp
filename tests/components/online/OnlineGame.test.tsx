@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { LanguageProvider } from '../../../src/context/LanguageContext';
 import { VolumeProvider } from '../../../src/context/VolumeContext';
 import OnlineGame from '../../../src/components/online/OnlineGame';
@@ -167,11 +167,11 @@ describe('OnlineGame - contagem inicial', () => {
   it('exibe a contagem com o tema, toca o tick e usa o volume/mudo salvos', () => {
     renderGame({ phase: 'countdown', countdown: 3 });
     expect(screen.getByText('3')).toBeInTheDocument();
-    expect(screen.getByText('1v1 Solo Duel', { selector: 'div.font-bold' })).toBeInTheDocument();
+    expect(screen.getAllByText('1v1 Solo Duel').length).toBeGreaterThan(0);
     expect(screen.getByText('Top Hits')).toBeInTheDocument();
     expect(playTickSound).toHaveBeenCalledWith(40, true);
     expect(playGoSound).not.toHaveBeenCalled();
-    expect(document.querySelector('.shockwave')).not.toBeNull();
+    expect(screen.getByTestId('countdown-ring')).toBeInTheDocument();
   });
 
   it('mostra o nome do tema selecionado quando existe', () => {
@@ -197,10 +197,10 @@ describe('OnlineGame - contagem inicial', () => {
     expect(playTickSound).toHaveBeenCalledTimes(3);
   });
 
-  it('com movimento reduzido nao exibe a onda de choque', () => {
+  it('com movimento reduzido nao exibe o anel animado', () => {
     setReducedMotion(true);
     renderGame({ phase: 'countdown', countdown: 2 });
-    expect(document.querySelector('.shockwave')).toBeNull();
+    expect(screen.queryByTestId('countdown-ring')).toBeNull();
   });
 
   it('fora da fase de contagem nao ha overlay nem sons', () => {
@@ -214,8 +214,8 @@ describe('OnlineGame - contagem inicial', () => {
 describe('OnlineGame - cabecalho, placar e cronometro', () => {
   it('mostra playlist, regiao, numero da questao e codigo da sala', () => {
     renderGame({ roundIndex: 1 });
-    expect(screen.getByText('1v1 Solo Duel · SA')).toBeInTheDocument();
-    expect(screen.getByText('Question 2 of 2')).toBeInTheDocument();
+    expect(screen.getByText('1v1 Solo Duel')).toBeInTheDocument();
+    expect(screen.getByText('Round 2/2')).toBeInTheDocument();
     expect(screen.getByText('ABC123')).toBeInTheDocument();
   });
 
@@ -223,7 +223,6 @@ describe('OnlineGame - cabecalho, placar e cronometro', () => {
     const g = renderGame({ answeredActors: ['u:ana'] });
     expect(captured.scoreboard).toMatchObject({
       playlist: 'duel_1v1',
-      isRanked: true,
       players: game().players,
       selfActorKey: 'u:me',
       answeredActors: ['u:ana'],
@@ -333,9 +332,9 @@ describe('OnlineGame - desfoque da capa e vinheta de perigo', () => {
     expect(blurOf(container)).toContain('blur(26px)');
   });
 
-  it('na revelacao a capa fica nitida', () => {
-    renderGame({ phase: 'reveal', reveal: makeReveal() });
-    expect(document.querySelector('img')).toBeNull(); // RevealCard substitui a capa
+  it('na revelacao a capa fica nitida e a faixa de revelacao aparece', () => {
+    const { container } = renderGame({ phase: 'reveal', reveal: makeReveal() });
+    expect(blurOf(container)).toContain('blur(0px)');
     expect(captured.revealCard).not.toBeNull();
   });
 
@@ -456,7 +455,7 @@ describe('OnlineGame - sair da partida', () => {
   it('o botao Sair abre a confirmacao e Continuar fecha', () => {
     renderGame();
     expect(screen.queryByText('Quit Game?')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByText('← Quit'));
+    fireEvent.click(screen.getByRole('button', { name: 'Quit' }));
     expect(screen.getByText('Quit Game?')).toBeInTheDocument();
     fireEvent.click(screen.getByText('Continue'));
     expect(screen.queryByText('Quit Game?')).not.toBeInTheDocument();
@@ -473,9 +472,7 @@ describe('OnlineGame - sair da partida', () => {
   it('confirmar para o audio, volta a presenca "online" e chama onQuit', () => {
     renderGame();
     fire('Escape');
-    // dois botoes "Quit": o do cabecalho e o da confirmacao (o ultimo)
-    const quitButtons = screen.getAllByText('Quit');
-    fireEvent.click(quitButtons[quitButtons.length - 1]);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Quit' }));
     expect(audioEngine.stopAll).toHaveBeenCalledTimes(1);
     expect(auth.setPresenceActivity).toHaveBeenCalledWith('online');
     expect(onQuit).toHaveBeenCalledTimes(1);
@@ -485,7 +482,7 @@ describe('OnlineGame - sair da partida', () => {
 describe('OnlineGame - audio bloqueado', () => {
   it('mostra o botao e, ao clicar, desbloqueia o audio e retoma a faixa', () => {
     renderGame({ audioStatus: 'blocked' });
-    fireEvent.click(screen.getByText('▶ Click to start the music'));
+    fireEvent.click(screen.getByRole('button', { name: /Click to start the music/ }));
     expect(unlockAudio).toHaveBeenCalledTimes(1);
     expect(game().resumeBlockedAudio).toHaveBeenCalledTimes(1);
   });
@@ -495,7 +492,7 @@ describe('OnlineGame - audio bloqueado', () => {
     ['fora da pergunta', { audioStatus: 'blocked', phase: 'countdown' }],
   ])('nao mostra o botao: %s', (_label, patch) => {
     renderGame(patch);
-    expect(screen.queryByText('▶ Click to start the music')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Click to start the music/ })).not.toBeInTheDocument();
   });
 });
 
@@ -641,17 +638,27 @@ describe('OnlineGame - revelacao', () => {
     expect(captured.timerBar).toMatchObject({ frozenMs: 10000, running: true });
   });
 
-  it('usa "Next" entre rodadas e "See results" na ultima', () => {
+  it('marca a ultima rodada com isLast (o texto "ver resultado" fica no RevealCard)', () => {
     const g = renderGame({ phase: 'reveal', reveal: reveal(), roundIndex: 0 });
-    expect(screen.getByText('Next')).toBeInTheDocument();
+    expect(screen.getByText('reveal-next')).toBeInTheDocument();
+    expect(captured.revealCard?.isLast).toBe(false);
     g.update({ roundIndex: 1 });
-    expect(screen.getByText('See results')).toBeInTheDocument();
+    expect(screen.getByText('reveal-last')).toBeInTheDocument();
+    expect(captured.revealCard?.isLast).toBe(true);
   });
 
-  it('o botao do RevealCard pede a proxima rodada', () => {
+  it('a troca de rodada e automatica: sem botao de pular e sem pedir a proxima rodada', () => {
     renderGame({ phase: 'reveal', reveal: reveal() });
-    fireEvent.click(screen.getByText('next-reveal'));
-    expect(game().requestNextRound).toHaveBeenCalledTimes(1);
+    expect(captured.revealCard?.onNext).toBeUndefined();
+    expect(captured.revealCard?.skippable).toBeFalsy();
+    expect(game().requestNextRound).not.toHaveBeenCalled();
+  });
+
+  it('mostra o texto de reacao sobre a capa apenas na revelacao', () => {
+    const g = renderGame({ lastResult: makeLastResult({ reaction: 'reactGood' }), resultSeq: 1 });
+    expect(screen.queryByText('Nice one! 🎵')).not.toBeInTheDocument();
+    g.update({ phase: 'reveal', reveal: reveal() });
+    expect(screen.getByText('Nice one! 🎵')).toBeInTheDocument();
   });
 
   it('esconde a dica de espera e a imagem na revelacao', () => {
@@ -723,10 +730,10 @@ describe('OnlineGame - revelacao', () => {
 describe('OnlineGame - modos e placares', () => {
   it.each([
     ['doubles_2v2', '2v2 Doubles'],
-    ['casual', 'Casual Regional'],
+    ['casual', 'Casual'],
   ] as const)('exibe a playlist %s no cabecalho e repassa ao placar', (playlist, label) => {
     renderGame({ match: makeMatch({ playlist, isRanked: playlist !== 'casual' }) });
-    expect(screen.getByText(`${label} · SA`)).toBeInTheDocument();
+    expect(screen.getByText(label)).toBeInTheDocument();
     expect(captured.scoreboard?.playlist).toBe(playlist);
   });
 

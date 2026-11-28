@@ -47,6 +47,8 @@ export function makePlayer(overrides: Partial<OnlineMatchPlayer> = {}): OnlineMa
     fastestMs: null,
     placement: null,
     ready: true,
+    level: 1,
+    xp: 0,
     ...overrides,
   };
 }
@@ -67,6 +69,8 @@ export function makeMatch(overrides: Partial<OnlineMatch> = {}): OnlineMatch {
     mode: 'classic',
     difficulty: 'medium',
     questionsCount: 5,
+    maxPlayers: 6,
+    listed: false,
     themeCandidates: [
       makeSource({ id: 'a', name: 'Queen' }),
       makeSource({ id: 'b', name: 'ABBA', emoji: undefined, image: 'http://img/abba.png' }),

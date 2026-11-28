@@ -66,6 +66,10 @@ export class FakeQuery {
 
   select = (...args: unknown[]) => this.record('select', args);
   eq = (...args: unknown[]) => this.record('eq', args);
+  in = (...args: unknown[]) => {
+    this.record('in', args);
+    return Promise.resolve(this.result);
+  };
   order = (...args: unknown[]) => {
     this.record('order', args);
     return Promise.resolve(this.result);

@@ -108,13 +108,13 @@ describe('RulesModal', () => {
     await user.click(screen.getByRole('dialog'));
     expect(onClose).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(onClose).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole('button', { name: 'Got it!' }));
     expect(onClose).toHaveBeenCalledTimes(2);
 
-    await user.click(screen.getByRole('dialog').parentElement as HTMLElement);
+    await user.click(screen.getByTestId('modal-backdrop'));
     expect(onClose).toHaveBeenCalledTimes(3);
   });
 });

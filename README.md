@@ -75,9 +75,14 @@ Sem configurar o `.env.local`, o TuneApp já abre normalmente no **Modo Anônimo
 
 1. Crie um projeto gratuito em [supabase.com](https://supabase.com).
 2. No painel do Supabase, abra **SQL Editor**, cole o conteúdo de [`supabase/migrations/001_profiles_ranks_online.sql`](supabase/migrations/001_profiles_ranks_online.sql) e clique em **Run**.
-3. Copie `.env.example` para `.env.local` na raiz do projeto e preencha `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (em *Project Settings → API*).
-4. *(Opcional — Login Social e OAuth Musical)* Em *Authentication → Providers*, ative **Google** (escopo `youtube.readonly`), **Spotify** e/ou **Discord** caso deseje login com 1 clique e importação OAuth automática. A importação por **link público** (Deezer, Spotify, YouTube, Tidal) e a busca manual já funcionam direto.
-5. *(Opcional — Edge Functions)* Para isolar no servidor a geração de faixas e o parser de links externos:
+3. Para o **histórico de partidas na nuvem**, rode também [`supabase/migrations/002_game_history.sql`](supabase/migrations/002_game_history.sql) no SQL Editor. Sem ela o histórico continua funcionando, mas só neste navegador (localStorage).
+4. Copie `.env.example` para `.env.local` na raiz do projeto e preencha `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (em *Project Settings → API*). **Nunca** use a chave `sb_secret_`/`service_role` no front-end.
+5. **Entrar com 1 clique (Google / Discord / Spotify)** — em *Authentication → Providers*, ative o provedor e preencha Client ID/Secret. Em *Authentication → URL Configuration*:
+   - **Site URL**: o domínio principal (ex.: `https://seu-app.vercel.app`);
+   - **Redirect URLs**: todos os domínios do Vercel (`https://seu-app.vercel.app/**`, previews etc.) e `http://localhost:5173/**`.
+
+   O login social pede apenas os escopos básicos (perfil/e-mail). As permissões de música (YouTube/Spotify) só são pedidas quando você conecta a plataforma no Perfil. Se o provedor devolver um erro, o app mostra o motivo na tela. Cadastro por e-mail: se *Authentication → Providers → Email → Confirm email* estiver ligado, o jogador precisa confirmar o e-mail antes de entrar (o app avisa).
+6. *(Opcional — Edge Functions)* Para isolar no servidor a geração de faixas e o parser de links externos:
    ```bash
    npx supabase functions deploy match-create
    npx supabase functions deploy music-sync
@@ -90,6 +95,9 @@ Sem configurar o `.env.local`, o TuneApp já abre normalmente no **Modo Anônimo
 - `npm run build` — Verifica tipos TypeScript e gera build de produção
 - `npm run preview` — Visualiza o build de produção localmente
 - `npm run typecheck` — Executa apenas a checagem de tipos TypeScript
+- `npm run typecheck:tests` — Checagem de tipos dos testes
+- `npm test` — Roda a suíte de regressão (Vitest)
+- `npm run test:coverage` — Suíte com cobertura (meta e limite: 100%)
 
 ## Estrutura do Projeto
 

@@ -13,8 +13,8 @@ const VolumeContext = createContext<VolumeContextType | undefined>(undefined);
 export function VolumeProvider({ children }: { children: ReactNode }) {
   const [volume, setVolume] = useState(() => {
     const saved = localStorage.getItem('volume');
-    const parsed = saved ? parseInt(saved, 10) : 70;
-    return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100 ? parsed : 70;
+    const parsed = saved ? parseInt(saved, 10) : 100;
+    return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100 ? parsed : 100;
   });
 
   const [isMuted, setIsMuted] = useState(() => {

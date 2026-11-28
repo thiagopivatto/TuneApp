@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import MusicConnectionsPanel from '../../../src/components/profile/MusicConnectionsPanel';
@@ -63,11 +63,21 @@ function renderPanel(taste: MusicTaste = makeTaste(), onChange = vi.fn(async () 
 
 /** Cartao (container) de uma plataforma, localizado pelo rotulo. */
 function card(label: string): HTMLElement {
-  return screen.getByText(label).closest('div.rounded-xl') as HTMLElement;
+  return screen.getByRole('group', { name: label });
 }
 
+/** Nomes logicos dos botoes -> rotulo exibido (pt). */
+const BUTTON_LABELS: Record<string, string> = {
+  OAuth: 'Conectar',
+  '...': 'Sincronizando...',
+  '✕': 'Desconectar',
+};
+
 function cardButton(label: string, name: string): HTMLElement {
-  const el = Array.from(card(label).querySelectorAll('button')).find((b) => b.textContent?.includes(name));
+  const shown = BUTTON_LABELS[name] ?? name;
+  const el = Array.from(card(label).querySelectorAll('button')).find(
+    (b) => b.textContent === shown || b.getAttribute('aria-label') === shown
+  );
   if (!el) throw new Error(`botao ${name} nao encontrado em ${label}`);
   return el;
 }
@@ -88,15 +98,15 @@ describe('MusicConnectionsPanel - renderizacao dos cartoes', () => {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
     expect(screen.getAllByText('Opcional · Não conectado')).toHaveLength(4);
-    expect(screen.queryByText('✕')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Desconectar' })).not.toBeInTheDocument();
   });
 
   it('so Spotify e YouTube tem botao OAuth; todos tem "Colar Link"', () => {
     renderPanel();
-    expect(screen.getAllByRole('button', { name: 'OAuth' })).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Conectar' })).toHaveLength(2);
     expect(screen.getAllByRole('button', { name: 'Colar Link' })).toHaveLength(4);
-    expect(card('Deezer').textContent).not.toContain('OAuth');
-    expect(card('Tidal').textContent).not.toContain('OAuth');
+    expect(within(card('Deezer')).queryByRole('button', { name: 'Conectar' })).not.toBeInTheDocument();
+    expect(within(card('Tidal')).queryByRole('button', { name: 'Conectar' })).not.toBeInTheDocument();
   });
 
   it('mostra plataformas conectadas com nome externo e quantidade importada', () => {
@@ -111,13 +121,13 @@ describe('MusicConnectionsPanel - renderizacao dos cartoes', () => {
     // Sem externalName usa o rotulo da plataforma.
     expect(card('Deezer').textContent).toContain('✓ Deezer (3)');
     expect(card('YouTube Music').textContent).toContain('Opcional · Não conectado');
-    expect(screen.getAllByText('✕')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: 'Desconectar' })).toHaveLength(2);
   });
 
   it('desabilita o OAuth quando o Supabase nao esta configurado', () => {
     setAuth({ isConfigured: false });
     renderPanel();
-    for (const btn of screen.getAllByRole('button', { name: 'OAuth' })) {
+    for (const btn of screen.getAllByRole('button', { name: 'Conectar' })) {
       expect(btn).toBeDisabled();
     }
     // Colar Link continua disponivel.
@@ -240,7 +250,7 @@ describe('MusicConnectionsPanel - importar por link', () => {
     await act(async () => {
       pending.resolve(makeTaste());
     });
-    await waitFor(() => expect(screen.queryByText('...')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByText('Sincronizando...')).not.toBeInTheDocument());
     expect(screen.getByText('Gostos musicais importados para o seu DNA!')).toBeInTheDocument();
   });
 
@@ -254,7 +264,8 @@ describe('MusicConnectionsPanel - importar por link', () => {
     await user.click(screen.getByRole('button', { name: 'Importar' }));
 
     const msg = await screen.findByText(/Não foi possível importar desse link\/conta/);
-    expect(msg).toHaveClass('text-[#ff8a8a]');
+    expect(msg).toHaveClass('bg-candy-red');
+    expect(msg).toHaveAttribute('role', 'alert');
     expect(onChange).not.toHaveBeenCalled();
     // Formulario continua aberto com o texto digitado e o botao volta a ficar disponivel.
     expect(screen.getByRole('textbox')).toHaveValue('link-ruim');
@@ -268,7 +279,9 @@ describe('MusicConnectionsPanel - importar por link', () => {
     await user.click(cardButton('Tidal', 'Colar Link'));
     await user.type(screen.getByRole('textbox'), 'ok');
     await user.click(screen.getByRole('button', { name: 'Importar' }));
-    expect(await screen.findByText('Gostos musicais importados para o seu DNA!')).toHaveClass('text-[#6dff9c]');
+    const ok = await screen.findByText('Gostos musicais importados para o seu DNA!');
+    expect(ok).toHaveClass('bg-candy-green');
+    expect(ok).toHaveAttribute('role', 'status');
   });
 });
 
@@ -372,7 +385,7 @@ describe('MusicConnectionsPanel - OAuth', () => {
     await user.click(cardButton('Spotify', 'OAuth'));
 
     const msg = await screen.findByText('SPOTIFY_TOKEN_EXPIRED');
-    expect(msg).toHaveClass('text-[#ff8a8a]');
+    expect(msg).toHaveClass('bg-candy-red');
     expect(onChange).not.toHaveBeenCalled();
     expect(cardButton('Spotify', 'OAuth')).toBeEnabled();
   });

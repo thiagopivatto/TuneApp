@@ -1,3 +1,11 @@
+import authText from './extra/auth';
+import commonText from './extra/common';
+import gameText from './extra/game';
+import historyText from './extra/history';
+import homeText from './extra/home';
+import onlineText from './extra/online';
+import profileText from './extra/profile';
+
 export type Language = 'en' | 'pt' | 'es';
 
 /*
@@ -5,7 +13,7 @@ export type Language = 'en' | 'pt' | 'es';
  * avisa quando alguma traducao estiver faltando.
  * Textos com {n}, {total} ou {name} recebem parametros em t(key, params).
  */
-const en = {
+const baseEn = {
   // Home
   title: 'Guess That Tune',
   tagline: 'Listen, guess and chase the highest streak!',
@@ -19,7 +27,7 @@ const en = {
   selectedArtist: 'Artist',
   selectedPlaylist: 'Playlist',
   selectedSource: 'Selected',
-  stepSource: 'Pick the music',
+  stepSource: 'Choose the type',
   stepPlayers: 'Who is playing?',
   stepMode: 'Game mode',
   stepSettings: 'Settings',
@@ -71,11 +79,11 @@ const en = {
 
   // Difficulty
   diff_easy: 'Easy',
-  diff_easy_desc: 'More time, popular songs, fewer points.',
+  diff_easy_desc: 'Famous songs and fewer points.',
   diff_medium: 'Medium',
-  diff_medium_desc: 'Balanced time and songs.',
+  diff_medium_desc: 'A mix of famous and lesser-known songs.',
   diff_hard: 'Hard',
-  diff_hard_desc: 'Less time, lesser-known songs, more points.',
+  diff_hard_desc: 'Lesser-known songs and more points.',
 
   // Multiplayer
   multi_solo: 'Solo',
@@ -91,7 +99,7 @@ const en = {
   go: 'GO!',
   keyboardHint: 'Tip: use keys 1-4 to answer and Q W E R for power-ups',
   typeHint: 'Type the title and press Enter. Typos are forgiven!',
-  duelHint: 'Player 1: A S D F · Player 2: J K L ;',
+  duelHint: 'Player 1: 1 2 3 4 · Player 2: 6 7 8 9',
   audioBlocked: 'Click to start the music',
   audioLoading: 'Loading audio...',
   buffering: 'Buffering...',
@@ -328,14 +336,14 @@ const en = {
   arenaOnline: 'Online',
   playlist_duel_1v1: '1v1 Solo Duel',
   playlist_doubles_2v2: '2v2 Doubles',
-  playlist_arena_ffa: 'Arena FFA (3-6p)',
-  playlist_casual: 'Casual Regional',
+  playlist_arena_ffa: 'Free Arena (2-10)',
+  playlist_casual: 'Casual',
   playlist_private: 'Play with Friends (Code / Invite)',
   privateRoomDesc: 'Create a 6-letter room code or join a friend — works anonymously too!',
   createRoomShort: 'Create',
   createRoomBtn: 'Create Room & Get Code',
   enterCodePlaceholder: 'CODE',
-  searchRegionalBtn: 'Find Regional Match',
+  searchRegionalBtn: 'Find a match',
   stepRankRegion: 'Rank & Regions',
   stepMusicPool: 'Your Music Pool',
   selectRegionsLabel: 'Matchmaking Regions',
@@ -343,7 +351,7 @@ const en = {
   region_NA: 'North America (NA)',
   region_EU: 'Europe (EU)',
   region_ASIA: 'Asia-Pacific (ASIA)',
-  casualQueueDesc: 'Unranked regional matches — open to everyone!',
+  casualQueueDesc: 'Unranked matches, open to everyone.',
   musicPoolExplain: 'Your saved bands and genres enter the 3-theme lobby vote against your opponents!',
   musicPoolEmptyHint: 'No favorites saved yet — global hits will represent you until you customize your Music DNA.',
   customizeMusicDnaBtn: 'Customize Music DNA & Connect Apps',
@@ -372,10 +380,10 @@ const en = {
   roomNotFoundError: 'Room code not found or match already started.',
 };
 
-export type TranslationKey = keyof typeof en;
-type Dictionary = Record<TranslationKey, string>;
+type BaseKey = keyof typeof baseEn;
+type BaseDictionary = Record<BaseKey, string>;
 
-const pt: Dictionary = {
+const basePt: BaseDictionary = {
   // Home
   title: 'Adivinhe a Música',
   tagline: 'Escute, adivinhe e bata o maior combo!',
@@ -389,7 +397,7 @@ const pt: Dictionary = {
   selectedArtist: 'Artista',
   selectedPlaylist: 'Playlist',
   selectedSource: 'Selecionado',
-  stepSource: 'Escolha a música',
+  stepSource: 'Escolha o Tipo',
   stepPlayers: 'Quem vai jogar?',
   stepMode: 'Modo de jogo',
   stepSettings: 'Configurações',
@@ -441,11 +449,11 @@ const pt: Dictionary = {
 
   // Difficulty
   diff_easy: 'Fácil',
-  diff_easy_desc: 'Mais tempo, músicas famosas, menos pontos.',
+  diff_easy_desc: 'Músicas famosas e menos pontos.',
   diff_medium: 'Médio',
-  diff_medium_desc: 'Tempo e músicas equilibrados.',
+  diff_medium_desc: 'Um meio-termo entre hits e músicas menos conhecidas.',
   diff_hard: 'Difícil',
-  diff_hard_desc: 'Menos tempo, músicas menos conhecidas, mais pontos.',
+  diff_hard_desc: 'Músicas menos conhecidas e mais pontos.',
 
   // Multiplayer
   multi_solo: 'Solo',
@@ -461,7 +469,7 @@ const pt: Dictionary = {
   go: 'JÁ!',
   keyboardHint: 'Dica: use as teclas 1-4 para responder e Q W E R para power-ups',
   typeHint: 'Digite o título e aperte Enter. Pequenos erros são perdoados!',
-  duelHint: 'Jogador 1: A S D F · Jogador 2: J K L ;',
+  duelHint: 'Jogador 1: 1 2 3 4 · Jogador 2: 6 7 8 9',
   audioBlocked: 'Clique para iniciar a música',
   audioLoading: 'Carregando áudio...',
   buffering: 'Carregando...',
@@ -698,14 +706,14 @@ const pt: Dictionary = {
   arenaOnline: 'Online',
   playlist_duel_1v1: '1v1 Duelo Solo',
   playlist_doubles_2v2: '2v2 Duplas',
-  playlist_arena_ffa: 'Arena Livre (3-6p)',
-  playlist_casual: 'Casual Regional',
+  playlist_arena_ffa: 'Arena Livre (2-10)',
+  playlist_casual: 'Casual',
   playlist_private: 'Jogar com Amigos (Código / Convite)',
   privateRoomDesc: 'Crie código de 6 letras ou entre na sala de um amigo — funciona anônimo também!',
   createRoomShort: 'Criar',
   createRoomBtn: 'Criar Sala com Código',
   enterCodePlaceholder: 'CÓDIGO',
-  searchRegionalBtn: 'Buscar Partida por Região',
+  searchRegionalBtn: 'Buscar partida',
   stepRankRegion: 'Rank e Regiões',
   stepMusicPool: 'Seu DNA na Partida',
   selectRegionsLabel: 'Regiões de Busca',
@@ -713,7 +721,7 @@ const pt: Dictionary = {
   region_NA: 'América do Norte (NA)',
   region_EU: 'Europa (EU)',
   region_ASIA: 'Ásia-Pacífico (ASIA)',
-  casualQueueDesc: 'Partidas regionais sem valer MMR — aberto para contas e anônimos!',
+  casualQueueDesc: 'Partidas sem valer MMR, abertas para todo mundo.',
   musicPoolExplain: 'Suas bandas e gêneros favoritos entram na votação de 3 temas do lobby contra os adversários!',
   musicPoolEmptyHint: 'Nenhum favorito salvo ainda — hits globais serão sugeridos até você personalizar seu DNA Musical.',
   customizeMusicDnaBtn: 'Editar Gostos e Conectar Plataformas',
@@ -742,7 +750,7 @@ const pt: Dictionary = {
   roomNotFoundError: 'Código de sala não encontrado ou partida já iniciada.',
 };
 
-const es: Dictionary = {
+const baseEs: BaseDictionary = {
   // Home
   title: 'Adivina la Canción',
   tagline: '¡Escucha, adivina y consigue la mayor racha!',
@@ -756,7 +764,7 @@ const es: Dictionary = {
   selectedArtist: 'Artista',
   selectedPlaylist: 'Playlist',
   selectedSource: 'Seleccionado',
-  stepSource: 'Elige la música',
+  stepSource: 'Elige el tipo',
   stepPlayers: '¿Quién juega?',
   stepMode: 'Modo de juego',
   stepSettings: 'Configuración',
@@ -808,11 +816,11 @@ const es: Dictionary = {
 
   // Difficulty
   diff_easy: 'Fácil',
-  diff_easy_desc: 'Más tiempo, canciones populares, menos puntos.',
+  diff_easy_desc: 'Canciones famosas y menos puntos.',
   diff_medium: 'Medio',
-  diff_medium_desc: 'Tiempo y canciones equilibrados.',
+  diff_medium_desc: 'Una mezcla de éxitos y canciones menos conocidas.',
   diff_hard: 'Difícil',
-  diff_hard_desc: 'Menos tiempo, canciones menos conocidas, más puntos.',
+  diff_hard_desc: 'Canciones menos conocidas y más puntos.',
 
   // Multiplayer
   multi_solo: 'Solo',
@@ -828,7 +836,7 @@ const es: Dictionary = {
   go: '¡YA!',
   keyboardHint: 'Consejo: usa las teclas 1-4 para responder y Q W E R para power-ups',
   typeHint: 'Escribe el título y pulsa Enter. ¡Los pequeños errores se perdonan!',
-  duelHint: 'Jugador 1: A S D F · Jugador 2: J K L ;',
+  duelHint: 'Jugador 1: 1 2 3 4 · Jugador 2: 6 7 8 9',
   audioBlocked: 'Haz clic para iniciar la música',
   audioLoading: 'Cargando audio...',
   buffering: 'Cargando...',
@@ -1065,14 +1073,14 @@ const es: Dictionary = {
   arenaOnline: 'Online',
   playlist_duel_1v1: '1v1 Duelo Solo',
   playlist_doubles_2v2: '2v2 Dobles',
-  playlist_arena_ffa: 'Arena Libre (3-6p)',
-  playlist_casual: 'Casual Regional',
+  playlist_arena_ffa: 'Arena Libre (2-10)',
+  playlist_casual: 'Casual',
   playlist_private: 'Jugar con Amigos (Código / Invitación)',
   privateRoomDesc: 'Crea un código de 6 letras o únete a un amigo — ¡también funciona anónimo!',
   createRoomShort: 'Crear',
   createRoomBtn: 'Crear Sala con Código',
   enterCodePlaceholder: 'CÓDIGO',
-  searchRegionalBtn: 'Buscar Partida Regional',
+  searchRegionalBtn: 'Buscar partida',
   stepRankRegion: 'Rango y Regiones',
   stepMusicPool: 'Tu Pool Musical',
   selectRegionsLabel: 'Regiones de Búsqueda',
@@ -1080,7 +1088,7 @@ const es: Dictionary = {
   region_NA: 'Norteamérica (NA)',
   region_EU: 'Europa (EU)',
   region_ASIA: 'Asia-Pacífico (ASIA)',
-  casualQueueDesc: 'Partidas regionales sin MMR — ¡abierto para todos!',
+  casualQueueDesc: 'Partidas sin MMR, abiertas para todos.',
   musicPoolExplain: '¡Tus bandas y géneros entran en la votación de 3 temas de la sala!',
   musicPoolEmptyHint: 'Sin favoritos aún — éxitos globales te representarán hasta personalizar tu ADN Musical.',
   customizeMusicDnaBtn: 'Personalizar ADN Musical y Apps',
@@ -1107,6 +1115,46 @@ const es: Dictionary = {
   victoryBanner: '¡Victoria!',
   findNextMatch: 'Buscar Siguiente Partida',
   roomNotFoundError: 'Código de sala no encontrado o partida ya iniciada.',
+};
+
+/*
+ * Textos novos ficam em src/i18n/extra/<feature>.ts (um arquivo por area), todos com en/pt/es
+ * tipados com as mesmas chaves. Aqui tudo e unido em um unico dicionario.
+ */
+const en = {
+  ...baseEn,
+  ...authText.en,
+  ...commonText.en,
+  ...gameText.en,
+  ...historyText.en,
+  ...homeText.en,
+  ...onlineText.en,
+  ...profileText.en,
+};
+
+export type TranslationKey = keyof typeof en;
+type Dictionary = Record<TranslationKey, string>;
+
+const pt: Dictionary = {
+  ...basePt,
+  ...authText.pt,
+  ...commonText.pt,
+  ...gameText.pt,
+  ...historyText.pt,
+  ...homeText.pt,
+  ...onlineText.pt,
+  ...profileText.pt,
+};
+
+const es: Dictionary = {
+  ...baseEs,
+  ...authText.es,
+  ...commonText.es,
+  ...gameText.es,
+  ...historyText.es,
+  ...homeText.es,
+  ...onlineText.es,
+  ...profileText.es,
 };
 
 export const translations: Record<Language, Dictionary> = { en, pt, es };

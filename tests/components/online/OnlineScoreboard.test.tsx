@@ -26,13 +26,14 @@ function makePlayer(overrides: Partial<OnlineMatchPlayer> = {}): OnlineMatchPlay
     fastestMs: null,
     placement: null,
     ready: true,
+    level: 1,
+    xp: 0,
     ...overrides,
   };
 }
 
 function renderBoard(props: {
   playlist?: OnlineQueueType;
-  isRanked?: boolean;
   players: OnlineMatchPlayer[];
   selfActorKey?: string;
   answeredActors?: string[];
@@ -42,7 +43,6 @@ function renderBoard(props: {
     <LanguageProvider>
       <OnlineScoreboard
         playlist={props.playlist ?? 'casual'}
-        isRanked={props.isRanked ?? false}
         players={props.players}
         selfActorKey={props.selfActorKey ?? 'me'}
         answeredActors={props.answeredActors ?? []}
@@ -51,6 +51,8 @@ function renderBoard(props: {
     </LanguageProvider>
   );
 }
+
+const cardOf = (name: string) => screen.getByText(name).closest('div[class*="rounded-2xl"]') as HTMLElement;
 
 beforeEach(() => {
   localStorage.setItem('language', 'en');
@@ -65,8 +67,10 @@ describe('OnlineScoreboard - 2v2 (times)', () => {
 
   it('mostra os dois times com a soma dos pontos de cada um', () => {
     renderBoard({ playlist: 'doubles_2v2', players });
-    const blue = screen.getByText('Blue Team').parentElement!.parentElement!;
-    const orange = screen.getByText('Orange Team').parentElement!.parentElement!;
+    const blue = cardOf('Blue Team');
+    const orange = cardOf('Orange Team');
+    expect(blue).toHaveClass('bg-candy-blue');
+    expect(orange).toHaveClass('bg-candy-orange');
     expect(within(blue).getByText('Blue1')).toBeInTheDocument();
     expect(within(blue).getByText('Blue2')).toBeInTheDocument();
     expect(within(blue).getByText('350')).toBeInTheDocument();
@@ -110,11 +114,19 @@ describe('OnlineScoreboard - 1v1 / FFA', () => {
     expect(container.firstElementChild).not.toHaveClass('sm:grid-cols-4');
   });
 
-  it('usa 4 colunas em telas maiores para 3 ou 4 jogadores', () => {
+  it('usa 3 colunas para 3 jogadores', () => {
+    const { container } = renderBoard({
+      players: ['a', 'b', 'c'].map((k) => makePlayer({ actorKey: k, displayName: k })),
+    });
+    expect(container.firstElementChild).toHaveClass('grid-cols-3');
+    expect(container.firstElementChild).not.toHaveClass('sm:grid-cols-6');
+  });
+
+  it('usa 4 colunas em telas maiores para 4 jogadores', () => {
     const { container } = renderBoard({
       players: ['a', 'b', 'c', 'd'].map((k) => makePlayer({ actorKey: k, displayName: k })),
     });
-    expect(container.firstElementChild).toHaveClass('sm:grid-cols-4');
+    expect(container.firstElementChild).toHaveClass('grid-cols-2', 'sm:grid-cols-4');
   });
 
   it('usa 6 colunas para 5 ou mais jogadores (arena FFA)', () => {
@@ -138,7 +150,7 @@ describe('OnlineScoreboard - 1v1 / FFA', () => {
     expect(screen.getByText('900')).toBeInTheDocument();
   });
 
-  it('destaca o jogador local com estilo diferente dos demais', () => {
+  it('destaca o jogador local (amarelo) em relacao aos demais (brancos)', () => {
     renderBoard({
       players: [
         makePlayer({ actorKey: 'me', displayName: 'Eu' }),
@@ -146,10 +158,8 @@ describe('OnlineScoreboard - 1v1 / FFA', () => {
       ],
       selfActorKey: 'me',
     });
-    const mine = screen.getByText('Eu').closest('div[class*="rounded-xl"]')!;
-    const other = screen.getByText('Outro').closest('div[class*="rounded-xl"]')!;
-    expect(mine.className).toContain('bg-[#4ff4f915]');
-    expect(other.className).toContain('bg-[#ffffff08]');
+    expect(cardOf('Eu')).toHaveClass('bg-candy-yellow');
+    expect(cardOf('Outro')).toHaveClass('bg-white');
   });
 
   it('mostra o indicador de respondido somente para quem respondeu e durante a rodada', () => {
@@ -158,39 +168,25 @@ describe('OnlineScoreboard - 1v1 / FFA', () => {
       makePlayer({ actorKey: 'o', displayName: 'Outro' }),
     ];
     const { unmount } = renderBoard({ players, answering: true, answeredActors: ['o'] });
-    expect(screen.getAllByText('✓')).toHaveLength(1);
-    expect(within(screen.getByText('Outro').closest('div[class*="rounded-xl"]') as HTMLElement).getByText('✓')).toBeInTheDocument();
+    expect(screen.getAllByTestId('answered-badge')).toHaveLength(1);
+    expect(within(cardOf('Outro')).getByTestId('answered-badge')).toBeInTheDocument();
+    expect(within(cardOf('Eu')).queryByTestId('answered-badge')).not.toBeInTheDocument();
     unmount();
 
     renderBoard({ players, answering: false, answeredActors: ['o'] });
-    expect(screen.queryByText('✓')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('answered-badge')).not.toBeInTheDocument();
   });
 
-  it('em partida casual mostra o avatar emoji; avatar com URL vira o emoji padrao', () => {
-    renderBoard({
+  it('mostra o avatar emoji, a imagem quando e URL e o emoji padrao quando vazio', () => {
+    const { container } = renderBoard({
       players: [
         makePlayer({ actorKey: 'a', displayName: 'A', avatarUrl: '🎸' }),
         makePlayer({ actorKey: 'b', displayName: 'B', avatarUrl: 'https://img.test/a.png' }),
+        makePlayer({ actorKey: 'c', displayName: 'C', avatarUrl: '' }),
       ],
     });
     expect(screen.getByText('🎸')).toBeInTheDocument();
+    expect(container.querySelector('img')).toHaveAttribute('src', 'https://img.test/a.png');
     expect(screen.getByText('🎧')).toBeInTheDocument();
-  });
-
-  it('em partida ranqueada mostra o emblema do tier no lugar do avatar', () => {
-    const { container } = renderBoard({
-      isRanked: true,
-      playlist: 'duel_1v1',
-      players: [
-        makePlayer({ actorKey: 'a', displayName: 'A', tierBefore: 5, avatarUrl: '🎸' }),
-        makePlayer({ actorKey: 'b', displayName: 'B', tierBefore: 22 }),
-      ],
-    });
-    expect(screen.queryByText('🎸')).not.toBeInTheDocument();
-    const svgs = container.querySelectorAll('svg');
-    expect(svgs).toHaveLength(2);
-    expect(svgs[0].querySelector('linearGradient')).toHaveAttribute('id', 'rk-grad-5-xs');
-    expect(svgs[1].querySelector('linearGradient')).toHaveAttribute('id', 'rk-grad-22-xs');
-    expect(svgs[0]).toHaveAttribute('width', '24');
   });
 });

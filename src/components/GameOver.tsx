@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { GameSummary } from '../game/summary';
+import { Source } from '../types/game';
+import { relatedArtists } from '../services/music';
 import { GameRecordResult } from '../storage/progress';
 import { ACHIEVEMENTS } from '../game/achievements';
 import { useCountUp } from '../game/useCountUp';
@@ -9,23 +11,35 @@ import { useLanguage } from '../context/LanguageContext';
 import { useVolume } from '../context/VolumeContext';
 import { playFinishSound } from '../utils/sound';
 import Confetti from './game/Confetti';
-import PagedGrid from './home/PagedGrid';
 import RankEmblem from './rank/RankEmblem';
 import RankProgressBanner from './rank/RankProgressBanner';
+import { Avatar, Button, Card, Chip, StatTile } from './ui';
 import type { TranslationKey } from '../i18n/translations';
 
 interface Props {
   summary: GameSummary;
   record: GameRecordResult;
   onPlayAgain: () => void;
+  /** Começa outra partida com um artista parecido. */
+  onPlaySource?: (source: Source) => void;
   onBackToHome: () => void;
   onInspectProfile?: (userId: string) => void;
+  /** Quando informado, mostra o botao que abre o historico detalhado da partida. */
+  onViewDetails?: () => void;
 }
 
-const PLAYER_COLORS = ['text-[#4ff4f9]', 'text-[#ff6fb5]'];
-const chip = 'px-2.5 py-0.5 rounded-full text-xs font-semibold';
+/** Avatares dos jogadores locais (versus no mesmo aparelho). */
+const LOCAL_AVATARS = ['🦊', '🐼'];
 
-export default function GameOver({ summary, record, onPlayAgain, onBackToHome, onInspectProfile }: Props) {
+export default function GameOver({
+  summary,
+  record,
+  onPlayAgain,
+  onPlaySource,
+  onBackToHome,
+  onInspectProfile,
+  onViewDetails,
+}: Props) {
   const { t } = useLanguage();
   const { volume, isMuted } = useVolume();
   const reduceMotion = useReducedMotion();
@@ -36,6 +50,13 @@ export default function GameOver({ summary, record, onPlayAgain, onBackToHome, o
 
   const solo = summary.players[0];
   const accuracy = solo.answered > 0 ? Math.round((solo.correct / solo.answered) * 100) : 0;
+
+  // Tempo medio de resposta do jogador (ignora tempo esgotado); null quando nao ha dados.
+  const timed = summary.history
+    .flatMap((round) => round.answers)
+    .filter((answer) => answer.playerId === solo.id && !answer.timedOut);
+  const avgSeconds =
+    timed.length > 0 ? (timed.reduce((sum, answer) => sum + answer.elapsedMs, 0) / timed.length / 1000).toFixed(1) : null;
 
   const onlineSelf = onlineMeta?.players.find((p) => p.actorKey === onlineMeta.selfActorKey);
   const onlineWinner = onlineMeta?.players.find((p) => p.placement === 1);
@@ -54,6 +75,40 @@ export default function GameOver({ summary, record, onPlayAgain, onBackToHome, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const highlights = useMemo(() => {
+    const flat = summary.history.flatMap((round) =>
+      round.answers.map((answer) => ({ answer, track: round.question.track }))
+    );
+    const fastest = flat
+      .filter((item) => item.answer.correct && !item.answer.timedOut)
+      .sort((a, b) => a.answer.elapsedMs - b.answer.elapsedMs)[0];
+    const missed = flat.find((item) => !item.answer.correct);
+    const bestCombo = Math.max(0, ...summary.players.map((player) => player.bestCombo));
+    return { fastest, missed, bestCombo };
+  }, [summary]);
+
+  const [similar, setSimilar] = useState<Source[]>([]);
+  useEffect(() => {
+    const counts = new Map<string, { id: string; n: number }>();
+    for (const round of summary.history) {
+      const artist = round.question.track.artist;
+      const current = counts.get(artist.id) ?? { id: artist.id, n: 0 };
+      current.n += 1;
+      counts.set(artist.id, current);
+    }
+    const top = [...counts.values()].sort((a, b) => b.n - a.n)[0];
+    if (!top || !onPlaySource) return;
+    let cancel = false;
+    void relatedArtists(top.id).then((list) => {
+      if (!cancel) setSimilar(list);
+    });
+    return () => {
+      cancel = true;
+    };
+    // onPlaySource muda de identidade a cada render; a busca depende só da partida.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [summary]);
+
   const winner = summary.winnerId !== null ? summary.players[summary.winnerId] : null;
   const newAchievements = record.newAchievements
     .map((id) => ({ id, def: ACHIEVEMENTS.find((a) => a.id === id) }))
@@ -71,144 +126,148 @@ export default function GameOver({ summary, record, onPlayAgain, onBackToHome, o
         : t('tie')
       : t('gameOver');
 
+  const statCols = avgSeconds !== null ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3';
+
   return (
-    <div className="h-full font-['Outfit']">
+    <div className="h-full">
       <Confetti burstKey={confettiKey} amount={multi ? 160 : 130} />
 
-      <div className="h-full max-w-[66rem] mx-auto flex flex-col gap-[clamp(0.4rem,1.2vh,0.9rem)] px-[clamp(0.6rem,2vw,1.5rem)] py-[clamp(0.5rem,1.5vh,1.2rem)]">
+      <div className="h-full max-w-5xl mx-auto flex flex-col gap-3 px-3 py-3 sm:px-5">
         <motion.div
           initial={reduceMotion ? false : { opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           className="shrink-0 text-center"
         >
-          <h1 className="text-[clamp(1.4rem,4.2vh,2.4rem)] font-bold leading-tight bg-gradient-to-r from-[#4ff4f9] via-[#4facff] to-[#9c6fff] text-transparent bg-clip-text">
+          <div aria-hidden="true" className="text-3xl leading-none mb-1">
+            {celebrate ? '🏆' : '🎵'}
+          </div>
+          <h1 className="font-display text-3xl sm:text-4xl font-bold leading-tight text-white text-outline">
             {headerTitle}
           </h1>
-          <p className="text-xs text-[#ffffff90] truncate">
+          <p className="text-sm font-bold text-white/90 truncate">
             {summary.session.label} · {t(`mode_${settings.mode}` as TranslationKey)} ·{' '}
             {t(`diff_${settings.difficulty}` as TranslationKey)}
           </p>
         </motion.div>
 
-        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-[clamp(0.5rem,1.4vh,1rem)]">
-          {/* Coluna esquerda: Resumo + Rank / Placar */}
-          <div className="shrink-0 lg:w-[44%] flex flex-col gap-[clamp(0.35rem,1vh,0.75rem)] lg:justify-center min-h-0">
+        {(highlights.fastest || highlights.missed || highlights.bestCombo > 0) && (
+          <div className="grid shrink-0 grid-cols-3 gap-2">
+            {highlights.fastest && (
+              <Card tone="yellow" className="!p-2">
+                <div className="text-xs font-bold uppercase tracking-wide opacity-70">{t('overHighlightFast')}</div>
+                <div className="truncate font-display text-sm font-bold">{highlights.fastest.track.title}</div>
+                <div className="text-xs font-semibold tabular-nums">{(highlights.fastest.answer.elapsedMs / 1000).toFixed(1)}s</div>
+              </Card>
+            )}
+            {highlights.bestCombo > 0 && (
+              <Card tone="pink" className="!p-2">
+                <div className="text-xs font-bold uppercase tracking-wide opacity-80">{t('overHighlightCombo')}</div>
+                <div className="font-display text-2xl font-bold leading-none">🔥 {highlights.bestCombo}</div>
+              </Card>
+            )}
+            {highlights.missed && (
+              <Card tone="white" className="!p-2">
+                <div className="text-xs font-bold uppercase tracking-wide opacity-70">{t('overHighlightMiss')}</div>
+                <div className="truncate font-display text-sm font-bold">{highlights.missed.track.title}</div>
+                <div className="truncate text-xs font-semibold opacity-70">{highlights.missed.track.artist.name}</div>
+              </Card>
+            )}
+          </div>
+        )}
+
+        {/* Painel unico rolavel: no celular tudo empilhado; no desktop duas colunas independentes. */}
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 scroll-y lg:overflow-hidden">
+          <div className="shrink-0 lg:shrink lg:w-5/12 flex flex-col gap-3 lg:min-h-0 lg:scroll-y lg:pr-1">
             {onlineMeta ? (
-              <div className="flex flex-col gap-2 min-h-0">
+              <>
                 {onlineMeta.isRanked && onlineSelf && (
-                  <RankProgressBanner
-                    player={onlineSelf}
-                    matchesPlayedAfter={onlineMeta.matchesPlayedAfter}
-                  />
+                  <RankProgressBanner player={onlineSelf} matchesPlayedAfter={onlineMeta.matchesPlayedAfter} />
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                <ul className="flex flex-col gap-2">
                   {onlineMeta.players.slice(0, 6).map((p) => {
                     const isChamp = p.placement === 1;
                     const isMe = p.actorKey === onlineMeta.selfActorKey;
-                    const teamColor =
-                      onlineMeta.playlist === 'doubles_2v2'
-                        ? p.team === 0
-                          ? 'border-[#38bdf8]'
-                          : 'border-[#fb923c]'
-                        : isChamp
-                          ? 'border-[#ffd166]'
-                          : 'border-[#ffffff18]';
+                    const tone =
+                      onlineMeta.playlist === 'doubles_2v2' ? (p.team === 0 ? 'blue' : 'pink') : isMe ? 'yellow' : 'white';
                     return (
-                      <div
-                        key={p.actorKey}
-                        className={`flex items-center gap-2 px-2.5 py-1.5 rounded-xl border ${teamColor} ${
-                          isMe ? 'bg-[#4ff4f915]' : 'bg-[#ffffff08]'
-                        }`}
-                      >
-                        <span className="text-xs font-extrabold text-[#ffd166] w-5">
-                          #{p.placement ?? 1}
-                        </span>
-                        {onlineMeta.isRanked ? (
-                          <RankEmblem tier={p.tierAfter ?? p.tierBefore} size="xs" />
-                        ) : (
-                          <span className="text-base" aria-hidden="true">
-                            {p.avatarUrl.startsWith('http') ? '🎧' : p.avatarUrl}
+                      <li key={p.actorKey}>
+                        <Card tone={tone} className="flex items-center gap-2 !p-2 min-h-[3.25rem] shadow-pop-sm">
+                          <span className="w-7 shrink-0 text-center font-display text-lg font-bold">
+                            #{p.placement ?? 1}
                           </span>
-                        )}
-                        <div className="min-w-0 flex-1 leading-tight">
-                          {p.userId && onInspectProfile ? (
-                            <button
-                              type="button"
-                              onClick={() => onInspectProfile(p.userId!)}
-                              className="text-xs font-bold text-white hover:text-[#4ff4f9] truncate block text-left"
-                            >
-                              {p.displayName}
-                            </button>
-                          ) : (
-                            <div className="text-xs font-bold text-white truncate">{p.displayName}</div>
-                          )}
-                          <div className="text-[0.65rem] text-[#ffffff80]">
-                            {p.correct}/{summary.totalQuestions} · 🔥 {p.bestCombo}
+                          <Avatar value={p.avatarUrl} size="sm" />
+                          <div className="min-w-0 flex-1 leading-tight">
+                            <div className="flex items-center gap-1 min-w-0">
+                              {p.userId && onInspectProfile ? (
+                                <button
+                                  type="button"
+                                  onClick={() => onInspectProfile(p.userId!)}
+                                  className="min-w-0 truncate py-1.5 -my-1.5 text-left text-sm font-bold underline-offset-2 hover:underline"
+                                >
+                                  {p.displayName}
+                                </button>
+                              ) : (
+                                <span className="min-w-0 truncate text-sm font-bold">{p.displayName}</span>
+                              )}
+                              {isChamp && (
+                                <span role="img" aria-label={t('overWinner')} className="shrink-0">
+                                  👑
+                                </span>
+                              )}
+                              {isMe && <Chip tone="grape">{t('overYou')}</Chip>}
+                            </div>
+                            <div className="text-xs font-semibold opacity-70">
+                              {p.correct}/{summary.totalQuestions} · 🔥 {p.bestCombo}
+                            </div>
                           </div>
-                        </div>
-                        <span className="text-sm font-extrabold text-white tabular-nums">{p.score}</span>
-                      </div>
+                          {onlineMeta.isRanked && <RankEmblem tier={p.tierAfter ?? p.tierBefore} size="xs" />}
+                          <span className="font-display text-xl font-bold tabular-nums">{p.score}</span>
+                        </Card>
+                      </li>
                     );
                   })}
-                </div>
-              </div>
+                </ul>
+              </>
             ) : !multi ? (
-              <motion.div
-                initial={reduceMotion ? false : { scale: 0.92, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                className="p-[clamp(0.5rem,1.6vh,1.2rem)] rounded-2xl bg-[#ffffff08] border border-[#ffffff15] text-center"
-              >
-                <div className="text-xs uppercase tracking-wide text-[#ffffff80]">{t('finalScore')}</div>
-                <div className="text-[clamp(2.2rem,8vh,4.5rem)] leading-none font-extrabold text-white tabular-nums my-1">
-                  {displayScore}
-                </div>
-
-                <div className="flex flex-wrap justify-center gap-1.5 mt-1">
-                  {record.newRecord && (
-                    <span className={`${chip} bg-[#ffd166] text-[#0f1729] font-bold`}>🏆 {t('newRecord')}</span>
-                  )}
-                  {record.rank !== null && (
-                    <span className={`${chip} bg-[#9c6fff40] border border-[#9c6fff] text-white`}>
-                      {t('rankPosition', { n: record.rank })}
-                    </span>
-                  )}
-                  {summary.perfect && (
-                    <span className={`${chip} bg-[#6dff9c33] border border-[#6dff9c] text-[#6dff9c]`}>
-                      💎 {t('perfectBonus', { n: summary.perfectBonus })}
-                    </span>
-                  )}
-                  {record.levelAfter > record.levelBefore && (
-                    <span className={`${chip} bg-[#4ff4f933] border border-[#4ff4f9] text-[#4ff4f9]`}>
-                      ⭐ {t('levelUp', { n: record.levelAfter })}
-                    </span>
-                  )}
-                </div>
-                {!record.newRecord && record.previousBest > 0 && (
-                  <p className="text-xs text-[#ffffff70] mt-1">
-                    {t('personalBest')}: {record.previousBest}
-                  </p>
-                )}
-
-                <div className="grid grid-cols-3 gap-2 mt-[clamp(0.4rem,1.2vh,0.9rem)]">
-                  <div className="p-1.5 rounded-xl bg-[#ffffff08]">
-                    <div className="text-base font-bold text-white">
-                      {solo.correct}/{summary.totalQuestions}
+              <>
+                <motion.div
+                  initial={reduceMotion ? false : { scale: 0.92, opacity: 0 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                >
+                  <Card tone="white" className="text-center">
+                    <div className="text-xs font-bold uppercase tracking-wide opacity-70">{t('finalScore')}</div>
+                    <div className="font-display text-6xl sm:text-7xl font-bold leading-none tabular-nums my-2">
+                      {displayScore}
                     </div>
-                    <div className="text-[0.65rem] text-[#ffffff80] leading-tight">
-                      {survival ? t('songsSurvived') : t('correct')}
+
+                    <div className="flex flex-wrap justify-center gap-1.5">
+                      {record.newRecord && <Chip tone="yellow">🏆 {t('newRecord')}</Chip>}
+                      {record.rank !== null && <Chip tone="blue">{t('rankPosition', { n: record.rank })}</Chip>}
+                      {summary.perfect && <Chip tone="green">💎 {t('perfectBonus', { n: summary.perfectBonus })}</Chip>}
+                      {record.levelAfter > record.levelBefore && (
+                        <Chip tone="pink">⭐ {t('levelUp', { n: record.levelAfter })}</Chip>
+                      )}
                     </div>
-                  </div>
-                  <div className="p-1.5 rounded-xl bg-[#ffffff08]">
-                    <div className="text-base font-bold text-white">{accuracy}%</div>
-                    <div className="text-[0.65rem] text-[#ffffff80] leading-tight">{t('accuracy')}</div>
-                  </div>
-                  <div className="p-1.5 rounded-xl bg-[#ffffff08]">
-                    <div className="text-base font-bold text-white">🔥 {solo.bestCombo}</div>
-                    <div className="text-[0.65rem] text-[#ffffff80] leading-tight">{t('bestCombo')}</div>
-                  </div>
+                    {!record.newRecord && record.previousBest > 0 && (
+                      <p className="text-sm font-semibold opacity-70 mt-2">
+                        {t('personalBest')}: {record.previousBest}
+                      </p>
+                    )}
+                  </Card>
+                </motion.div>
+
+                <div className={`grid ${statCols} gap-2`}>
+                  <StatTile
+                    tone="green"
+                    label={survival ? t('songsSurvived') : t('correct')}
+                    value={`${solo.correct}/${summary.totalQuestions}`}
+                  />
+                  <StatTile tone="blue" label={t('accuracy')} value={`${accuracy}%`} />
+                  <StatTile tone="yellow" label={t('bestCombo')} icon="🔥" value={solo.bestCombo} />
+                  {avgSeconds !== null && <StatTile tone="pink" label={t('overAvgTime')} value={`${avgSeconds}s`} />}
                 </div>
-              </motion.div>
+              </>
             ) : (
               <div className="grid grid-cols-2 gap-2">
                 {summary.players.map((player) => {
@@ -219,20 +278,20 @@ export default function GameOver({ summary, record, onPlayAgain, onBackToHome, o
                       initial={reduceMotion ? false : { opacity: 0, y: 14 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ delay: player.id * 0.12 }}
-                      className={`p-[clamp(0.4rem,1.4vh,1rem)] rounded-2xl border-2 text-center ${
-                        isWinner
-                          ? 'bg-[#ffd16615] border-[#ffd166] shadow-[0_0_20px_rgba(255,209,102,0.3)]'
-                          : 'bg-[#ffffff08] border-[#ffffff15]'
-                      }`}
                     >
-                      {isWinner && <div className="text-lg leading-none">👑</div>}
-                      <div className={`font-bold truncate ${PLAYER_COLORS[player.id % 2]}`}>{player.name}</div>
-                      <div className="text-[clamp(1.6rem,5vh,2.6rem)] leading-none font-extrabold text-white tabular-nums">
-                        {player.score}
-                      </div>
-                      <div className="text-xs text-[#ffffff90] mt-1">
-                        {player.correct}/{summary.totalQuestions} · 🔥 {player.bestCombo}
-                      </div>
+                      <Card tone={isWinner ? 'yellow' : 'white'} className="relative text-center !p-3">
+                        {isWinner && (
+                          <div role="img" aria-label={t('overWinner')} className="absolute -top-3 left-1/2 -translate-x-1/2 text-2xl leading-none">
+                            👑
+                          </div>
+                        )}
+                        <Avatar value={LOCAL_AVATARS[player.id % 2]} size="md" className="mb-1" />
+                        <div className="font-display text-lg font-bold truncate">{player.name}</div>
+                        <div className="font-display text-4xl font-bold leading-none tabular-nums">{player.score}</div>
+                        <div className="text-xs font-bold opacity-70 mt-1">
+                          {player.correct}/{summary.totalQuestions} · 🔥 {player.bestCombo}
+                        </div>
+                      </Card>
                     </motion.div>
                   );
                 })}
@@ -240,95 +299,126 @@ export default function GameOver({ summary, record, onPlayAgain, onBackToHome, o
             )}
 
             {newAchievements.length > 0 && (
-              <div className="p-2 rounded-2xl bg-[#ffd16612] border border-[#ffd16660]">
-                <div className="text-xs font-bold text-[#ffd166] mb-1">{t('achievementUnlocked')}</div>
-                <div className="flex flex-wrap gap-x-3 gap-y-1">
+              <Card tone="yellow" className="!p-3">
+                <div className="font-display text-base font-bold mb-2">{t('achievementUnlocked')}</div>
+                <div className="flex flex-wrap gap-2">
                   {newAchievements.map(({ id, def }, index) => (
                     <motion.div
                       key={id}
                       initial={reduceMotion ? false : { opacity: 0, x: -12 }}
                       animate={{ opacity: 1, x: 0 }}
                       transition={{ delay: 0.4 + index * 0.15 }}
-                      className="flex items-center gap-1.5 text-xs text-white"
-                      title={t(`ach_${id}_desc` as TranslationKey)}
                     >
-                      <span aria-hidden="true">{def?.icon ?? '🏅'}</span>
-                      {t(`ach_${id}` as TranslationKey)}
+                      <Chip tone="white" title={t(`ach_${id}_desc` as TranslationKey)} className="!text-sm !px-3 !py-1">
+                        <span aria-hidden="true">{def?.icon ?? '🏅'}</span>
+                        {t(`ach_${id}` as TranslationKey)}
+                      </Chip>
                     </motion.div>
                   ))}
                 </div>
-              </div>
+              </Card>
             )}
           </div>
 
-          {/* Historico paginado */}
-          <div className="flex-1 min-h-0 flex flex-col">
-            <h2 className="shrink-0 text-sm font-semibold text-white mb-1">{t('songsPlayed')}</h2>
-            <div className="flex-1 min-h-0">
-              <PagedGrid
-                items={summary.history.map((round, index) => ({ round, index }))}
-                getKey={({ round, index }) => `${round.question.id}-${index}`}
-                rowRem={4}
-                maxCols={1}
-                renderItem={({ round }) => {
-                  const info = summary.details[round.question.track.id];
-                  const album = info?.albumTitle ?? round.question.track.album.title;
-                  return (
-                    <div className="h-full flex items-center gap-2.5 px-2 rounded-xl bg-[#ffffff08] border border-[#ffffff10]">
-                      <img
-                        src={round.question.track.album.cover}
-                        alt=""
-                        className="w-[2.6rem] h-[2.6rem] rounded-lg object-cover flex-shrink-0"
-                        loading="lazy"
-                      />
-                      <div className="min-w-0 flex-1 leading-tight">
-                        <div className="text-sm font-medium text-white truncate">{round.question.track.title}</div>
-                        <div className="text-xs text-[#ffffffa0] truncate">{round.question.track.artist.name}</div>
-                        <div className="text-[0.7rem] text-[#ffffff70] truncate">
-                          {album}
-                          {info?.year ? ` · ${info.year}` : ''}
-                        </div>
-                      </div>
-                      <div className="flex flex-col items-end gap-0.5 text-xs leading-tight">
-                        {round.answers.slice(0, 2).map((answer) => {
-                          const player = summary.players[answer.playerId];
-                          return (
-                            <span
-                              key={answer.playerId}
-                              className={answer.correct ? 'text-[#6dff9c]' : 'text-[#ff8a8a]'}
-                            >
-                              {multi && player && <span className="text-[#ffffff80]">{player.name}: </span>}
-                              {answer.correct ? `+${answer.points}` : answer.timedOut ? t('timeUp') : t('missed')}
-                              {!answer.timedOut && (
-                                <span className="text-[#ffffff60]"> · {formatMsShort(answer.elapsedMs)}s</span>
-                              )}
-                            </span>
-                          );
-                        })}
+          {/* Musicas da partida */}
+          <Card tone="white" flush className="shrink-0 lg:shrink lg:flex-1 lg:min-h-0 flex flex-col overflow-hidden">
+            <h2 className="shrink-0 px-3 py-2 font-display text-lg font-bold bg-grape-100 border-b-[3px] border-ink">
+              {t('songsPlayed')}
+            </h2>
+            <ul className="lg:flex-1 lg:min-h-0 lg:scroll-y divide-y-2 divide-grape-100">
+              {summary.history.map((round, index) => {
+                const track = round.question.track;
+                const info = summary.details[track.id];
+                const album = info?.albumTitle ?? track.album.title;
+                return (
+                  <li key={`${round.question.id}-${index}`} className="flex items-center gap-2.5 px-3 py-2">
+                    <img
+                      src={track.album.cover}
+                      alt=""
+                      className="w-11 h-11 shrink-0 rounded-xl border-2 border-ink object-cover bg-grape-100"
+                      loading="lazy"
+                    />
+                    <div className="min-w-0 flex-1 leading-tight">
+                      <div className="text-sm font-bold truncate">{track.title}</div>
+                      <div className="text-xs font-semibold opacity-70 truncate">{track.artist.name}</div>
+                      <div className="text-xs opacity-60 truncate">
+                        {album}
+                        {info?.year ? ` · ${info.year}` : ''}
                       </div>
                     </div>
-                  );
-                }}
-              />
-            </div>
-          </div>
+                    <div className="flex flex-col items-end gap-1 text-xs leading-tight">
+                      {round.answers.slice(0, 2).map((answer) => {
+                        const player = summary.players[answer.playerId];
+                        return (
+                          <span key={answer.playerId} className="inline-flex items-center gap-1">
+                            {multi && player && <span className="font-semibold opacity-70">{player.name}:</span>}
+                            {answer.correct ? (
+                              <Chip tone="green">
+                                ✓ {t('overHit')} +{answer.points}
+                              </Chip>
+                            ) : answer.timedOut ? (
+                              <Chip tone="orange">⏰ {t('timeUp')}</Chip>
+                            ) : (
+                              <Chip tone="pink">✗ {t('missed')}</Chip>
+                            )}
+                            {!answer.timedOut && (
+                              <span className="font-semibold opacity-60">{formatMsShort(answer.elapsedMs)}s</span>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </Card>
         </div>
 
+        {similar.length > 0 && onPlaySource && (
+          <div className="flex shrink-0 flex-col gap-1.5">
+            <p className="text-xs font-bold text-white">{t('overSimilar')}</p>
+            <div className="grid w-full max-w-xs grid-cols-3 gap-1.5">
+              {similar.map((source) => (
+                <button
+                  key={source.id}
+                  type="button"
+                  onClick={() => onPlaySource(source)}
+                  className="flex min-w-0 flex-col gap-1 rounded-2xl border-[3px] border-ink bg-white p-1 text-ink shadow-pop-sm"
+                >
+                  <span className="relative mx-auto h-14 w-14 overflow-hidden rounded-xl border-2 border-ink bg-grape-100">
+                    {source.image ? (
+                      <img src={source.image} alt="" className="h-full w-full object-cover" />
+                    ) : (
+                      <span aria-hidden="true" className="flex h-full items-center justify-center text-2xl">
+                        {source.emoji ?? '🎤'}
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-balance text-center text-[0.7rem] font-bold leading-tight">{source.name}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="shrink-0 grid grid-cols-2 gap-2">
-          <button
-            type="button"
+          <Button
+            variant="primary"
+            size="lg"
             onClick={onPlayAgain}
-            className="h-[clamp(2.6rem,6.5vh,3.4rem)] rounded-xl font-bold bg-gradient-to-r from-[#4ff4f9] to-[#9c6fff] text-[#0f1729] hover:scale-[1.02] active:scale-95 transition-transform"
+            className={onViewDetails ? 'col-span-2' : ''}
           >
             {onlineMeta ? t('findNextMatch') : t('playAgain')}
-          </button>
-          <button
-            type="button"
-            onClick={onBackToHome}
-            className="h-[clamp(2.6rem,6.5vh,3.4rem)] rounded-xl font-bold bg-[#ffffff10] border border-[#ffffff25] text-white hover:bg-[#ffffff1a] active:scale-95"
-          >
+          </Button>
+          {onViewDetails && (
+            <Button variant="blue" size="md" onClick={onViewDetails} className="text-sm leading-tight">
+              {t('overViewDetails')}
+            </Button>
+          )}
+          <Button variant="light" size="md" onClick={onBackToHome}>
             {t('backToHome')}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

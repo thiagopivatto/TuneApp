@@ -65,6 +65,15 @@ function loadOrCreateGuest(): GuestIdentity {
 
 export type SocialProvider = 'google' | 'spotify' | 'discord';
 
+/** Le o erro que o Supabase/provedor anexa a URL quando o login social falha (query ou hash). */
+function readOAuthError(): string | null {
+  const query = new URLSearchParams(window.location.search);
+  const hash = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+  const raw =
+    query.get('error_description') || hash.get('error_description') || query.get('error') || hash.get('error');
+  return raw || null;
+}
+
 interface PresencePayload {
   userId: string;
   status: PresenceState;
@@ -92,10 +101,14 @@ interface AuthContextValue {
   authModalOpen: boolean;
   authModalTab: 'signup' | 'signin';
   authModalReason: string | null;
+  /** Erro devolvido pelo provedor ao voltar do login social (ex.: acesso negado), ou null. */
+  authError: string | null;
+  clearAuthError: () => void;
   openAuthModal: (tab?: 'signup' | 'signin', reason?: string) => void;
   closeAuthModal: () => void;
   dismissInvite: () => void;
-  signUpQuick: (input: { username: string; email: string; password: string }) => Promise<void>;
+  /** `needsConfirmation` = conta criada, mas o jogador precisa confirmar o e-mail antes de entrar. */
+  signUpQuick: (input: { username: string; email: string; password: string }) => Promise<{ needsConfirmation: boolean }>;
   signInPassword: (input: { email: string; password: string }) => Promise<void>;
   signInSocial: (provider: SocialProvider, extraScopes?: string) => Promise<void>;
   continueAsGuest: (nickname?: string) => void;
@@ -139,6 +152,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<'signup' | 'signin'>('signup');
   const [authModalReason, setAuthModalReason] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+
+  // Voltando de um login social que falhou: guarda a mensagem e limpa a URL.
+  useEffect(() => {
+    const message = readOAuthError();
+    if (!message) return;
+    setAuthError(message);
+    window.history.replaceState({}, '', window.location.pathname);
+  }, []);
+
+  const clearAuthError = useCallback(() => setAuthError(null), []);
 
   const socialChannelRef = useRef<RealtimeChannel | null>(null);
   const presenceActivityRef = useRef<{ status: PresenceState; roomCode?: string }>({ status: 'online' });
@@ -339,10 +363,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         },
       });
       if (error) throw new Error(error.message);
+
+      // Com "Confirm email" ligado no Supabase nao ha sessao ate o jogador clicar no link do e-mail.
+      if (!data.session) return { needsConfirmation: true };
+
       if (data.user) {
         await loadBundleForUser(data.user);
       }
       setAuthModalOpen(false);
+      return { needsConfirmation: false };
     },
     [guest.avatarUrl, guest.region, loadBundleForUser]
   );
@@ -354,19 +383,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setAuthModalOpen(false);
   }, []);
 
+  /**
+   * Login social de 1 clique: pede apenas os escopos BASICOS do provedor (os padroes do Supabase).
+   * Escopos de musica (YouTube/Spotify) so sao pedidos quando o jogador conecta a plataforma no
+   * perfil (services/musicConnections.startPlatformOAuth); pedir isso no login faz o Google bloquear
+   * o app nao verificado e o Spotify (modo dev) recusar usuarios fora da lista.
+   */
   const signInSocial = useCallback(async (provider: SocialProvider, extraScopes?: string) => {
     if (!supabase) throw new Error('SUPABASE_NOT_CONFIGURED');
-    const defaultScopes =
-      provider === 'spotify'
-        ? 'user-read-email user-top-read user-follow-read playlist-read-private'
-        : provider === 'google'
-          ? 'email profile https://www.googleapis.com/auth/youtube.readonly'
-          : undefined;
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
       options: {
         redirectTo: window.location.origin,
-        scopes: extraScopes ?? defaultScopes,
+        scopes: extraScopes,
       },
     });
     if (error) throw new Error(error.message);
@@ -482,6 +511,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authModalOpen,
       authModalTab,
       authModalReason,
+      authError,
+      clearAuthError,
       openAuthModal,
       closeAuthModal,
       dismissInvite: () => setIncomingInvite(null),
@@ -517,6 +548,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       authModalOpen,
       authModalTab,
       authModalReason,
+      authError,
+      clearAuthError,
       openAuthModal,
       closeAuthModal,
       signUpQuick,

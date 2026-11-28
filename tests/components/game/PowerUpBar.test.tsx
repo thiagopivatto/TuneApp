@@ -56,12 +56,34 @@ describe('PowerUpBar', () => {
 
   it('destaca o x2 quando o dobro esta ativo (e somente ele)', () => {
     renderWithProviders(<PowerUpBar counts={oneEach} available={allTrue} doubleActive onUse={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'x2: 1' })).toHaveClass('border-[#ffd166]');
-    expect(screen.getByRole('button', { name: 'Skip: 1' })).not.toHaveClass('border-[#ffd166]');
+    expect(screen.getByRole('button', { name: 'x2: 1' })).toHaveClass('ring-candy-yellow');
+    expect(screen.getByRole('button', { name: 'x2: 1' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Skip: 1' })).not.toHaveClass('ring-candy-yellow');
+    expect(screen.getByRole('button', { name: 'Skip: 1' })).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('x2 inativo usa o estilo de utilizavel', () => {
-    renderWithProviders(<PowerUpBar counts={oneEach} available={allTrue} doubleActive={false} onUse={vi.fn()} />);
-    expect(screen.getByRole('button', { name: 'x2: 1' })).toHaveClass('border-[#ffffff25]');
+  it('botoes redondos e coloridos quando utilizaveis; esmaecidos quando nao', () => {
+    renderWithProviders(
+      <PowerUpBar
+        counts={oneEach}
+        available={{ fifty: true, skip: false, time: true, double: true }}
+        doubleActive={false}
+        onUse={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('button', { name: '50/50: 1' })).toHaveClass('rounded-full', 'bg-candy-blue');
+    expect(screen.getByRole('button', { name: '+5s: 1' })).toHaveClass('bg-candy-green');
+    expect(screen.getByRole('button', { name: 'x2: 1' })).toHaveClass('bg-candy-pink');
+    expect(screen.getByRole('button', { name: 'Skip: 1' })).toHaveClass('opacity-50');
+  });
+
+  it('mostra o contador e a dica de tecla dentro de cada botao', () => {
+    renderWithProviders(
+      <PowerUpBar counts={{ fifty: 2, skip: 0, time: 1, double: 3 }} available={allTrue} doubleActive={false} onUse={vi.fn()} />
+    );
+    const fifty = screen.getByRole('button', { name: '50/50: 2' });
+    expect(fifty.querySelector('kbd')).toHaveTextContent('Q');
+    expect(fifty).toHaveTextContent('2');
+    expect(screen.getByRole('button', { name: 'x2: 3' }).querySelector('kbd')).toHaveTextContent('R');
   });
 });

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import AnswerOptions, { type OptionPick } from '../../../src/components/game/AnswerOptions';
 import { setReducedMotion } from '../../mocks/motionState';
 
@@ -24,8 +24,6 @@ function renderOptions(overrides: Partial<Props> = {}) {
   return { ...utils, props, button };
 }
 
-const SPARK_SELECTOR = 'span.bg-\\[\\#ffd166\\]';
-
 describe('AnswerOptions', () => {
   it('renderiza uma opcao por botao com seus rotulos de tecla', () => {
     const { button } = renderOptions({ keyLabels: [['1'], ['A', 'J']] });
@@ -37,11 +35,38 @@ describe('AnswerOptions', () => {
     expect(button('Delta').querySelectorAll('kbd')).toHaveLength(0);
   });
 
-  it('todas as opcoes iniciam habilitadas com o estilo padrao', () => {
+  it('dica de tecla unica some em telas muito estreitas; duelo (duas teclas) sempre aparece', () => {
+    const { button } = renderOptions({ keyLabels: [['1'], ['A', 'J']] });
+    expect(button('Alpha').querySelector('kbd')!.parentElement).toHaveClass('max-sm:hidden');
+    expect(button('Bravo').querySelector('kbd')!.parentElement).not.toHaveClass('max-sm:hidden');
+  });
+
+  it('cada posicao tem cor e forma distintas (vermelho, azul, amarelo, verde)', () => {
+    const { button } = renderOptions();
+    expect(button('Alpha')).toHaveClass('bg-candy-red');
+    expect(button('Bravo')).toHaveClass('bg-candy-blue');
+    expect(button('Charlie')).toHaveClass('bg-candy-yellow');
+    expect(button('Delta')).toHaveClass('bg-candy-green');
+    expect(['Alpha', 'Bravo', 'Charlie', 'Delta'].map((o) => button(o).firstElementChild!.textContent)).toEqual([
+      '▲',
+      '◆',
+      '●',
+      '■',
+    ]);
+  });
+
+  it('a grade tem altura fixa e respostas viram 1 coluna em telas muito estreitas', () => {
+    renderOptions();
+    const group = screen.getByRole('group');
+    expect(group).toHaveClass('grid-cols-2', 'max-[320px]:grid-cols-1');
+    expect(group.className).toContain('h-[clamp(');
+  });
+
+  it('todas as opcoes iniciam habilitadas e nao pressionadas', () => {
     const { button } = renderOptions();
     OPTIONS.forEach((option) => {
       expect(button(option)).toBeEnabled();
-      expect(button(option)).toHaveClass('bg-[#ffffff08]');
+      expect(button(option)).toHaveAttribute('aria-pressed', 'false');
     });
   });
 
@@ -49,6 +74,16 @@ describe('AnswerOptions', () => {
     const { button, props } = renderOptions();
     fireEvent.click(button('Charlie'));
     expect(props.onSelect).toHaveBeenCalledWith('Charlie');
+    expect(props.onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('pointerdown marca a opcao e o clique seguinte da mesma pressao nao repete', () => {
+    const { button, props } = renderOptions();
+    const target = button('Alpha');
+    fireEvent.pointerDown(target, { button: 0 });
+    expect(target).toHaveAttribute('aria-pressed', 'true');
+    expect(props.onSelect).toHaveBeenCalledTimes(1);
+    fireEvent.click(target);
     expect(props.onSelect).toHaveBeenCalledTimes(1);
   });
 
@@ -73,18 +108,20 @@ describe('AnswerOptions', () => {
       { playerId: 2, answer: null },
     ];
 
-    it('destaca a opcao escolhida (e ignora respostas nulas)', () => {
+    it('destaca a opcao escolhida (aria-pressed) e ignora respostas nulas', () => {
       const { button } = renderOptions({ picks });
-      expect(button('Alpha')).toHaveClass('border-[#4ff4f9]');
-      expect(button('Bravo')).not.toHaveClass('border-[#4ff4f9]');
+      expect(button('Alpha')).toHaveClass('ring-4', 'ring-white');
+      expect(button('Alpha')).toHaveAttribute('aria-pressed', 'true');
+      expect(button('Bravo')).not.toHaveClass('ring-4');
+      expect(button('Bravo')).toHaveAttribute('aria-pressed', 'false');
     });
 
     it('mostra etiquetas dos jogadores so quando ha mais de um jogador', () => {
       const multi = renderOptions({ picks, playerTags: ['P1', 'P2'] });
       const tags = Array.from(multi.button('Alpha').querySelectorAll('span.rounded-full')).map((s) => s.textContent);
       expect(tags).toEqual(['P1', 'P2']);
-      expect(multi.button('Alpha').querySelector('.bg-\\[\\#4ff4f9\\]')).toBeInTheDocument();
-      expect(multi.button('Alpha').querySelector('.bg-\\[\\#ff6fb5\\]')).toBeInTheDocument();
+      expect(multi.button('Alpha').querySelector('.bg-candy-pink')).toBeInTheDocument();
+      expect(multi.button('Alpha').querySelector('.bg-candy-blue.border-2')).toBeInTheDocument();
       multi.unmount();
 
       const solo = renderOptions({ picks, playerTags: ['P1'] });
@@ -93,14 +130,12 @@ describe('AnswerOptions', () => {
   });
 
   describe('revelacao', () => {
-    it('desabilita todas, marca a correta com check e mostra faiscas', () => {
+    it('desabilita todas, marca a correta em verde com check e esmaece as demais', () => {
       const { button } = renderOptions({ revealed: true });
       OPTIONS.forEach((option) => expect(button(option)).toBeDisabled());
       expect(button('Bravo')).toHaveTextContent('✓');
-      expect(button('Bravo')).toHaveClass('border-[#6dff9c]');
-      expect(button('Bravo').querySelectorAll(SPARK_SELECTOR)).toHaveLength(8);
-      // As demais ficam esmaecidas e sem marca.
-      expect(button('Alpha')).toHaveClass('opacity-60');
+      expect(button('Bravo')).toHaveClass('bg-candy-green', 'ring-4');
+      expect(button('Alpha')).toHaveClass('opacity-40');
       expect(button('Alpha')).not.toHaveTextContent('✓');
       expect(button('Alpha')).not.toHaveTextContent('✗');
     });
@@ -111,8 +146,8 @@ describe('AnswerOptions', () => {
         picks: [{ playerId: 0, answer: 'Charlie' }],
       });
       expect(button('Charlie')).toHaveTextContent('✗');
-      expect(button('Charlie')).toHaveClass('border-[#ff6b6b]');
-      expect(button('Alpha')).toHaveClass('opacity-60');
+      expect(button('Charlie')).toHaveClass('bg-candy-red');
+      expect(button('Alpha')).toHaveClass('opacity-40');
     });
 
     it('palpite correto nao recebe marca de erro', () => {
@@ -137,87 +172,11 @@ describe('AnswerOptions', () => {
       expect(button('Delta')).toHaveTextContent('P2');
     });
 
-    it('com reduced motion nao ha faiscas', () => {
+    it('com reduced motion o resultado e o mesmo (sem tremor nem pulso)', () => {
       setReducedMotion(true);
       const { button } = renderOptions({ revealed: true, picks: [{ playerId: 0, answer: 'Alpha' }] });
-      expect(button('Bravo').querySelectorAll(SPARK_SELECTOR)).toHaveLength(0);
       expect(button('Bravo')).toHaveTextContent('✓');
       expect(button('Alpha')).toHaveTextContent('✗');
-    });
-  });
-
-  describe('ondas ao clicar (ripple)', () => {
-    beforeEach(() => {
-      vi.useFakeTimers();
-      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({
-        left: 10,
-        top: 5,
-        width: 100,
-        height: 40,
-        right: 110,
-        bottom: 45,
-        x: 10,
-        y: 5,
-        toJSON: () => ({}),
-      });
-    });
-
-    afterEach(() => {
-      vi.restoreAllMocks();
-    });
-
-    it('cria a onda na posicao do clique, somente no botao clicado, e remove apos 650ms', () => {
-      const { button } = renderOptions();
-      fireEvent.click(button('Bravo'), { clientX: 40, clientY: 25 });
-      const dot = button('Bravo').querySelector('.ripple-dot') as HTMLElement;
-      expect(dot).toBeInTheDocument();
-      expect(dot.style.left).toBe('30px');
-      expect(dot.style.top).toBe('20px');
-      expect(document.querySelectorAll('.ripple-dot')).toHaveLength(1);
-
-      act(() => {
-        vi.advanceTimersByTime(649);
-      });
-      expect(document.querySelectorAll('.ripple-dot')).toHaveLength(1);
-      act(() => {
-        vi.advanceTimersByTime(1);
-      });
-      expect(document.querySelectorAll('.ripple-dot')).toHaveLength(0);
-    });
-
-    it('cliques sem coordenadas (teclado) usam o centro do botao', () => {
-      const { button } = renderOptions();
-      // clientX == left e clientY == top => diferenca 0 => cai no centro.
-      fireEvent.click(button('Alpha'), { clientX: 10, clientY: 5 });
-      const dot = button('Alpha').querySelector('.ripple-dot') as HTMLElement;
-      expect(dot.style.left).toBe('50px');
-      expect(dot.style.top).toBe('20px');
-    });
-
-    it('varios cliques geram ondas independentes que expiram em ordem', () => {
-      const { button } = renderOptions();
-      fireEvent.click(button('Alpha'), { clientX: 20, clientY: 15 });
-      act(() => {
-        vi.advanceTimersByTime(300);
-      });
-      fireEvent.click(button('Alpha'), { clientX: 30, clientY: 15 });
-      expect(document.querySelectorAll('.ripple-dot')).toHaveLength(2);
-      act(() => {
-        vi.advanceTimersByTime(350);
-      });
-      expect(document.querySelectorAll('.ripple-dot')).toHaveLength(1);
-      act(() => {
-        vi.advanceTimersByTime(300);
-      });
-      expect(document.querySelectorAll('.ripple-dot')).toHaveLength(0);
-    });
-
-    it('com reduced motion nao cria ondas, mas ainda seleciona', () => {
-      setReducedMotion(true);
-      const { button, props } = renderOptions();
-      fireEvent.click(button('Alpha'), { clientX: 20, clientY: 15 });
-      expect(document.querySelectorAll('.ripple-dot')).toHaveLength(0);
-      expect(props.onSelect).toHaveBeenCalledWith('Alpha');
     });
   });
 });

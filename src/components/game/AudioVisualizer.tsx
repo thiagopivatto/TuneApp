@@ -77,9 +77,10 @@ export default function AudioVisualizer({ active, className = '' }: Props) {
       const gap = width / BARS;
       const barWidth = gap * 0.62;
       const gradient = ctx.createLinearGradient(0, height, 0, 0);
-      gradient.addColorStop(0, '#9c6fff');
-      gradient.addColorStop(0.55, '#4facff');
-      gradient.addColorStop(1, '#4ff4f9');
+      // Cores "candy" do design system (rosa na base, amarelo, branco na ponta).
+      gradient.addColorStop(0, '#ff5c9a');
+      gradient.addColorStop(0.55, '#ffd23f');
+      gradient.addColorStop(1, '#ffffff');
       ctx.fillStyle = gradient;
 
       for (let i = 0; i < BARS; i++) {

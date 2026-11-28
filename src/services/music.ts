@@ -1,4 +1,5 @@
 import { Difficulty, GameMode, GameSettings, Question, Source, Track, TrackDetails } from '../types/game';
+import type { MusicTaste } from '../types/online';
 import { countLetters, normalizeText } from '../game/text';
 
 const DEEZER_PROXY_BASE = '/api/deezer';
@@ -80,7 +81,7 @@ interface DeezerTrack {
   preview?: string;
   rank?: number;
   artist?: { id: number; name: string };
-  album?: { id: number; title: string; cover_medium?: string; cover_big?: string };
+  album?: { id: number; title: string; cover_medium?: string; cover_big?: string; release_date?: string };
 }
 
 interface DeezerListResponse<T> {
@@ -106,6 +107,10 @@ function mapTrack(raw: DeezerTrack): Track | null {
     return null;
   }
 
+  const release = raw.album.release_date;
+  const parsedYear = release ? Number(release.slice(0, 4)) : NaN;
+  const year = Number.isFinite(parsedYear) && parsedYear >= 1900 && parsedYear <= 2100 ? parsedYear : undefined;
+
   return {
     id: String(raw.id),
     title: cleanTitle(raw.title_short || raw.title),
@@ -120,6 +125,7 @@ function mapTrack(raw: DeezerTrack): Track | null {
       cover: raw.album.cover_big || raw.album.cover_medium || '',
     },
     rank: raw.rank || 0,
+    ...(year ? { year } : {}),
   };
 }
 
@@ -176,6 +182,42 @@ export async function getTrackDetails(trackId: string): Promise<TrackDetails> {
 /* Busca e listas de fontes                                                   */
 /* -------------------------------------------------------------------------- */
 
+function toArtistSources(list: DeezerListResponse<DeezerArtist>): Source[] {
+  return (list.data || [])
+    .filter((a) => a?.id && a.name)
+    .map((artist) => ({
+      id: String(artist.id),
+      name: artist.name,
+      type: 'artist' as const,
+      image: artist.picture_medium,
+      fans: artist.nb_fan || 0,
+    }));
+}
+
+/** Artistas parecidos no Deezer. Lista vazia se a rede falhar. */
+export async function relatedArtists(artistId: string): Promise<Source[]> {
+  try {
+    const related = await fetchDeezer<DeezerListResponse<DeezerArtist>>(
+      `/artist/${encodeURIComponent(artistId)}/related?limit=9`
+    );
+    return toArtistSources(related).slice(0, 9);
+  } catch {
+    return [];
+  }
+}
+
+function toPlaylistSources(list: DeezerListResponse<DeezerPlaylist>): Source[] {
+  return (list.data || [])
+    .filter((p) => p?.id && p.title)
+    .map((playlist) => ({
+      id: String(playlist.id),
+      name: playlist.title,
+      type: 'playlist' as const,
+      image: playlist.picture_medium,
+      tracksCount: playlist.nb_tracks || 0,
+    }));
+}
+
 export async function searchCatalog(query: string, includePlaylist = true): Promise<Source[]> {
   const trimmed = query.trim();
   if (!trimmed) return [];
@@ -192,33 +234,40 @@ export async function searchCatalog(query: string, includePlaylist = true): Prom
     throw new Error('SEARCH_FAILED');
   }
 
-  const artists: Source[] =
-    artistResult.status === 'fulfilled'
-      ? (artistResult.value.data || [])
-          .filter((a) => a?.id && a.name)
-          .map((artist) => ({
-            id: String(artist.id),
-            name: artist.name,
-            type: 'artist' as const,
-            image: artist.picture_medium,
-            fans: artist.nb_fan || 0,
-          }))
-      : [];
-
-  const playlists: Source[] =
-    playlistResult.status === 'fulfilled'
-      ? (playlistResult.value.data || [])
-          .filter((p) => p?.id && p.title)
-          .map((playlist) => ({
-            id: String(playlist.id),
-            name: playlist.title,
-            type: 'playlist' as const,
-            image: playlist.picture_medium,
-            tracksCount: playlist.nb_tracks || 0,
-          }))
-      : [];
+  const artists = artistResult.status === 'fulfilled' ? toArtistSources(artistResult.value) : [];
+  const playlists = playlistResult.status === 'fulfilled' ? toPlaylistSources(playlistResult.value) : [];
 
   return [...artists, ...playlists];
+}
+
+const SEARCH_LIMIT = 18;
+
+/** Busca somente artistas (vazio para consulta em branco; SEARCH_FAILED quando a requisicao falha). */
+export async function searchArtists(query: string): Promise<Source[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  try {
+    const response = await fetchDeezer<DeezerListResponse<DeezerArtist>>(
+      `/search/artist?q=${encodeURIComponent(trimmed)}&limit=${SEARCH_LIMIT}`
+    );
+    return toArtistSources(response);
+  } catch {
+    throw new Error('SEARCH_FAILED');
+  }
+}
+
+/** Busca somente playlists (vazio para consulta em branco; SEARCH_FAILED quando a requisicao falha). */
+export async function searchPlaylists(query: string): Promise<Source[]> {
+  const trimmed = query.trim();
+  if (!trimmed) return [];
+  try {
+    const response = await fetchDeezer<DeezerListResponse<DeezerPlaylist>>(
+      `/search/playlist?q=${encodeURIComponent(trimmed)}&limit=${SEARCH_LIMIT}`
+    );
+    return toPlaylistSources(response);
+  } catch {
+    throw new Error('SEARCH_FAILED');
+  }
 }
 
 export async function getGenres(): Promise<Source[]> {
@@ -235,15 +284,12 @@ export async function getGenres(): Promise<Source[]> {
 
 export async function getTrendingArtists(): Promise<Source[]> {
   const response = await fetchDeezer<DeezerListResponse<DeezerArtist>>('/chart/0/artists?limit=12');
-  return (response.data || [])
-    .filter((artist) => artist.id && artist.name)
-    .map((artist) => ({
-      id: String(artist.id),
-      type: 'artist' as const,
-      name: artist.name,
-      image: artist.picture_medium,
-      fans: artist.nb_fan || 0,
-    }));
+  return toArtistSources(response);
+}
+
+export async function getTrendingPlaylists(): Promise<Source[]> {
+  const response = await fetchDeezer<DeezerListResponse<DeezerPlaylist>>('/chart/0/playlists?limit=12');
+  return toPlaylistSources(response);
 }
 
 export const DECADE_IDS = ['80', '90', '00', '10'] as const;
@@ -298,8 +344,32 @@ export interface LoadedSource {
   image?: string;
 }
 
-export async function getTracksForSource(source: Source, mode: GameMode): Promise<LoadedSource> {
+const DNA_MAX_ARTISTS = 4;
+const DNA_MAX_GENRES = 3;
+
+/** Mix do DNA Musical: ate 4 artistas favoritos aleatorios + generos favoritos (sem favoritos: chart global). */
+async function fetchDnaTracks(taste?: MusicTaste): Promise<Track[]> {
+  const artists = shuffleArray(taste?.favoriteArtists ?? []).slice(0, DNA_MAX_ARTISTS);
+  const genres = shuffleArray(taste?.favoriteGenres ?? []).slice(0, DNA_MAX_GENRES);
+
+  const results = await Promise.allSettled([
+    ...artists.map((artist) => fetchTracks(`/artist/${artist.id}/top?limit=25`)),
+    ...genres.map((genre) => fetchTracks(`/chart/${genre.id}/tracks?limit=25`)),
+  ]);
+  const tracks = deduplicateTracks(results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])));
+
+  return tracks.length > 0 ? tracks : fetchTracks('/chart/0/tracks?limit=100');
+}
+
+export async function getTracksForSource(
+  source: Source,
+  mode: GameMode,
+  taste?: MusicTaste
+): Promise<LoadedSource> {
   switch (source.type) {
+    case 'dna':
+      return { tracks: await fetchDnaTracks(taste), label: source.name, image: source.image };
+
     case 'artist': {
       let tracks = await fetchTracks(`/artist/${source.id}/top?limit=50`);
       // Modo artista exige variedade de artistas; tambem ajuda artistas com poucos previews.
@@ -322,7 +392,9 @@ export async function getTracksForSource(source: Source, mode: GameMode): Promis
 
     case 'genre':
       return {
-        tracks: await fetchTracks(`/chart/${source.id}/tracks?limit=100`),
+        tracks: /^\d+$/.test(source.id)
+          ? await fetchTracks(`/chart/${source.id}/tracks?limit=100`)
+          : await fetchTracks(`/search?q=${encodeURIComponent(source.name)}&limit=80`),
         label: source.name,
         image: source.image,
       };
@@ -385,6 +457,30 @@ function makeQuestion(track: Track, mode: GameMode, pool: Track[], id: string): 
     return { id, track, kind: 'complete', options: [], correctAnswer: track.title };
   }
 
+  if (mode === 'year' && track.year) {
+    const correct = String(track.year);
+    const options = [correct];
+    for (const candidate of pool) {
+      if (!candidate.year) continue;
+      const value = String(candidate.year);
+      if (options.includes(value)) continue;
+      options.push(value);
+      if (options.length === 4) break;
+    }
+    for (const delta of [1, -1, 2, -2, 5, -5, 10, -10]) {
+      if (options.length === 4) break;
+      const value = String(track.year + delta);
+      if (!options.includes(value)) options.push(value);
+    }
+    return {
+      id,
+      track,
+      kind: 'year',
+      options: shuffleArray(options),
+      correctAnswer: correct,
+    };
+  }
+
   if (mode === 'artist') {
     const correct = track.artist.name;
     const correctKey = normalizeText(correct);
@@ -435,8 +531,13 @@ export function buildQuestions(tracks: Track[], settings: GameSettings): BuiltQu
     if (typeable.length >= settings.questionsCount + MAX_SPARES) pool = typeable;
   }
 
-  const target = mode === 'survival' ? Math.min(pool.length, 60) : settings.questionsCount;
-  const minimum = mode === 'survival' ? 8 : Math.max(target, 4);
+  const endless = mode === 'survival' || mode === 'marathon';
+  const target = endless ? Math.min(pool.length, 60) : settings.questionsCount;
+  const minimum = endless ? 8 : Math.max(target, 4);
+
+  if (mode === 'year') {
+    pool = pool.filter((track) => typeof track.year === 'number');
+  }
 
   if (pool.length < minimum) {
     throw new Error('NOT_ENOUGH_TRACKS');

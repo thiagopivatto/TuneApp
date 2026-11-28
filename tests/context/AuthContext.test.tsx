@@ -652,15 +652,24 @@ describe('AuthProvider configurado: cadastro, login e OAuth', () => {
     configure(null);
     const { result } = await mountLoaded();
     const newUser = makeUser({ id: 'novo' });
-    fake.client.auth.signUp.mockResolvedValue({ data: { user: newUser }, error: null });
+    fake.client.auth.signUp.mockResolvedValue({
+      data: { user: newUser, session: makeSession({ user: newUser }) },
+      error: null,
+    } as never);
     const profile = makeProfile({ id: 'novo', displayName: 'RockStar' });
     svc.fetchUserProfileBundle.mockResolvedValue({ profile, ratings: makeRatings(2), taste: makeTaste('novo') });
     act(() => result.current.openAuthModal('signup'));
     expect(result.current.authModalOpen).toBe(true);
 
-    await act(async () =>
-      result.current.signUpQuick({ username: ' @RockStar ', email: '  a@b.c ', password: 'segredo' })
-    );
+    let outcome: { needsConfirmation: boolean } | undefined;
+    await act(async () => {
+      outcome = await result.current.signUpQuick({
+        username: ' @RockStar ',
+        email: '  a@b.c ',
+        password: 'segredo',
+      });
+    });
+    expect(outcome).toEqual({ needsConfirmation: false });
 
     expect(fake.client.auth.signUp).toHaveBeenCalledWith({
       email: 'a@b.c',
@@ -679,11 +688,28 @@ describe('AuthProvider configurado: cadastro, login e OAuth', () => {
     expect(result.current.authModalOpen).toBe(false);
   });
 
-  it('signUpQuick sem usuario retornado (confirmacao por e-mail) nao carrega bundle', async () => {
+  it('signUpQuick sem sessao (confirmacao por e-mail) avisa, nao carrega bundle e mantem o modal aberto', async () => {
     configure(null);
     const { result } = await mountLoaded();
+    fake.client.auth.signUp.mockResolvedValue({ data: { user: makeUser({ id: 'novo' }) }, error: null });
     act(() => result.current.openAuthModal());
-    await act(async () => result.current.signUpQuick({ username: 'abc', email: 'a@b.c', password: '123456' }));
+    let outcome: { needsConfirmation: boolean } | undefined;
+    await act(async () => {
+      outcome = await result.current.signUpQuick({ username: 'abc', email: 'a@b.c', password: '123456' });
+    });
+    expect(outcome).toEqual({ needsConfirmation: true });
+    expect(svc.fetchUserProfileBundle).not.toHaveBeenCalled();
+    expect(result.current.authModalOpen).toBe(true);
+  });
+
+  it('signUpQuick com sessao mas sem usuario fecha o modal sem carregar bundle', async () => {
+    configure(null);
+    const { result } = await mountLoaded();
+    fake.client.auth.signUp.mockResolvedValue({ data: { user: null, session: makeSession() }, error: null } as never);
+    act(() => result.current.openAuthModal());
+    await act(async () => {
+      await result.current.signUpQuick({ username: 'abc', email: 'a@b.c', password: '123456' });
+    });
     expect(svc.fetchUserProfileBundle).not.toHaveBeenCalled();
     expect(result.current.authModalOpen).toBe(false);
   });
@@ -720,8 +746,9 @@ describe('AuthProvider configurado: cadastro, login e OAuth', () => {
   });
 
   it.each([
-    ['spotify', undefined, 'user-read-email user-top-read user-follow-read playlist-read-private'],
-    ['google', undefined, 'email profile https://www.googleapis.com/auth/youtube.readonly'],
+    // Login de 1 clique: escopos basicos (padrao do provedor). Musica so via startPlatformOAuth.
+    ['spotify', undefined, undefined],
+    ['google', undefined, undefined],
     ['discord', undefined, undefined],
     ['discord', 'identify', 'identify'],
     ['spotify', 'custom-scope', 'custom-scope'],
@@ -740,6 +767,45 @@ describe('AuthProvider configurado: cadastro, login e OAuth', () => {
     const { result } = await mountLoaded();
     fake.client.auth.signInWithOAuth.mockResolvedValue({ error: { message: 'oauth falhou' } });
     await expect(result.current.signInSocial('google')).rejects.toThrow('oauth falhou');
+  });
+});
+
+describe('AuthProvider: erro devolvido pelo login social na URL', () => {
+  afterEach(() => {
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('sem erro na URL authError e null e a URL nao e alterada', () => {
+    window.history.replaceState({}, '', '/?room=ABC');
+    const { result } = mountAuth();
+    expect(result.current.authError).toBeNull();
+    expect(window.location.search).toBe('?room=ABC');
+  });
+
+  it('le error_description da query, limpa a URL e permite descartar a mensagem', () => {
+    window.history.replaceState({}, '', '/?error=access_denied&error_description=Acesso+negado+pelo+usuario');
+    const { result } = mountAuth();
+    expect(result.current.authError).toBe('Acesso negado pelo usuario');
+    expect(window.location.search).toBe('');
+
+    act(() => result.current.clearAuthError());
+    expect(result.current.authError).toBeNull();
+  });
+
+  it('le error_description do hash (fluxo implicito do Supabase)', () => {
+    window.history.replaceState({}, '', '/#error=server_error&error_description=Unable+to+exchange+code');
+    const { result } = mountAuth();
+    expect(result.current.authError).toBe('Unable to exchange code');
+    expect(window.location.hash).toBe('');
+  });
+
+  it.each([
+    ['/?error=access_denied', 'access_denied'],
+    ['/#error=unauthorized_client', 'unauthorized_client'],
+  ])('sem descricao usa o codigo do erro (%s)', (url, expected) => {
+    window.history.replaceState({}, '', url);
+    const { result } = mountAuth();
+    expect(result.current.authError).toBe(expected);
   });
 });
 

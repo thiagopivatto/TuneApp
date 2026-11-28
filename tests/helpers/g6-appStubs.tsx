@@ -34,3 +34,5 @@ export const AuthModalStub = makeStub('AuthModal');
 export const OnlineLobbyStub = makeStub('OnlineLobby');
 export const OnlineGameStub = makeStub('OnlineGame');
 export const ProfileStub = makeStub('Profile');
+export const HistoryStub = makeStub('History');
+export const StatsStub = makeStub('Stats');

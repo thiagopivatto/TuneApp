@@ -13,9 +13,10 @@ describe('TimerBar', () => {
     const full: Props = { getElapsed, limitMs: 10000, buffering: false, running: true, ...props };
     const utils = renderWithProviders(<TimerBar {...full} />);
     const root = utils.container.firstElementChild as HTMLElement;
-    const bar = screen.getByRole('progressbar').firstElementChild as HTMLElement;
-    const text = () => root.querySelector('span.font-extrabold') as HTMLElement;
-    return { ...utils, full, root, bar, text };
+    const track = screen.getByRole('progressbar');
+    const bar = track.firstElementChild as HTMLElement;
+    const text = () => screen.getByTestId('timer-seconds');
+    return { ...utils, full, root, track, bar, text };
   }
 
   beforeEach(() => {
@@ -24,30 +25,34 @@ describe('TimerBar', () => {
     elapsed = 0;
   });
 
-  it('estado inicial: 00.000, nivel ok, barra vazia e limite exibido', () => {
-    const { root, bar, text } = setup();
-    expect(text()).toHaveTextContent('00.000');
+  it('estado inicial: segundos do limite, nivel ok, barra cheia e rotulos de acessibilidade', () => {
+    const { root, bar, text, track } = setup();
+    // O primeiro frame e desenhado na montagem (sem piscar vazio).
+    expect(text()).toHaveTextContent('10.000');
     expect(root).toHaveAttribute('data-level', 'ok');
-    expect(bar.style.width).toBe('0%');
-    expect(screen.getByText('/ 10.000s')).toHaveAttribute('aria-label', 'limit 10.000s');
-    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-label', 'limit');
+    expect(bar.style.width).toBe('100%');
+    expect(track).toHaveAttribute('aria-label', 'limit');
+    expect(track).toHaveAttribute('aria-valuemin', '0');
+    expect(track).toHaveAttribute('aria-valuemax', '10');
+    expect(track).toHaveAttribute('aria-valuenow', '10');
   });
 
-  it('a cada frame atualiza texto e largura direto no DOM e reagenda', () => {
-    const { text, bar } = setup();
+  it('a cada frame atualiza segundos restantes e largura direto no DOM e reagenda', () => {
+    const { text, bar, track } = setup();
     elapsed = 2500;
     raf.step();
-    expect(text()).toHaveTextContent('02.500');
-    expect(bar.style.width).toBe('25%');
+    expect(text()).toHaveTextContent('07.500'); // 7,5s restantes
+    expect(bar.style.width).toBe('75%');
+    expect(track).toHaveAttribute('aria-valuenow', '8');
     expect(raf.pending).toBe(1);
     elapsed = 3482;
     raf.step();
-    expect(text()).toHaveTextContent('03.482');
+    expect(text()).toHaveTextContent('06.518');
   });
 
   it('nivel ok ate metade do tempo (inclusive), warn depois, danger nos ultimos 3s', () => {
     const { root } = setup();
-    elapsed = 5000; // ratio = 0.5 exatamente => ok
+    elapsed = 5000; // restam 50% => ok
     raf.step();
     expect(root).toHaveAttribute('data-level', 'ok');
     elapsed = 5001;
@@ -80,27 +85,28 @@ describe('TimerBar', () => {
     expect(root).toHaveAttribute('data-level', 'marcador');
   });
 
-  it('limita a barra entre 0% e 100% (tempo negativo ou estourado)', () => {
+  it('limita a barra entre 0% e 100% (tempo estourado ou negativo)', () => {
     const { bar, text, root } = setup();
     elapsed = 15000;
     raf.step();
-    expect(bar.style.width).toBe('100%');
-    expect(text()).toHaveTextContent('15.000');
+    expect(bar.style.width).toBe('0%');
+    expect(text()).toHaveTextContent('00.000');
     expect(root).toHaveAttribute('data-level', 'danger');
     elapsed = -50;
     raf.step();
-    expect(bar.style.width).toBe('0%');
-    expect(text()).toHaveTextContent('00.000');
+    expect(bar.style.width).toBe('100%');
+    expect(text()).toHaveTextContent('10.000');
   });
 
   it('limite zero ou negativo e tratado como 1ms (sem divisao por zero)', () => {
-    const { bar } = setup({ limitMs: 0 });
+    const { bar, track } = setup({ limitMs: 0 });
+    expect(track).toHaveAttribute('aria-valuemax', '1');
     elapsed = 0;
     raf.step();
-    expect(bar.style.width).toBe('0%');
+    expect(bar.style.width).toBe('100%');
     elapsed = 5;
     raf.step();
-    expect(bar.style.width).toBe('100%');
+    expect(bar.style.width).toBe('0%');
   });
 
   it('frozenMs congela o cronometro e ignora getElapsed', () => {
@@ -108,38 +114,38 @@ describe('TimerBar', () => {
     const { text, bar } = setup({ frozenMs: 4200 });
     elapsed = 9999;
     raf.step();
-    expect(text()).toHaveTextContent('04.200');
-    expect(bar.style.width).toBe('42%');
+    expect(text()).toHaveTextContent('05.800'); // 5,8s restantes
+    expect(bar.style.width).toBe('58%');
     expect(getElapsed).not.toHaveBeenCalled();
   });
 
   it('frozenMs = 0 tambem congela (0 nao e tratado como ausente)', () => {
     const { text } = setup({ frozenMs: 0 });
-    elapsed = 3000;
+    elapsed = 9000;
     raf.step();
-    expect(text()).toHaveTextContent('00.000');
+    expect(text()).toHaveTextContent('10.000');
   });
 
   it.each([null, undefined])('frozenMs %s usa getElapsed', (frozenMs) => {
     const { text } = setup({ frozenMs });
     elapsed = 1234;
     raf.step();
-    expect(text()).toHaveTextContent('01.234');
+    expect(text()).toHaveTextContent('08.766');
   });
 
   it('props atualizadas (frozenMs, limitMs, getElapsed) valem sem recriar o loop', () => {
-    const { rerender, full, text, bar } = setup();
+    const { rerender, full, text, bar, track } = setup();
     const requests = raf.request.mock.calls.length;
     const otherGetter = vi.fn(() => 5000);
     rerender(<TimerBar {...full} getElapsed={otherGetter} limitMs={20000} />);
     raf.step();
-    expect(text()).toHaveTextContent('05.000');
-    expect(bar.style.width).toBe('25%');
-    expect(screen.getByText('/ 20.000s')).toBeInTheDocument();
+    expect(text()).toHaveTextContent('15.000');
+    expect(bar.style.width).toBe('75%');
+    expect(track).toHaveAttribute('aria-valuemax', '20');
     rerender(<TimerBar {...full} getElapsed={otherGetter} limitMs={20000} frozenMs={1000} />);
     raf.step();
-    expect(text()).toHaveTextContent('01.000');
-    // O loop continua o mesmo (um unico efeito): so houve 1 + reagendamentos dos frames executados.
+    expect(text()).toHaveTextContent('19.000');
+    // O loop continua o mesmo (um unico efeito): 1 frame inicial + 1 reagendamento por frame executado.
     expect(raf.request.mock.calls.length).toBe(requests + 2);
   });
 
@@ -169,6 +175,15 @@ describe('TimerBar', () => {
   it('sem estagio e sem buffering nao mostra rotulo de status', () => {
     setup();
     expect(screen.queryByText(/Clip|Buffering|Loading audio/)).not.toBeInTheDocument();
+  });
+
+  it('a barra e os segundos usam as cores por nivel e pulsam so no perigo (sem animar com reduced motion)', () => {
+    const { root, bar } = setup();
+    expect(root).toHaveClass('group');
+    expect(bar).toHaveClass('bg-candy-green', 'group-data-[level=warn]:bg-candy-yellow', 'group-data-[level=danger]:bg-candy-red');
+    const seconds = root.firstElementChild as HTMLElement;
+    expect(seconds.className).toContain('group-data-[level=danger]:animate-pulse');
+    expect(seconds.className).toContain('motion-reduce:group-data-[level=danger]:animate-none');
   });
 
   it('ao desmontar cancela o frame pendente', () => {

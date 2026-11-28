@@ -80,7 +80,7 @@ export default function ComboFx({ bannerKey, bannerStreak }: Props) {
           transition={{ duration: 1.3, times: [0, 0.18, 0.75, 1], ease: 'easeOut' }}
           className="pointer-events-none absolute left-1/2 top-[14%] z-30 -translate-x-1/2 text-center"
         >
-          <div className="text-[clamp(1.6rem,6vh,3rem)] font-black italic text-[#ffd166] text-glow whitespace-nowrap">
+          <div className="font-display text-[clamp(1.8rem,6vh,3.2rem)] font-bold italic text-candy-yellow text-outline whitespace-nowrap">
             {t('combo').toUpperCase()} x{multiplier}!
           </div>
         </motion.div>

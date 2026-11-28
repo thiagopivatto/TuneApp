@@ -1,0 +1,259 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import MusicPicker from '../../../src/components/home/MusicPicker';
+import type { StoredPrefs } from '../../../src/components/home/prefs';
+import { translations } from '../../../src/i18n/translations';
+import type { MusicTaste } from '../../../src/types/online';
+import { renderWithProviders } from '../../helpers/g8-render';
+import { makeSource, makeTaste } from '../../helpers/g9-auth';
+import { artist, genre, musicMock, playlist, resetMusicMock } from '../../helpers/s4-music';
+
+vi.mock('../../../src/services/music', async () => (await import('../../helpers/s4-music')).mockMusicModule());
+
+const pt = translations.pt;
+
+const basePrefs: StoredPrefs = {
+  arena: 'local',
+  onlineQueue: 'duel_1v1',
+  onlineTab: 'ranked',
+  casualMaxPlayers: 4,
+  rankedMode: 'classic',
+  regions: ['SA'],
+  mode: 'classic',
+  difficulty: 'medium',
+  questionsCount: 10,
+  marathonSeconds: 90,
+  multiplayer: 'solo',
+  names: ['', ''],
+};
+
+interface Options {
+  prefs?: Partial<StoredPrefs>;
+  taste?: MusicTaste;
+  isLoading?: boolean;
+  room?: boolean;
+  initialSource?: ReturnType<typeof artist> | null;
+}
+
+function setup(options: Options = {}) {
+  const onBack = vi.fn();
+  const onConfirm = vi.fn();
+  const onPrefsChange = vi.fn();
+  const onOpenProfile = vi.fn();
+  renderWithProviders(
+    <MusicPicker
+      prefs={{ ...basePrefs, ...options.prefs }}
+      onPrefsChange={onPrefsChange}
+      taste={options.taste ?? makeTaste()}
+      isLoading={options.isLoading ?? false}
+      room={options.room}
+      initialSource={options.initialSource}
+      onBack={onBack}
+      onConfirm={onConfirm}
+      onOpenProfile={onOpenProfile}
+    />
+  );
+  return { onBack, onConfirm, onPrefsChange, onOpenProfile, user: userEvent.setup() };
+}
+
+const category = (label: string) => screen.getByRole('button', { name: new RegExp(label) });
+const playButton = () => screen.getByRole('button', { name: new RegExp(`${pt.pickPlay}|${pt.pickUseForRoom}`) });
+
+beforeEach(() => {
+  localStorage.setItem('language', 'pt');
+  resetMusicMock();
+});
+
+describe('MusicPicker', () => {
+  describe('categorias', () => {
+    it('mostra as 8 categorias, sem barra inferior e com o titulo da etapa', () => {
+      setup();
+      expect(screen.getByRole('heading', { level: 1, name: pt.stepSource })).toBeInTheDocument();
+      for (const label of [
+        pt.selectedArtist,
+        pt.tabGenres,
+        pt.selectedPlaylist,
+        pt.tabMusicDna,
+        pt.tabSuggestions,
+        pt.tabTrending,
+        pt.tabRecent,
+        pt.tabRandom,
+      ]) {
+        expect(category(label)).toBeInTheDocument();
+      }
+      expect(screen.queryByRole('button', { name: pt.pickAdjust })).toBeNull();
+    });
+
+    it('no modo artista nao da para escolher um artista', () => {
+      setup({ prefs: { mode: 'artist' } });
+      expect(screen.queryByRole('button', { name: new RegExp(pt.selectedArtist) })).toBeNull();
+      expect(screen.getByRole('textbox', { name: pt.pickSearchNoArtist })).toBeInTheDocument();
+      expect(category(pt.tabGenres)).toBeInTheDocument();
+      expect(category(pt.selectedPlaylist)).toBeInTheDocument();
+    });
+
+    it('voltar na tela de categorias chama onBack', async () => {
+      const { user, onBack } = setup();
+      await user.click(screen.getByRole('button', { name: pt.back }));
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('abrir uma categoria mostra seu titulo e voltar retorna a grade (nao sai da tela)', async () => {
+      const { user, onBack } = setup();
+      await user.click(category(pt.tabSuggestions));
+      expect(screen.getByRole('heading', { level: 1, name: pt.tabSuggestions })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: pt.back }));
+      expect(onBack).not.toHaveBeenCalled();
+      expect(screen.getByRole('heading', { level: 1, name: pt.stepSource })).toBeInTheDocument();
+    });
+  });
+
+  describe('listas por categoria', () => {
+    it('Artista: busca so artistas e permite selecionar com foto', async () => {
+      const { user } = setup();
+      await user.click(category(pt.selectedArtist));
+      const input = screen.getByRole('textbox', { name: pt.pickSearchArtist });
+      await user.type(input, 'ab');
+      const card = await screen.findByRole('button', { name: /Artista 1/ });
+      expect(card.querySelector('img')).toHaveAttribute('src', 'a1.jpg');
+      expect(musicMock.searchArtists).toHaveBeenCalledWith('ab');
+      expect(musicMock.searchPlaylists).not.toHaveBeenCalled();
+      await user.click(card);
+      expect(screen.getByText(pt.selectedSource)).toBeInTheDocument();
+    });
+
+    it('Playlist: busca so playlists', async () => {
+      const { user } = setup();
+      await user.click(category(pt.selectedPlaylist));
+      await user.type(screen.getByRole('textbox', { name: pt.pickSearchPlaylist }), 'rock');
+      expect(await screen.findByRole('button', { name: /Playlist 1/ })).toBeInTheDocument();
+      expect(musicMock.searchPlaylists).toHaveBeenCalledWith('rock');
+      expect(musicMock.searchArtists).not.toHaveBeenCalled();
+    });
+
+    it('Genero: mostra familias e, ao abrir Rock, os subgeneros', async () => {
+      const { user } = setup();
+      await user.click(category(pt.tabGenres));
+      await user.click(screen.getByRole('button', { name: 'Rock' }));
+      expect(screen.getByRole('button', { name: /Metal/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Punk/ })).toBeInTheDocument();
+    });
+
+    it('Sugestoes: mostra atalhos como Rock', async () => {
+      const { user } = setup();
+      await user.click(category(pt.tabSuggestions));
+      expect(screen.getByRole('button', { name: /^Rock/ })).toBeInTheDocument();
+    });
+
+    it('Em alta: Top Hits + artistas + playlists', async () => {
+      const { user } = setup();
+      await user.click(category(pt.tabTrending));
+      expect(await screen.findByRole('button', { name: /Artista 7/ })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: new RegExp(pt.topHits) })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Playlist 8/ })).toBeInTheDocument();
+    });
+
+    it('Meu DNA sem favoritos: dica e botao que abre o perfil', async () => {
+      const { user, onOpenProfile } = setup();
+      await user.click(category(pt.tabMusicDna));
+      await user.click(screen.getByRole('button', { name: pt.customizeMusicDnaBtn }));
+      expect(onOpenProfile).toHaveBeenCalledTimes(1);
+    });
+
+    it('Meu DNA com favoritos: mix + favoritos; escolher o mix o seleciona', async () => {
+      const taste = makeTaste({
+        favoriteArtists: [makeSource({ id: '5', name: 'Fav Artista' })],
+        favoriteGenres: [genre(3)],
+      });
+      const { user, onConfirm } = setup({ taste });
+      await user.click(category(pt.tabMusicDna));
+      await user.click(screen.getByRole('button', { name: new RegExp(pt.pickDnaMix) }));
+      await user.click(playButton());
+      expect(onConfirm).toHaveBeenCalledWith({ id: 'mix', type: 'dna', name: pt.pickDnaMix, emoji: '💜' });
+    });
+
+    it('Recentes: mostra o historico salvo', async () => {
+      localStorage.setItem('tuneapp.progress.v1', JSON.stringify({ recents: [playlist(5)] }));
+      const { user } = setup();
+      await user.click(category(pt.tabRecent));
+      expect(screen.getByRole('button', { name: /Playlist 5/ })).toBeInTheDocument();
+    });
+
+    it('Aleatorio: botao Surpreenda-me inicia direto (1 clique)', async () => {
+      const { user, onConfirm } = setup();
+      await user.click(category(pt.tabRandom));
+      expect(screen.queryByRole('button', { name: pt.pickAdjust })).toBeNull();
+      await user.click(screen.getByRole('button', { name: pt.surprise }));
+      expect(onConfirm).toHaveBeenCalledWith({ id: 'random', type: 'random', name: pt.surprise, emoji: '🎲' });
+    });
+
+    it('Aleatorio fica desabilitado enquanto carrega', async () => {
+      const { user } = setup({ isLoading: true });
+      await user.click(category(pt.tabRandom));
+      expect(screen.getByRole('button', { name: pt.surprise })).toBeDisabled();
+    });
+  });
+
+  describe('selecao, JOGAR! e ajustes', () => {
+    async function pickDecade(user: ReturnType<typeof userEvent.setup>) {
+      await user.click(category(pt.tabSuggestions));
+      await user.click(screen.getByRole('button', { name: /^Rock/ }));
+    }
+
+    it('escolher um item mostra a barra com nome e JOGAR!, que inicia com a fonte', async () => {
+      const { user, onConfirm } = setup();
+      await pickDecade(user);
+      const bar = screen.getByText(pt.selectedSource).closest('div')?.parentElement as HTMLElement;
+      expect(bar).toHaveTextContent('Rock');
+      expect(playButton()).toHaveTextContent(pt.pickPlay);
+      await user.click(playButton());
+      expect(onConfirm).toHaveBeenCalledWith({ id: 'rock', type: 'genre', name: 'Rock', emoji: '🤘' });
+    });
+
+    it('a selecao continua ao voltar para a grade de categorias', async () => {
+      const { user } = setup();
+      await pickDecade(user);
+      await user.click(screen.getByRole('button', { name: pt.back }));
+      expect(playButton()).toBeInTheDocument();
+    });
+
+    it('o botao Ajustes abre o modal e as mudancas vao para onPrefsChange', async () => {
+      const { user, onPrefsChange } = setup();
+      await pickDecade(user);
+      await user.click(screen.getByRole('button', { name: new RegExp(pt.pickAdjust) }));
+      expect(screen.getByRole('dialog', { name: pt.stepSettings })).toBeInTheDocument();
+      await user.click(screen.getByRole('radio', { name: pt.diff_hard }));
+      expect(onPrefsChange).toHaveBeenCalledWith({ difficulty: 'hard' });
+      await user.click(screen.getByRole('button', { name: pt.saveSettings }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('enquanto carrega o JOGAR! fica desabilitado com spinner', async () => {
+      const { user, onConfirm } = setup({ isLoading: true });
+      await pickDecade(user);
+      const button = screen.getAllByRole('button').find((b) => b.textContent === '🎵');
+      expect(button).toBeDisabled();
+      await user.click(button as HTMLElement);
+      expect(onConfirm).not.toHaveBeenCalled();
+    });
+
+    it('com duelo local o modal de ajustes tem os nomes dos 2 jogadores', async () => {
+      const { user } = setup({ prefs: { multiplayer: 'duel' } });
+      await pickDecade(user);
+      await user.click(screen.getByRole('button', { name: new RegExp(pt.pickAdjust) }));
+      expect(screen.getByLabelText(pt.player1)).toBeInTheDocument();
+      expect(screen.getByLabelText(pt.player2)).toBeInTheDocument();
+    });
+  });
+
+  describe('modo sala privada', () => {
+    it('clicar numa fonte ja usa na sala, sem o botao extra', async () => {
+      const { user, onConfirm } = setup({ room: true });
+      expect(screen.queryByRole('button', { name: pt.pickUseForRoom })).toBeNull();
+      await user.click(screen.getByRole('button', { name: new RegExp(pt.tabSuggestions) }));
+      await user.click(screen.getByRole('button', { name: /^Rock/ }));
+      expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ name: 'Rock' }));
+      expect(screen.queryByRole('button', { name: pt.pickUseForRoom })).toBeNull();
+    });
+  });
+});

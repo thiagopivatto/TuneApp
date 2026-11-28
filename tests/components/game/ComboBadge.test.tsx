@@ -5,25 +5,26 @@ import { setReducedMotion } from '../../mocks/motionState';
 import { renderWithProviders } from '../../helpers/g8-render';
 
 describe('ComboBadge', () => {
-  it('sequencia fria (0): icone neutro e multiplicador x1', () => {
+  it('sequencia fria (0): icone neutro, fundo branco e multiplicador x1', () => {
     renderWithProviders(<ComboBadge streak={0} />);
-    expect(screen.getByLabelText('Combo 0, x1')).toBeInTheDocument();
+    const badge = screen.getByLabelText('Combo 0, x1');
+    expect(badge).toBeInTheDocument();
+    expect(badge).toHaveClass('bg-white');
     expect(screen.getByText('✦')).toBeInTheDocument();
-    expect(screen.getByText('x1')).toHaveClass('bg-[#ffffff15]');
-    expect(screen.getByLabelText('Combo 0, x1')).toHaveClass('bg-[#ffffff08]');
+    expect(screen.getByText('x1')).toHaveClass('bg-grape-100');
   });
 
   it('sequencia 1 ainda e fria', () => {
     renderWithProviders(<ComboBadge streak={1} />);
     expect(screen.getByText('✦')).toBeInTheDocument();
-    expect(screen.getByText('Combo 1')).toBeInTheDocument();
+    expect(screen.getByLabelText('Combo 1, x1')).toBeInTheDocument();
   });
 
-  it('sequencia quente (2): fogo e multiplicador x1.5', () => {
+  it('sequencia quente (2): fogo, fundo laranja e multiplicador x1.5', () => {
     renderWithProviders(<ComboBadge streak={2} />);
     expect(screen.getByText('🔥')).toBeInTheDocument();
-    expect(screen.getByText('x1.5')).toHaveClass('bg-[#ffd166]');
-    expect(screen.getByLabelText('Combo 2, x1.5')).toHaveClass('bg-[#ff8a3d22]');
+    expect(screen.getByText('x1.5')).toHaveClass('bg-candy-yellow');
+    expect(screen.getByLabelText('Combo 2, x1.5')).toHaveClass('bg-candy-orange');
   });
 
   it('sequencia maxima: fogo e multiplicador maximo', () => {

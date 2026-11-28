@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabase';
-import { Source } from '../../types/game';
+import { GameMode, Source } from '../../types/game';
 import { OnlineMatch, OnlineMatchPlayer, OnlineQueueType, RegionId } from '../../types/online';
 import {
   enqueueOrFindMatch,
@@ -9,18 +9,23 @@ import {
   leaveQueue,
   pickWinningTheme,
   seedOnlineMatchRounds,
+  setPlayerReady,
   submitThemeVote,
 } from '../../online/matchmaking';
+import MusicPicker from '../home/MusicPicker';
+import type { StoredPrefs } from '../home/prefs';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
-import RankEmblem from '../rank/RankEmblem';
-import LoadingSpinner from '../LoadingSpinner';
+import UserStanding from '../game/UserStanding';
+import { Avatar, Button, Card, Chip } from '../ui';
+import MatchChatDrawer from './MatchChatDrawer';
 import type { TranslationKey } from '../../i18n/translations';
 
 interface Props {
   mode: 'queue' | 'room';
   initialMatchId: string | null;
   queuePlaylist: Exclude<OnlineQueueType, 'private'>;
+  queueMode?: GameMode;
   regions: RegionId[];
   tasteCandidates: Source[];
   preferredSource: Source | null;
@@ -36,12 +41,19 @@ interface QuickChatMsg {
   textKey: TranslationKey;
 }
 
+interface ChatLine {
+  id: string;
+  sender: string;
+  text: string;
+}
+
 const QUICK_CHAT_KEYS: TranslationKey[] = ['qcGoodLuck', 'qcNiceTaste', 'qcReady', 'qcLetsGo'];
 
 export default function OnlineLobby({
   mode,
   initialMatchId,
   queuePlaylist,
+  queueMode = 'classic',
   regions,
   tasteCandidates,
   preferredSource,
@@ -62,6 +74,11 @@ export default function OnlineLobby({
   const [starting, setStarting] = useState(false);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
   const [quickChats, setQuickChats] = useState<QuickChatMsg[]>([]);
+  const [chat, setChat] = useState<ChatLine[]>([]);
+  const [draft, setDraft] = useState('');
+  const [readyOverride, setReadyOverride] = useState<Record<string, boolean>>({});
+  const [chosenSource, setChosenSource] = useState<Source | null>(preferredSource);
+  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
@@ -83,6 +100,7 @@ export default function OnlineLobby({
           playlist: queuePlaylist,
           regions,
           tasteCandidates,
+          mode: queueMode,
         });
         if (active && foundId) {
           setMatchId(foundId);
@@ -128,6 +146,18 @@ export default function OnlineLobby({
         const msg = payload as QuickChatMsg;
         setQuickChats((prev) => [...prev.slice(-3), msg]);
       })
+      .on('broadcast', { event: 'chat' }, ({ payload }) => {
+        const msg = payload as ChatLine;
+        setChat((prev) => [...prev.filter((line) => line.id !== msg.id).slice(-40), msg]);
+      })
+      .on('broadcast', { event: 'player_ready' }, ({ payload }) => {
+        const body = payload as { actorKey?: string; ready?: boolean };
+        if (!body.actorKey) return;
+        setReadyOverride((prev) => ({ ...prev, [body.actorKey!]: Boolean(body.ready) }));
+      })
+      .on('broadcast', { event: 'source_picked' }, ({ payload }) => {
+        setChosenSource(payload as Source);
+      })
       .subscribe();
 
     channelRef.current = channel;
@@ -151,8 +181,14 @@ export default function OnlineLobby({
     seededRef.current = true;
     setStarting(true);
     try {
-      const winner = preferredSource ?? pickWinningTheme(match);
-      await seedOnlineMatchRounds(match, winner);
+      const winner = match.isRanked
+        ? { id: '0', type: 'chart' as const, name: 'Top Hits', emoji: '🔝' }
+        : chosenSource ?? preferredSource ?? pickWinningTheme(match);
+      if (auth.taste) {
+        await seedOnlineMatchRounds(match, winner, auth.taste);
+      } else {
+        await seedOnlineMatchRounds(match, winner);
+      }
       await channelRef.current?.send({ type: 'broadcast', event: 'refresh', payload: {} });
       onMatchPlaying(match.id);
     } catch (err) {
@@ -160,7 +196,7 @@ export default function OnlineLobby({
       setStarting(false);
       setError(err instanceof Error ? err.message : t('startGameError'));
     }
-  }, [match, preferredSource, onMatchPlaying, t]);
+  }, [match, chosenSource, preferredSource, onMatchPlaying, t, auth.taste]);
 
   /* Contagem regressiva automatica de votacao quando a partida veio do Matchmaking */
   useEffect(() => {
@@ -191,6 +227,28 @@ export default function OnlineLobby({
     void reloadBundle(match.id);
   };
 
+  const pushChat = async (text: string) => {
+    const trimmed = text.trim().slice(0, 140);
+    if (!trimmed || !channelRef.current) return;
+    const msg: ChatLine = { id: `${Date.now()}_${Math.random()}`, sender: auth.displayName, text: trimmed };
+    setChat((prev) => [...prev.slice(-40), msg]);
+    setDraft('');
+    await channelRef.current.send({ type: 'broadcast', event: 'chat', payload: msg });
+  };
+
+  const handleReady = async () => {
+    if (!match) return;
+    const mine = players.find((p) => p.actorKey === auth.actorKey);
+    const next = !(readyOverride[auth.actorKey] ?? mine?.ready ?? false);
+    setReadyOverride((prev) => ({ ...prev, [auth.actorKey]: next }));
+    await setPlayerReady(match.id, auth.actorKey, next);
+    await channelRef.current?.send({
+      type: 'broadcast',
+      event: 'player_ready',
+      payload: { actorKey: auth.actorKey, ready: next },
+    });
+  };
+
   const handleQuickChat = async (textKey: TranslationKey) => {
     if (!channelRef.current) return;
     const msg: QuickChatMsg = {
@@ -210,206 +268,257 @@ export default function OnlineLobby({
     onCancel();
   };
 
+  const copy = (kind: 'code' | 'link', text: string) => {
+    void navigator.clipboard?.writeText(text);
+    setCopied(kind);
+    setTimeout(() => setCopied(null), 1500);
+  };
+
   /* -------------------- Renderizacao 1: Buscando fila -------------------- */
   if (!matchId || !match) {
     const mmrRange = 120 + searchSeconds * 15;
     return (
-      <div className="h-full flex flex-col items-center justify-center px-4 py-4 font-['Outfit'] text-center gap-4">
-        <div className="relative w-24 h-24 flex items-center justify-center">
-          <span className="shockwave" />
-          <LoadingSpinner size="large" />
+      <div className="h-full min-h-0 flex flex-col items-center justify-center gap-5 px-4 py-4 text-center">
+        <div className="relative w-28 h-28 flex items-center justify-center">
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-full border-4 border-white/60 motion-safe:animate-ping"
+          />
+          <span
+            aria-hidden="true"
+            className="relative w-24 h-24 rounded-full border-[3px] border-ink bg-candy-yellow shadow-pop flex items-center justify-center text-5xl motion-safe:animate-bounce"
+          >
+            🎵
+          </span>
         </div>
 
-        <div>
-          <div className="text-xs font-bold uppercase tracking-widest text-[#4ff4f9]">
-            {t(`playlist_${queuePlaylist}` as TranslationKey)} · {regions.join(', ')}
-          </div>
-          <h2 className="text-2xl font-extrabold text-white mt-1">{t('searchingMatchTitle')}</h2>
-          <p className="text-xs text-[#ffffff90] mt-1 tabular-nums">
+        <div className="flex flex-col items-center gap-2">
+          <Chip tone="blue">{t(`playlist_${queuePlaylist}` as TranslationKey)}</Chip>
+          <h2 className="font-display text-3xl font-bold text-white text-outline">{t('searchingMatchTitle')}</h2>
+          <p className="text-base font-bold text-white tabular-nums">
             {searchSeconds}s · {queuePlaylist !== 'casual' ? `±${Math.min(600, mmrRange)} MMR` : t('casualQueueDesc')}
           </p>
         </div>
 
-        {error && <p className="text-xs text-[#ff8a8a] max-w-sm">{error}</p>}
+        {error && (
+          <p role="alert" className="max-w-sm px-3 py-2 rounded-2xl border-[3px] border-ink bg-candy-red text-white text-sm font-bold">
+            {error}
+          </p>
+        )}
 
-        <button
-          type="button"
-          onClick={() => void handleCancel()}
-          className="h-[2.7rem] px-6 rounded-xl bg-[#ffffff12] border border-[#ffffff25] text-white font-bold text-sm hover:bg-[#ff3d7130] hover:border-[#ff3d71]"
-        >
+        <Button variant="red" size="lg" onClick={() => void handleCancel()} className="min-w-[14rem]">
           {t('cancelSearchBtn')}
-        </button>
+        </Button>
       </div>
     );
   }
 
   /* -------------------- Renderizacao 2: Sala / Votacao ------------------- */
   const isHost = match.hostActorKey === auth.actorKey;
+  const isPrivate = match.playlist === 'private';
+  const mineReady = readyOverride[auth.actorKey] ?? players.find((p) => p.actorKey === auth.actorKey)?.ready ?? false;
+  const allReady = players.length > 0 && players.every((p) => readyOverride[p.actorKey] ?? p.ready);
+
+  if (picking) {
+    const roomPrefs: StoredPrefs = {
+      arena: 'online',
+      onlineQueue: 'private',
+      regions: match.region ? [match.region] : ['SA'],
+      mode: match.mode === 'complete' ? 'classic' : match.mode,
+      difficulty: match.difficulty,
+      questionsCount: match.questionsCount,
+      marathonSeconds: 90,
+      onlineTab: 'friends',
+      casualMaxPlayers: match.maxPlayers ?? 6,
+      rankedMode: 'classic',
+      multiplayer: 'solo',
+      names: ['', ''],
+    };
+    return (
+      <div className="flex h-full min-h-0 flex-col gap-2 px-3 py-3">
+        <Button variant="ghost" size="sm" onClick={() => setPicking(false)} className="self-start">
+          ← {t('back')}
+        </Button>
+        <div className="min-h-0 flex-1">
+        <MusicPicker
+          prefs={roomPrefs}
+          onPrefsChange={() => undefined}
+          taste={auth.taste}
+          isLoading={false}
+          room
+          embedded
+          initialSource={chosenSource}
+          onBack={() => setPicking(false)}
+          onConfirm={(source) => {
+            setChosenSource(source);
+            setPicking(false);
+            void channelRef.current?.send({ type: 'broadcast', event: 'source_picked', payload: source });
+          }}
+          onOpenProfile={() => {
+            if (auth.user) onInspectProfile(auth.user.id);
+          }}
+        />
+        </div>
+      </div>
+    );
+  }
+  const isDoubles = match.playlist === 'doubles_2v2';
   const shareUrl = `${window.location.origin}?room=${match.code}`;
   const candidates =
     match.themeCandidates.length > 0
       ? match.themeCandidates
       : [{ id: '0', type: 'chart' as const, name: t('topHits'), emoji: '🔝' }];
 
-  return (
-    <div className="h-full max-w-[66rem] mx-auto flex flex-col gap-[clamp(0.4rem,1.2vh,0.85rem)] px-[clamp(0.6rem,2vw,1.5rem)] py-[clamp(0.5rem,1.5vh,1.2rem)] font-['Outfit']">
-      {/* Topo da sala */}
-      <div className="shrink-0 flex items-center justify-between gap-2 flex-wrap">
-        <button
-          type="button"
-          onClick={() => void handleCancel()}
-          className="h-[2.2rem] px-3 rounded-xl bg-[#ffffff0c] border border-[#ffffff20] text-xs font-semibold text-white hover:bg-[#ffffff18]"
-        >
-          ← {t('leaveLobbyBtn')}
-        </button>
-
-        <div className="text-center">
-          <div className="text-xs font-bold text-[#4ff4f9] uppercase tracking-wider">
-            {t(`playlist_${match.playlist}` as TranslationKey)} · {match.region}
+  const renderPlayer = (p: OnlineMatchPlayer) => {
+    const teamTone = isDoubles ? (p.team === 0 ? 'bg-candy-blue/25' : 'bg-candy-orange/25') : 'bg-white';
+    return (
+      <li
+        key={p.actorKey}
+        className={`flex flex-wrap items-center gap-2 p-2 rounded-2xl border-[3px] border-ink ${teamTone}`}
+      >
+        <Avatar value={p.avatarUrl} size="md" />
+        <div className="min-w-0 flex-1 leading-tight">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {p.userId ? (
+              <button
+                type="button"
+                onClick={() => onInspectProfile(p.userId!)}
+                className="min-h-[28px] text-base font-extrabold truncate text-left hover:text-grape-600"
+              >
+                {p.displayName}
+              </button>
+            ) : (
+              <span className="text-base font-extrabold truncate">{p.displayName}</span>
+            )}
+            {p.actorKey === match.hostActorKey && <Chip tone="yellow">👑 {t('lobbyHost')}</Chip>}
+            {p.actorKey === auth.actorKey && <Chip tone="green">{t('lobbyYou')}</Chip>}
           </div>
-          {voteSecondsLeft !== null && (
-            <div className="text-xs text-[#ffd166] font-bold tabular-nums">
-              {t('votingEndsIn', { n: voteSecondsLeft })}
-            </div>
-          )}
+          <div className="text-xs font-bold opacity-70 truncate">
+            {t(`title_${p.titleId}` as TranslationKey)}
+            {match.isRanked && ` · ${p.mmrBefore} MMR`}
+          </div>
+          <UserStanding tier={p.tierBefore} division={p.divBefore} level={p.level} xp={p.xp} />
         </div>
+        <Chip tone={(readyOverride[p.actorKey] ?? p.ready) ? 'green' : 'white'} className="shrink-0">
+          {(readyOverride[p.actorKey] ?? p.ready) ? `✓ ${t('lobbyReady')}` : t('lobbyWaiting')}
+        </Chip>
+      </li>
+    );
+  };
 
-        {/* Codigo de Sala copiavel + Convite */}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(match.code);
-              setCopied('code');
-              setTimeout(() => setCopied(null), 1500);
-            }}
-            className="h-[2.2rem] px-3 rounded-xl bg-[#4ff4f918] border border-[#4ff4f960] text-xs font-extrabold text-[#4ff4f9] tracking-widest"
-          >
-            {copied === 'code' ? '✓ COPIED' : `${t('roomCodeShort')}: ${match.code}`}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(shareUrl);
-              setCopied('link');
-              setTimeout(() => setCopied(null), 1500);
-            }}
-            className="h-[2.2rem] px-2.5 rounded-xl bg-[#ffffff10] border border-[#ffffff20] text-xs font-semibold text-white"
-          >
-            {copied === 'link' ? '✓' : '🔗'}
-          </button>
-          {auth.isAuthenticated && (
-            <button
-              type="button"
-              onClick={() => onOpenFriendsInvite(match.code)}
-              className="h-[2.2rem] px-2.5 rounded-xl bg-[#9c6fff30] border border-[#9c6fff80] text-xs font-bold text-white"
-            >
-              + {t('inviteBtn')}
-            </button>
+  return (
+    <div className="h-full min-h-0 w-full max-w-4xl mx-auto flex flex-col gap-3 px-3 py-3">
+      {/* Topo: sair + modo/regiao + contagem */}
+      <div className="shrink-0 flex items-center justify-between gap-2 flex-wrap">
+        <Button variant="ghost" size="sm" onClick={() => void handleCancel()} className="min-h-[44px]">
+          ← {t('leaveLobbyBtn')}
+        </Button>
+        <div className="flex items-center gap-2 flex-wrap justify-end">
+          <Chip tone="blue">{t(`playlist_${match.playlist}` as TranslationKey)}</Chip>
+          {voteSecondsLeft !== null && (
+            <Chip tone="yellow" className="!text-sm tabular-nums">
+              <span aria-hidden="true">⏱</span> {t('votingEndsIn', { n: voteSecondsLeft })}
+            </Chip>
           )}
         </div>
       </div>
 
-      {/* Corpo: Jogadores + Votacao de 3 Temas */}
-      <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3">
-        {/* Lista de jogadores / times */}
-        <div className="min-h-0 p-3 rounded-2xl bg-[#ffffff08] border border-[#ffffff14] flex flex-col gap-2">
-          <div className="shrink-0 flex items-center justify-between">
-            <h3 className="text-sm font-bold text-white">
-              {t('playersInRoom')} ({players.length})
-            </h3>
-            {match.playlist === 'doubles_2v2' && (
-              <span className="text-xs text-[#cbd5e1]">{t('blueVsOrange')}</span>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 content-start flex-1 min-h-0">
-            {players.map((p) => {
-              const teamBorder =
-                match.playlist === 'doubles_2v2'
-                  ? p.team === 0
-                    ? 'border-[#38bdf8]'
-                    : 'border-[#fb923c]'
-                  : 'border-[#ffffff1a]';
-              return (
-                <div
-                  key={p.actorKey}
-                  className={`p-2.5 rounded-xl bg-[#0b1020]/75 border ${teamBorder} flex items-center gap-2.5`}
-                >
-                  {match.isRanked ? (
-                    <RankEmblem tier={p.tierBefore} size="sm" />
-                  ) : (
-                    <div className="w-8 h-8 rounded-lg bg-[#ffffff12] flex items-center justify-center text-lg shrink-0">
-                      {p.avatarUrl.startsWith('http') ? '🎧' : p.avatarUrl}
-                    </div>
-                  )}
-                  <div className="min-w-0 flex-1 leading-tight">
-                    {p.userId ? (
-                      <button
-                        type="button"
-                        onClick={() => onInspectProfile(p.userId!)}
-                        className="text-xs font-bold text-white hover:text-[#4ff4f9] truncate block text-left"
-                      >
-                        {p.displayName}
-                      </button>
-                    ) : (
-                      <div className="text-xs font-bold text-white truncate">{p.displayName}</div>
-                    )}
-                    <div className="text-[0.65rem] text-[#4ff4f9] truncate">
-                      {t(`title_${p.titleId}` as TranslationKey)}
-                      {match.isRanked && ` · ${p.mmrBefore} MMR`}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Quick Chat estilo Rocket League */}
-          <div className="shrink-0 pt-2 border-t border-[#ffffff12] flex flex-col gap-1.5">
-            <div className="min-h-[1.3rem] flex flex-wrap gap-2 text-xs">
-              {quickChats.map((msg) => (
-                <span key={msg.id} className="px-2 py-0.5 rounded-full bg-[#ffffff10] text-white">
-                  <b className="text-[#4ff4f9]">{msg.sender}:</b> {t(msg.textKey)}
-                </span>
-              ))}
-            </div>
-            <div className="grid grid-cols-4 gap-1">
-              {QUICK_CHAT_KEYS.map((key, idx) => (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => void handleQuickChat(key)}
-                  className="h-[1.9rem] px-1.5 rounded-lg bg-[#ffffff0a] hover:bg-[#ffffff18] border border-[#ffffff18] text-[0.7rem] text-[#cbd5e1] truncate"
-                >
-                  [{idx + 1}] {t(key)}
-                </button>
-              ))}
-            </div>
-          </div>
+      {/* Codigo da sala em destaque */}
+      <Card tone="white" className="shrink-0 !p-3 flex flex-col items-center gap-2 text-center">
+        <div className="text-xs font-extrabold uppercase tracking-widest opacity-60">{t('roomCodeShort')}</div>
+        <div
+          aria-label={`${t('roomCodeShort')}: ${match.code}`}
+          className="font-display text-4xl sm:text-5xl font-bold tracking-[0.18em] leading-none text-grape-600 select-all"
+        >
+          {match.code}
         </div>
+        <div className="w-full flex flex-wrap gap-2 justify-center">
+          <Button
+            variant="blue"
+            size="sm"
+            onClick={() => copy('code', match.code)}
+            className="flex-1 min-w-[7rem] min-h-[44px]"
+          >
+            {copied === 'code' ? `✓ ${t('lobbyCopied')}` : t('lobbyCopyCode')}
+          </Button>
+          <Button
+            variant="light"
+            size="sm"
+            onClick={() => copy('link', shareUrl)}
+            className="flex-1 min-w-[7rem] min-h-[44px]"
+          >
+            {copied === 'link' ? `✓ ${t('lobbyCopied')}` : `🔗 ${t('lobbyCopyLink')}`}
+          </Button>
+          {auth.isAuthenticated && (
+            <Button
+              variant="pink"
+              size="sm"
+              onClick={() => onOpenFriendsInvite(match.code)}
+              className="flex-1 min-w-[7rem] min-h-[44px]"
+            >
+              + {t('inviteBtn')}
+            </Button>
+          )}
+        </div>
+      </Card>
 
-        {/* Votacao de Tema baseada nos gostos */}
-        <div className="min-h-0 p-3 rounded-2xl bg-[#ffffff08] border border-[#ffffff14] flex flex-col justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-bold text-white">{t('themeVoteTitle')}</h3>
-            <p className="text-xs text-[#ffffff80]">{t('themeVoteSubtitle')}</p>
+      {/* Corpo: jogadores + votacao (rola por dentro; no desktop cada painel rola sozinho) */}
+      <div className="flex-1 min-h-0 scroll-y lg:overflow-hidden grid grid-cols-1 lg:grid-cols-2 lg:grid-rows-1 gap-3 content-start">
+        <Card tone="paper" className="!p-3 flex flex-col gap-2 lg:min-h-0">
+          <div className="shrink-0 flex items-center justify-between gap-2">
+            <h3 className="font-display text-lg font-bold">
+              {t('playersInRoom')} ({players.length}/{match.maxPlayers})
+            </h3>
+            {isDoubles && <Chip tone="grape">{t('blueVsOrange')}</Chip>}
           </div>
 
-          <div className="flex-1 min-h-0 flex flex-col justify-center gap-2">
-            {preferredSource ? (
-              <div className="p-3 rounded-xl bg-[#4ff4f918] border border-[#4ff4f9] flex items-center gap-3">
-                {preferredSource.image ? (
-                  <img src={preferredSource.image} alt="" className="w-11 h-11 rounded-lg object-cover" />
-                ) : (
-                  <span className="text-2xl">{preferredSource.emoji ?? '🎵'}</span>
-                )}
-                <div>
-                  <div className="text-xs text-[#4ff4f9] font-bold">{t('selectedSource')}</div>
-                  <div className="text-sm font-extrabold text-white">{preferredSource.name}</div>
-                </div>
+          <div className="lg:flex-1 lg:min-h-0 lg:scroll-y">
+            {isDoubles ? (
+              <div className="flex flex-col gap-3">
+                {([0, 1] as const).map((team) => (
+                  <div key={team} className="flex flex-col gap-2">
+                    <Chip tone={team === 0 ? 'blue' : 'orange'} className="self-start">
+                      {team === 0 ? t('teamBlue') : t('teamOrange')}
+                    </Chip>
+                    <ul className="flex flex-col gap-2">
+                      {players.filter((p) => p.team === team).map(renderPlayer)}
+                    </ul>
+                  </div>
+                ))}
               </div>
             ) : (
+              <ul className="flex flex-col gap-2">{players.map(renderPlayer)}</ul>
+            )}
+          </div>
+        </Card>
+
+        <Card tone="paper" className="!p-3 flex flex-col gap-2 lg:min-h-0">
+          <div className="shrink-0">
+            <h3 className="font-display text-lg font-bold">{t('themeVoteTitle')}</h3>
+            <p className="text-xs font-semibold opacity-70">{t('themeVoteSubtitle')}</p>
+          </div>
+
+          <div className="flex flex-col gap-2 lg:flex-1 lg:min-h-0 lg:scroll-y">
+            {isPrivate && isHost && (
+              <Button variant="blue" size="md" block onClick={() => setPicking(true)}>
+                {t('lobbyPickMusic')}
+              </Button>
+            )}
+            {chosenSource || preferredSource ? (
+              <div className="p-3 rounded-2xl border-[3px] border-ink bg-candy-green flex items-center gap-3">
+                {(chosenSource ?? preferredSource)!.image ? (
+                  <img src={(chosenSource ?? preferredSource)!.image} alt="" className="w-14 h-14 rounded-2xl border-[3px] border-ink object-cover" />
+                ) : (
+                  <span aria-hidden="true" className="w-14 h-14 flex items-center justify-center text-4xl">
+                    {(chosenSource ?? preferredSource)!.emoji ?? '🎵'}
+                  </span>
+                )}
+                <div className="min-w-0">
+                  <div className="text-xs font-extrabold uppercase tracking-wide">{t('selectedSource')}</div>
+                  <div className="font-display text-xl font-bold truncate">{(chosenSource ?? preferredSource)!.name}</div>
+                </div>
+              </div>
+            ) : !isPrivate ? (
               candidates.map((cand, idx) => {
                 const votesForThis = Object.values(match.themeVotes).filter((v) => v === idx).length;
                 const active = myVote === idx;
@@ -417,52 +526,93 @@ export default function OnlineLobby({
                   <button
                     key={`${cand.type}-${cand.id}-${idx}`}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => void handleVote(idx)}
-                    className={`p-2.5 rounded-xl border flex items-center gap-3 text-left transition-all ${
-                      active
-                        ? 'bg-[#4ff4f922] border-[#4ff4f9] shadow-[0_0_14px_rgba(79,244,249,0.25)]'
-                        : 'bg-[#0b1020]/70 border-[#ffffff18] hover:border-[#4ff4f960]'
+                    className={`min-h-[64px] p-2.5 rounded-2xl border-[3px] border-ink flex items-center gap-3 text-left transition-all active:translate-y-[2px] ${
+                      active ? 'bg-candy-yellow shadow-pop-sm' : 'bg-white hover:bg-grape-50'
                     }`}
                   >
                     {cand.image ? (
-                      <img src={cand.image} alt="" className="w-10 h-10 rounded-lg object-cover shrink-0" />
+                      <img
+                        src={cand.image}
+                        alt=""
+                        className="w-12 h-12 rounded-xl border-[3px] border-ink object-cover shrink-0"
+                      />
                     ) : (
-                      <div className="w-10 h-10 rounded-lg bg-[#ffffff10] flex items-center justify-center text-xl shrink-0">
+                      <span
+                        aria-hidden="true"
+                        className="w-12 h-12 rounded-xl border-[3px] border-ink bg-grape-100 flex items-center justify-center text-2xl shrink-0"
+                      >
                         {cand.emoji ?? '🎵'}
-                      </div>
+                      </span>
                     )}
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-bold text-white truncate">{cand.name}</div>
-                      <div className="text-xs text-[#ffffff80]">{t('voteClickHint')}</div>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-full bg-[#ffffff14] text-xs font-extrabold text-[#4ff4f9] tabular-nums">
+                    <span className="min-w-0 flex-1 font-display text-lg font-bold truncate">{cand.name}</span>
+                    <Chip tone={active ? 'white' : 'grape'} className="tabular-nums">
                       {votesForThis} {t('votesShort')}
-                    </span>
+                    </Chip>
                   </button>
                 );
               })
+            ) : (
+              <p className="text-sm font-semibold opacity-70">{t('lobbyPickMusic')}</p>
             )}
           </div>
+        </Card>
+      </div>
 
-          {error && <div className="text-xs text-[#ff8a8a]">{error}</div>}
+      <div className="shrink-0 flex flex-col gap-2">
+        {error && (
+          <div role="alert" className="px-3 py-2 rounded-2xl border-[3px] border-ink bg-candy-red text-white text-sm font-bold">
+            {error}
+          </div>
+        )}
 
-          {match.status === 'lobby' && (
-            <div className="shrink-0">
-              {isHost ? (
-                <button
-                  type="button"
-                  disabled={starting}
-                  onClick={() => void triggerSeedMatch()}
-                  className="w-full h-[2.8rem] rounded-xl font-extrabold text-sm bg-gradient-to-r from-[#4ff4f9] to-[#9c6fff] text-[#0f1729] hover:scale-[1.01] active:scale-95 disabled:opacity-50"
+        <MatchChatDrawer
+          lines={[
+            ...chat,
+            ...quickChats.map((msg) => ({ id: msg.id, sender: msg.sender, text: t(msg.textKey) })),
+          ]}
+          draft={draft}
+          onDraft={setDraft}
+          onSend={() => void pushChat(draft)}
+          footer={
+            <div role="group" aria-label={t('lobbyQuickChat')} className="flex gap-2 overflow-x-auto">
+              {QUICK_CHAT_KEYS.map((key) => (
+                <Button
+                  key={key}
+                  variant="light"
+                  size="sm"
+                  onClick={() => void handleQuickChat(key)}
+                  className="shrink-0 !rounded-full"
                 >
-                  {starting ? '...' : t('startOnlineMatchBtn')}
-                </button>
-              ) : (
-                <div className="text-center text-xs text-[#ffffff90] py-2">{t('waitingHostStart')}</div>
-              )}
+                  {t(key)}
+                </Button>
+              ))}
             </div>
-          )}
-        </div>
+          }
+        />
+
+        <Button
+          variant={mineReady ? 'green' : 'light'}
+          size="md"
+          block
+          aria-pressed={mineReady}
+          onClick={() => void handleReady()}
+        >
+          {mineReady ? `✓ ${t('lobbyReady')}` : t('lobbyImReady')}
+        </Button>
+
+        {match.status === 'lobby' &&
+          (isHost ? (
+            <>
+              <Button variant="green" size="lg" block disabled={starting || !allReady} onClick={() => void triggerSeedMatch()}>
+                {starting ? '...' : t('startOnlineMatchBtn')}
+              </Button>
+              {!allReady && <p className="text-center text-xs font-bold text-white">{t('lobbyNeedReady')}</p>}
+            </>
+          ) : (
+            <div className="text-center text-sm font-bold text-white py-1">{t('waitingHostStart')}</div>
+          ))}
       </div>
     </div>
   );

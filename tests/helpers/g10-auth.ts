@@ -105,6 +105,8 @@ export function makeFriend(overrides: Partial<FriendEntry> & { profileId?: strin
     status: 'accepted',
     profile: makeProfile({ id: profileId, username: `user_${profileId}`, displayName: `Amigo ${profileId}` }),
     presence: 'offline',
+    tier: 0,
+    division: 0,
     ...rest,
   };
 }
@@ -148,10 +150,12 @@ export function makeAuth(overrides: Partial<AuthValue> = {}): AuthValue {
     authModalOpen: false,
     authModalTab: 'signup',
     authModalReason: null,
+    authError: null,
+    clearAuthError: vi.fn(),
     openAuthModal: vi.fn(),
     closeAuthModal: vi.fn(),
     dismissInvite: vi.fn(),
-    signUpQuick: vi.fn(async () => undefined),
+    signUpQuick: vi.fn(async () => ({ needsConfirmation: false })),
     signInPassword: vi.fn(async () => undefined),
     signInSocial: vi.fn(async () => undefined),
     continueAsGuest: vi.fn(),

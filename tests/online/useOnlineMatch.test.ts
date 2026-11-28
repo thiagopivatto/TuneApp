@@ -73,6 +73,8 @@ function makePlayer(overrides: Partial<OnlineMatchPlayer> = {}): OnlineMatchPlay
     fastestMs: null,
     placement: null,
     ready: true,
+    level: 1,
+    xp: 0,
     ...overrides,
   };
 }
@@ -89,6 +91,8 @@ function makeMatch(overrides: Partial<OnlineMatch> = {}): OnlineMatch {
     mode: 'artist',
     difficulty: 'hard',
     questionsCount: 3,
+    maxPlayers: 2,
+    listed: false,
     themeCandidates: [],
     themeVotes: {},
     selectedSource: null,
@@ -393,7 +397,8 @@ describe('useOnlineMatch - audio e relogio', () => {
     await fire(() => fakeAudio.listeners.playing());
     expect(result.current.buffering).toBe(false);
     await tick(160);
-    expect(result.current.getElapsed()).toBe(320);
+    // 500 ms de pausa nao e multiplo de 16, entao o quadro seguinte inclui os 4 ms finais.
+    expect(result.current.getElapsed()).toBe(324);
   });
 
   it('ao esgotar o tempo sem resposta envia resposta nula, revela e transmite o reveal', async () => {
@@ -582,6 +587,35 @@ describe('useOnlineMatch - selectOption', () => {
     expect(mm.fetchOnlineRoundReveal).not.toHaveBeenCalled();
   });
 
+  it('no meio do intervalo envia o tempo extrapolado antes da rede responder', async () => {
+    let release: (value: { points: number; multiplier: number; elapsedMs: number; allAnswered: boolean }) => void = () => undefined;
+    mm.submitOnlineRoundAnswer.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          release = resolve;
+        })
+    );
+    const { result } = await toQuestion();
+    await tick(2000);
+    await tick(8);
+
+    let pending: Promise<void> = Promise.resolve();
+    act(() => {
+      pending = result.current.selectOption('Song B');
+    });
+
+    expect(result.current.myPick).toBe('Song B');
+    expect(mm.submitOnlineRoundAnswer).toHaveBeenCalledTimes(1);
+    const sent = mm.submitOnlineRoundAnswer.mock.calls[0][0].clientElapsedMs as number;
+    expect(sent).toBeGreaterThan(2000);
+    expect(sent).toBeLessThanOrEqual(2008);
+
+    await act(async () => {
+      release({ points: 0, multiplier: 1, elapsedMs: sent, allAnswered: false });
+      await pending;
+    });
+  });
+
   it('ignora uma segunda escolha na mesma rodada', async () => {
     const { result } = await toQuestion();
     await act(async () => {
@@ -744,16 +778,12 @@ describe('useOnlineMatch - revelacao da rodada', () => {
 
   it('revelar duas vezes a mesma rodada substitui o historico em vez de duplicar', async () => {
     const view = await toQuestion();
-    mm.submitOnlineRoundAnswer.mockResolvedValue({ points: 0, multiplier: 1, elapsedMs: 0, allAnswered: true });
-    const staleSelect = view.result.current.selectOption;
-    await act(async () => {
-      await staleSelect('Song A');
-    });
-    await act(async () => {
-      await staleSelect('Song A');
+    await fire(() => {
+      const channel = channelOf();
+      channel.broadcast('round_reveal', { roundIndex: 0, reveal: makeReveal() });
+      channel.broadcast('round_reveal', { roundIndex: 0, reveal: makeReveal() });
     });
     expect(view.result.current.resultSeq).toBe(2);
-    expect(mm.fetchOnlineRoundReveal).toHaveBeenCalledTimes(2);
 
     // Finaliza a partida via broadcast e confere que o historico tem 1 entrada para a rodada 0.
     await fire(() => channelOf().broadcast('round_advance', { nextRound: 9 }));

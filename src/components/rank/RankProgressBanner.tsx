@@ -9,6 +9,7 @@ import {
 import { useCountUp } from '../../game/useCountUp';
 import { OnlineMatchPlayer } from '../../types/online';
 import { useLanguage } from '../../context/LanguageContext';
+import { Card, Chip } from '../ui';
 import RankEmblem from './RankEmblem';
 
 interface Props {
@@ -48,62 +49,58 @@ export default function RankProgressBanner({ player, matchesPlayedAfter }: Props
   const barPct = Math.round(getTierProgress(mmrAfter, tierAfter) * 100);
 
   return (
-    <motion.div
-      initial={reduceMotion ? false : { opacity: 0, scale: 0.94 }}
-      animate={{ opacity: 1, scale: 1 }}
-      className="p-2.5 rounded-2xl bg-[#0b1020]/90 border border-[#4ff4f940] flex items-center gap-3"
-    >
-      <motion.div
-        initial={promotedTier || newlyPlaced ? { scale: 0.5, rotate: -15 } : false}
-        animate={{ scale: 1, rotate: 0 }}
-        transition={{ type: 'spring', stiffness: 260, damping: 14 }}
-      >
-        <RankEmblem tier={tierAfter} size="md" />
-      </motion.div>
+    <motion.div initial={reduceMotion ? false : { opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }}>
+      <Card tone="white" className="flex items-center gap-3 !p-3">
+        <motion.div
+          initial={promotedTier || newlyPlaced ? { scale: 0.5, rotate: -15 } : false}
+          animate={{ scale: 1, rotate: 0 }}
+          transition={{ type: 'spring', stiffness: 260, damping: 14 }}
+        >
+          <RankEmblem tier={tierAfter} size="md" />
+        </motion.div>
 
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-extrabold text-white text-sm truncate">{rankTitle}</span>
-          <span
-            className={`text-xs font-extrabold tabular-nums px-2 py-0.5 rounded-full ${
-              delta >= 0 ? 'bg-[#6dff9c25] text-[#6dff9c]' : 'bg-[#ff6b6b25] text-[#ff8a8a]'
-            }`}
-          >
-            {mmrAfter} MMR ({delta >= 0 ? '+' : '-'}
-            {animatedDelta})
-          </span>
-        </div>
-
-        {tierAfter === 0 ? (
-          <div className="text-xs text-[#cbd5e1] mt-0.5">
-            {t('placementProgress', { n: Math.min(PLACEMENT_MATCHES, matchesPlayedAfter), total: PLACEMENT_MATCHES })}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-display text-base font-bold truncate">{rankTitle}</span>
+            <Chip tone={delta >= 0 ? 'green' : 'pink'} className="shrink-0 tabular-nums">
+              {mmrAfter} MMR ({delta >= 0 ? '+' : '-'}
+              {animatedDelta})
+            </Chip>
           </div>
-        ) : (
-          <div className="mt-1 h-1.5 rounded-full bg-[#ffffff15] overflow-hidden">
+
+          {tierAfter === 0 ? (
+            <div className="text-xs font-semibold opacity-70 mt-1">
+              {t('placementProgress', { n: Math.min(PLACEMENT_MATCHES, matchesPlayedAfter), total: PLACEMENT_MATCHES })}
+            </div>
+          ) : (
             <div
-              className="h-full bg-gradient-to-r from-[#4ff4f9] to-[#9c6fff] transition-all duration-700"
-              style={{ width: `${barPct}%` }}
-            />
-          </div>
-        )}
+              role="progressbar"
+              aria-label={rankTitle}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={barPct}
+              className="mt-1.5 h-3 rounded-full border-2 border-ink bg-grape-100 overflow-hidden"
+            >
+              <div className="h-full bg-candy-green transition-all duration-700" style={{ width: `${barPct}%` }} />
+            </div>
+          )}
 
-        <div className="mt-1 flex flex-wrap items-center justify-between gap-2 text-[0.7rem]">
-          {(newlyPlaced || promotedTier) && (
-            <span className="font-extrabold text-[#ffd166] uppercase tracking-wider">
-              ★ {newlyPlaced ? t('rankPlaced') : t('rankPromoted')}
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs">
+            {(newlyPlaced || promotedTier) && (
+              <Chip tone="yellow" className="uppercase tracking-wide">
+                ★ {newlyPlaced ? t('rankPlaced') : t('rankPromoted')}
+              </Chip>
+            )}
+            {promotedDiv && !promotedTier && <Chip tone="blue">{t('divisionUp')}</Chip>}
+            {demotedTier && <Chip tone="pink">{t('rankDemoted')}</Chip>}
+
+            <span className="font-semibold opacity-70 ml-auto">
+              {t('seasonRewardShort')}: {t(familyLabelKey(SEASON_REWARD_FAMILIES[rewardLvl] ?? 'unranked'))}
+              {rewardLvl < 8 && ` (${rewardWins}/10 → ${t(familyLabelKey(nextRewardFamily))})`}
             </span>
-          )}
-          {promotedDiv && !promotedTier && (
-            <span className="font-bold text-[#4ff4f9]">{t('divisionUp')}</span>
-          )}
-          {demotedTier && <span className="font-bold text-[#ff8a8a]">{t('rankDemoted')}</span>}
-
-          <span className="text-[#ffffff90] ml-auto">
-            {t('seasonRewardShort')}: {t(familyLabelKey(SEASON_REWARD_FAMILIES[rewardLvl] ?? 'unranked'))}
-            {rewardLvl < 8 && ` (${rewardWins}/10 → ${t(familyLabelKey(nextRewardFamily))})`}
-          </span>
+          </div>
         </div>
-      </div>
+      </Card>
     </motion.div>
   );
 }
