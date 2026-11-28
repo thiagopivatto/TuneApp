@@ -648,7 +648,7 @@ describe('AuthProvider configurado: cadastro, login e OAuth', () => {
     expect(fake.client.auth.signUp).not.toHaveBeenCalled();
   });
 
-  it('signUpQuick cria a conta com os metadados, carrega o bundle e fecha o modal', async () => {
+  it('signUpQuick cria a conta com os metadados, carrega o bundle e deixa o modal aberto', async () => {
     configure(null);
     const { result } = await mountLoaded();
     const newUser = makeUser({ id: 'novo' });
@@ -685,7 +685,7 @@ describe('AuthProvider configurado: cadastro, login e OAuth', () => {
     });
     expect(svc.fetchUserProfileBundle).toHaveBeenCalledWith('novo');
     expect(result.current.profile).toEqual(profile);
-    expect(result.current.authModalOpen).toBe(false);
+    expect(result.current.authModalOpen).toBe(true);
   });
 
   it('signUpQuick sem sessao (confirmacao por e-mail) avisa, nao carrega bundle e mantem o modal aberto', async () => {
@@ -702,7 +702,7 @@ describe('AuthProvider configurado: cadastro, login e OAuth', () => {
     expect(result.current.authModalOpen).toBe(true);
   });
 
-  it('signUpQuick com sessao mas sem usuario fecha o modal sem carregar bundle', async () => {
+  it('signUpQuick com sessao mas sem usuario mantem o modal aberto sem carregar bundle', async () => {
     configure(null);
     const { result } = await mountLoaded();
     fake.client.auth.signUp.mockResolvedValue({ data: { user: null, session: makeSession() }, error: null } as never);
@@ -711,7 +711,7 @@ describe('AuthProvider configurado: cadastro, login e OAuth', () => {
       await result.current.signUpQuick({ username: 'abc', email: 'a@b.c', password: '123456' });
     });
     expect(svc.fetchUserProfileBundle).not.toHaveBeenCalled();
-    expect(result.current.authModalOpen).toBe(false);
+    expect(result.current.authModalOpen).toBe(true);
   });
 
   it('signUpQuick propaga a mensagem de erro do Supabase e mantem o modal aberto', async () => {

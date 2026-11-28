@@ -1,6 +1,7 @@
 import { render } from '@testing-library/react';
 import Confetti from '../../../src/components/game/Confetti';
 import { setReducedMotion } from '../../mocks/motionState';
+import { setLiteOverride } from '../../../src/audio/liteMode';
 import { createRafQueue, createRecordingContext } from '../../helpers/g8-render';
 
 describe('Confetti', () => {
@@ -34,6 +35,13 @@ describe('Confetti', () => {
     rerender(<Confetti burstKey={-1} />);
     expect(raf.request).not.toHaveBeenCalled();
     expect(rec.calls).toHaveLength(0);
+  });
+
+  it('no modo leve nao dispara confete', () => {
+    setLiteOverride(true);
+    render(<Confetti burstKey={3} />);
+    expect(raf.request).not.toHaveBeenCalled();
+    setLiteOverride(null);
   });
 
   it('com reduced motion nao dispara confete', () => {

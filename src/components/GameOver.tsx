@@ -325,7 +325,7 @@ export default function GameOver({
             <h2 className="shrink-0 px-3 py-2 font-display text-lg font-bold bg-grape-100 border-b-[3px] border-ink">
               {t('songsPlayed')}
             </h2>
-            <ul className="lg:flex-1 lg:min-h-0 lg:scroll-y divide-y-2 divide-grape-100">
+            <ul className="max-h-[45vh] min-h-0 flex-1 scroll-y divide-y-2 divide-grape-100 lg:max-h-none">
               {summary.history.map((round, index) => {
                 const track = round.question.track;
                 const info = summary.details[track.id];
@@ -346,7 +346,7 @@ export default function GameOver({
                         {info?.year ? ` · ${info.year}` : ''}
                       </div>
                     </div>
-                    <div className="flex flex-col items-end gap-1 text-xs leading-tight">
+                    <div className="flex shrink-0 flex-col items-end gap-1 text-xs leading-tight">
                       {round.answers.slice(0, 2).map((answer) => {
                         const player = summary.players[answer.playerId];
                         return (
@@ -373,36 +373,36 @@ export default function GameOver({
               })}
             </ul>
           </Card>
+
+          {similar.length > 0 && onPlaySource && (
+            <div className="flex shrink-0 flex-col gap-1.5">
+              <p className="text-xs font-bold text-white">{t('overSimilar')}</p>
+              <div className="flex gap-2 overflow-x-auto pb-1">
+                {similar.map((source) => (
+                  <button
+                    key={source.id}
+                    type="button"
+                    onClick={() => onPlaySource(source)}
+                    className="flex w-24 shrink-0 flex-col gap-1 rounded-2xl border-[3px] border-ink bg-white p-1 text-ink shadow-pop-sm"
+                  >
+                    <span className="relative mx-auto h-14 w-14 overflow-hidden rounded-xl border-2 border-ink bg-grape-100">
+                      {source.image ? (
+                        <img src={source.image} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <span aria-hidden="true" className="flex h-full items-center justify-center text-2xl">
+                          {source.emoji ?? '🎤'}
+                        </span>
+                      )}
+                    </span>
+                    <span className="line-clamp-2 text-center text-[0.7rem] font-bold leading-tight">{source.name}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
-        {similar.length > 0 && onPlaySource && (
-          <div className="flex shrink-0 flex-col gap-1.5">
-            <p className="text-xs font-bold text-white">{t('overSimilar')}</p>
-            <div className="grid w-full max-w-xs grid-cols-3 gap-1.5">
-              {similar.map((source) => (
-                <button
-                  key={source.id}
-                  type="button"
-                  onClick={() => onPlaySource(source)}
-                  className="flex min-w-0 flex-col gap-1 rounded-2xl border-[3px] border-ink bg-white p-1 text-ink shadow-pop-sm"
-                >
-                  <span className="relative mx-auto h-14 w-14 overflow-hidden rounded-xl border-2 border-ink bg-grape-100">
-                    {source.image ? (
-                      <img src={source.image} alt="" className="h-full w-full object-cover" />
-                    ) : (
-                      <span aria-hidden="true" className="flex h-full items-center justify-center text-2xl">
-                        {source.emoji ?? '🎤'}
-                      </span>
-                    )}
-                  </span>
-                  <span className="text-balance text-center text-[0.7rem] font-bold leading-tight">{source.name}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        <div className="shrink-0 grid grid-cols-2 gap-2">
+        <div className="grid shrink-0 grid-cols-2 gap-2 rounded-2xl bg-grape-900/95 p-2">
           <Button
             variant="primary"
             size="lg"

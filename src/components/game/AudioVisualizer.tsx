@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { audioEngine } from '../../audio/audioEngine';
+import { isLiteDevice } from '../../audio/liteMode';
 
 interface Props {
   active: boolean;
@@ -20,6 +21,7 @@ export default function AudioVisualizer({ active, className = '' }: Props) {
   activeRef.current = active;
 
   useEffect(() => {
+    if (isLiteDevice()) return;
     const canvas = canvasRef.current;
     // Defensivo: o ref do canvas sempre esta preenchido quando o efeito roda.
     /* v8 ignore next -- @preserve */

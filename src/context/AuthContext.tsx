@@ -370,7 +370,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (data.user) {
         await loadBundleForUser(data.user);
       }
-      setAuthModalOpen(false);
       return { needsConfirmation: false };
     },
     [guest.avatarUrl, guest.region, loadBundleForUser]

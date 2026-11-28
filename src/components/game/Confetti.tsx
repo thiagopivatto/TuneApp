@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { useReducedMotion } from 'framer-motion';
+import { isLiteDevice } from '../../audio/liteMode';
 
 interface Props {
   /** Mude este valor para disparar uma nova explosao de confete. */
@@ -28,7 +29,7 @@ export default function Confetti({ burstKey, amount = 120 }: Props) {
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
-    if (burstKey <= 0 || reduceMotion) return;
+    if (burstKey <= 0 || reduceMotion || isLiteDevice()) return;
     const canvas = canvasRef.current;
     // Defensivo: o ref do canvas sempre esta preenchido quando o efeito roda.
     /* v8 ignore next -- @preserve */

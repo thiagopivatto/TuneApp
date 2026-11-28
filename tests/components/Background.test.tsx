@@ -1,6 +1,7 @@
 import { render } from '@testing-library/react';
 import Background from '../../src/components/Background';
 import { audioEngine } from '../../src/audio/audioEngine';
+import { setLiteOverride } from '../../src/audio/liteMode';
 import { setReducedMotion } from '../mocks/motionState';
 import { createRafQueue } from '../helpers/g8-render';
 
@@ -42,6 +43,14 @@ describe('Background', () => {
     const { container } = render(<Background />);
     expect(container.firstElementChild).toHaveAttribute('aria-hidden', 'true');
     expect(container.querySelectorAll('.orb')).toHaveLength(3);
+  });
+
+  it('no modo leve nao agenda frames', () => {
+    setLiteOverride(true);
+    useAnalyser(fakeAnalyser(8, 255));
+    render(<Background />);
+    expect(raf.request).not.toHaveBeenCalled();
+    setLiteOverride(null);
   });
 
   it('com reduced motion nao agenda frames nem mexe em --bass', () => {

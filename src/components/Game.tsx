@@ -6,6 +6,7 @@ import { loadProgress, loadTrackVote, saveTrackVote, type TrackVote } from '../s
 import PlayerMark from './game/PlayerMark';
 import { useVolume } from '../context/VolumeContext';
 import { audioEngine } from '../audio/audioEngine';
+import { tracksToWarm } from '../audio/liteMode';
 import { unlockAudio } from '../audio/context';
 import { PowerUpType, QuestionKind, Source } from '../types/game';
 import { createInitialState, gameReducer } from '../game/gameReducer';
@@ -165,9 +166,9 @@ export default function Game({ session, onFinish, onQuit }: Props) {
 
   /* ---------------------------- Preload inicial ---------------------------- */
   useEffect(() => {
-    session.questions.slice(0, 3).forEach((q) => audioEngine.preload(q.track.preview));
-    const first = session.questions[0];
-    if (first) void audioEngine.warm(first.track.preview);
+    const previews = tracksToWarm(session.questions.slice(0, 3).map((q) => q.track.preview));
+    previews.forEach((url) => audioEngine.preload(url));
+    if (previews[0]) void audioEngine.warm(previews[0]);
   }, [session.questions]);
 
   /* ------------------------------ Contagem regressiva ---------------------- */
@@ -529,7 +530,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
 
       <motion.div
         animate={shake}
-        className="relative z-10 mx-auto flex h-full w-full max-w-[72rem] flex-col gap-1 px-3 py-1 sm:px-4"
+        className="relative z-10 mx-auto flex h-full w-full max-w-[72rem] flex-col gap-1 overflow-y-auto px-3 py-1 sm:px-4 [@media(min-height:640px)]:overflow-hidden"
       >
         <div className="sr-only" aria-live="polite" role="status">
           {announcement}
@@ -612,9 +613,9 @@ export default function Game({ session, onFinish, onQuit }: Props) {
           />
         </div>
 
-        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-2 lg:gap-6">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row lg:gap-6">
           {/* Capa do album (nitida na revelacao) */}
-          <div className="relative flex-1 min-h-0 lg:flex-[1.1]">
+          <div className="relative min-h-[8rem] flex-1 lg:min-h-0 lg:flex-[1.1]">
             {question && (
               <CoverArt
                 src={question.track.album.cover}

@@ -596,6 +596,92 @@ describe('audioEngine.stop / stopAll', () => {
   });
 });
 
+describe('cache de previews', () => {
+  function okBlob() {
+    return { ok: true, blob: async () => new Blob(['a']) };
+  }
+
+  function installUrl() {
+    const create = vi.fn(() => `blob:${create.mock.calls.length}`);
+    const revoke = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: create });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: revoke });
+    return { create, revoke };
+  }
+
+  it('ignora url relativa, resposta ruim e falha de rede', async () => {
+    const { audioEngine } = await setup();
+    const bad = audioEngine.preload('http://cdn/no.mp3');
+    audioEngine.preload('relativo');
+    await Promise.resolve();
+    expect(bad.src).toBe('http://cdn/no.mp3');
+
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('net'); }));
+    const broken = audioEngine.preload('http://cdn/down.mp3');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(broken.src).toBe('http://cdn/down.mp3');
+  });
+
+  it('nao baixa quando o navegador nao cria blob', async () => {
+    const { audioEngine } = await setup();
+    const saved = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: undefined });
+    vi.stubGlobal('fetch', vi.fn(async () => okBlob()));
+    const el = audioEngine.preload('http://cdn/plain.mp3');
+    await Promise.resolve();
+    expect(el.src).toBe('http://cdn/plain.mp3');
+    expect(fetch).not.toHaveBeenCalled();
+    if (saved) Object.defineProperty(URL, 'createObjectURL', saved);
+  });
+
+  it('troca o src pausado, ignora o que esta tocando e reaproveita o blob', async () => {
+    const { audioEngine, audio } = await setup();
+    const { create } = installUrl();
+    let release: (value: ReturnType<typeof okBlob>) => void = () => undefined;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<ReturnType<typeof okBlob>>((resolve) => { release = resolve; })));
+
+    const live = audioEngine.preload('http://cdn/live.mp3');
+    audio.instances[0].paused = false;
+    audioEngine.preload('http://cdn/live.mp3');
+    release(okBlob());
+    await vi.waitFor(() => expect(create).toHaveBeenCalledTimes(1));
+    expect(live.src).toBe('http://cdn/live.mp3');
+
+    vi.stubGlobal('fetch', vi.fn(async () => okBlob()));
+    const paused = audioEngine.preload('http://cdn/paused.mp3');
+    await vi.waitFor(() => expect(paused.src).toMatch(/^blob:/));
+    const again = audioEngine.preload('http://cdn/paused.mp3');
+    expect(again).toBe(paused);
+
+    audio.instances[0].paused = true;
+    for (let index = 0; index < 10; index += 1) audioEngine.preload(`slot-${index}`);
+    const reused = audioEngine.preload('http://cdn/paused.mp3');
+    expect(reused.src).toMatch(/^blob:/);
+    expect(reused).not.toBe(paused);
+  });
+
+  it('guarda no maximo 8 e nao apaga o blob que ainda esta tocando', async () => {
+    const { audioEngine, audio } = await setup();
+    const { revoke } = installUrl();
+    vi.stubGlobal('fetch', vi.fn(async () => okBlob()));
+    for (let index = 0; index < 8; index += 1) {
+      audioEngine.preload(`http://cdn/keep-${index}.mp3`);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    audio.instances[0].paused = false;
+    audioEngine.preload('http://cdn/ninth.mp3');
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(revoke).not.toHaveBeenCalled();
+
+    audio.instances[0].paused = true;
+    audioEngine.preload('http://cdn/tenth.mp3');
+    await vi.waitFor(() => expect(revoke).toHaveBeenCalled());
+  });
+});
+
 describe('FakeAudioElement (sanidade do helper)', () => {
   it('registra seeks e expõe asElement', () => {
     const el = new FakeAudioElement();

@@ -2,6 +2,7 @@ import { act, render } from '@testing-library/react';
 import AudioVisualizer from '../../../src/components/game/AudioVisualizer';
 import { audioEngine } from '../../../src/audio/audioEngine';
 import { setReducedMotion } from '../../mocks/motionState';
+import { setLiteOverride } from '../../../src/audio/liteMode';
 import { createRafQueue, createRecordingContext } from '../../helpers/g8-render';
 
 const BARS = 36;
@@ -169,6 +170,13 @@ describe('AudioVisualizer', () => {
     raf.step();
     expect(analyser.getByteFrequencyData).not.toHaveBeenCalled();
     expect(lastBars()[0][3]).toBe(3);
+  });
+
+  it('no modo leve nao desenha o visualizador', () => {
+    setLiteOverride(true);
+    render(<AudioVisualizer active />);
+    expect(raf.request).not.toHaveBeenCalled();
+    setLiteOverride(null);
   });
 
   it('reduced motion ativo: barras fixas em 0.2 e sem leitura do analisador', () => {

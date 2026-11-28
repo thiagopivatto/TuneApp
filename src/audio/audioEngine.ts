@@ -8,6 +8,7 @@ interface GraphNodes {
 type ReadyResult = 'ready' | 'error' | 'timeout';
 
 const MAX_POOL = 10;
+const MAX_BLOBS = 8;
 const PREPARE_TIMEOUT_MS = 5000;
 const PLAY_TIMEOUT_MS = 4000;
 
@@ -23,6 +24,9 @@ class AudioEngine {
   private pool = new Map<string, HTMLAudioElement>();
   private nodes = new WeakMap<HTMLAudioElement, GraphNodes>();
   private fadeTimers = new WeakMap<HTMLAudioElement, ReturnType<typeof setTimeout>>();
+  private blobs = new Map<string, string>();
+  private blobOrder: string[] = [];
+  private blobPending = new Set<string>();
   private analyser: AnalyserNode | null = null;
   private master: GainNode | null = null;
   private level = 0.7;
@@ -45,12 +49,14 @@ class AudioEngine {
       // Atualiza a ordem para manter o elemento recente no pool.
       this.pool.delete(url);
       this.pool.set(url, existing);
+      void this.remember(url);
       return existing;
     }
 
-    const audio = this.createElement(url, true);
+    const audio = this.createElement(this.cachedSrc(url), true);
     this.pool.set(url, audio);
     this.evict();
+    void this.remember(url);
     return audio;
   }
 
@@ -154,6 +160,43 @@ class AudioEngine {
 
   stopAll(): void {
     this.pool.forEach((audio) => this.stop(audio, 0));
+  }
+
+  private cachedSrc(url: string): string {
+    return this.blobs.get(url) ?? url;
+  }
+
+  /** Baixa o preview uma vez e reaproveita até 8 blobs. Falha de rede não interrompe o jogo. */
+  private async remember(url: string): Promise<void> {
+    if (!/^https?:\/\//i.test(url)) return;
+    if (this.blobs.has(url) || this.blobPending.has(url)) return;
+    if (typeof URL.createObjectURL !== 'function') return;
+    this.blobPending.add(url);
+    try {
+      const response = await fetch(url);
+      if (!response.ok) return;
+      const objectUrl = URL.createObjectURL(await response.blob());
+      this.blobs.set(url, objectUrl);
+      this.blobOrder.push(url);
+      const audio = this.pool.get(url);
+      if (audio?.paused) {
+        audio.src = objectUrl;
+        audio.load();
+      }
+      while (this.blobOrder.length > MAX_BLOBS) {
+        const oldest = this.blobOrder[0];
+        const playing = this.pool.get(oldest);
+        if (playing && !playing.paused) break;
+        this.blobOrder.shift();
+        const gone = this.blobs.get(oldest) ?? '';
+        this.blobs.delete(oldest);
+        URL.revokeObjectURL(gone);
+      }
+    } catch {
+      // Sem cache: o elemento continua na URL original.
+    } finally {
+      this.blobPending.delete(url);
+    }
   }
 
   private createElement(url: string, withCors: boolean): HTMLAudioElement {

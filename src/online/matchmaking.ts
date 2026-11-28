@@ -159,6 +159,15 @@ export async function createRoom(params: {
 
 export async function setPlayerReady(matchId: string, actorKey: string, ready: boolean): Promise<void> {
   if (!supabase) return;
+  const { error } = await supabase.rpc('set_player_ready', {
+    p_match_id: matchId,
+    p_actor_key: actorKey,
+    p_ready: ready,
+  });
+  const missing =
+    error?.code === 'PGRST202' ||
+    /could not find the function public\.set_player_ready/i.test(error?.message ?? '');
+  if (!missing) return;
   await supabase.from('match_players').update({ ready }).eq('match_id', matchId).eq('actor_key', actorKey);
 }
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { audioEngine } from '../audio/audioEngine';
+import { tracksToWarm } from '../audio/liteMode';
 import { Question, TrackDetails } from '../types/game';
 import {
   OnlineMatch,
@@ -80,8 +81,9 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
       setPlayers(bundle.players);
       setRounds(bundle.rounds);
       setRoundIndex(bundle.match.currentRound ?? 0);
-      bundle.rounds.slice(0, 3).forEach((r) => audioEngine.preload(r.previewUrl));
-      if (bundle.rounds[0]) void audioEngine.warm(bundle.rounds[0].previewUrl);
+      const previews = tracksToWarm(bundle.rounds.slice(0, 3).map((r) => r.previewUrl));
+      previews.forEach((url) => audioEngine.preload(url));
+      if (previews[0]) void audioEngine.warm(previews[0]);
       setPhase('countdown');
     });
 
@@ -253,7 +255,9 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
     setAudioStatus('loading');
     setBuffering(false);
 
-    rounds.slice(roundIndex + 1, roundIndex + 3).forEach((r) => audioEngine.preload(r.previewUrl));
+    tracksToWarm(rounds.slice(roundIndex + 1, roundIndex + 3).map((r) => r.previewUrl)).forEach((url) =>
+      audioEngine.preload(url)
+    );
 
     let cancelled = false;
     let clockId: ReturnType<typeof setInterval> | null = null;

@@ -463,7 +463,7 @@ export default function OnlineLobby({
       </Card>
 
       {/* Corpo: jogadores + votacao (rola por dentro; no desktop cada painel rola sozinho) */}
-      <div className="flex-1 min-h-0 scroll-y lg:overflow-hidden grid grid-cols-1 lg:grid-cols-2 lg:grid-rows-1 gap-3 content-start">
+      <div className="grid min-h-0 flex-1 grid-cols-1 content-start gap-3 scroll-y lg:grid-cols-2 lg:grid-rows-1 lg:[@media(min-height:640px)]:overflow-hidden">
         <Card tone="paper" className="!p-3 flex flex-col gap-2 lg:min-h-0">
           <div className="shrink-0 flex items-center justify-between gap-2">
             <h3 className="font-display text-lg font-bold">

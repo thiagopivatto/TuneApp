@@ -31,6 +31,7 @@ import {
   finalizeOnlineMatch,
   joinRoom,
   leaveQueue,
+  setPlayerReady,
   pickWinningTheme,
   seedOnlineMatchRounds,
   submitOnlineRoundAnswer,
@@ -233,6 +234,36 @@ describe('createRoom', () => {
   it('lanca ROOM_CREATE_FAILED quando nao ha dado nem erro', async () => {
     fake.rpcHandlers.create_private_room = { data: null, error: null };
     await expect(createRoom(params)).rejects.toThrow('ROOM_CREATE_FAILED');
+  });
+});
+
+describe('setPlayerReady', () => {
+  it('marca pronto pela funcao do banco', async () => {
+    fake.rpcHandlers.set_player_ready = { data: null, error: null };
+    await setPlayerReady('m1', 'guest_1', true);
+    expect(fake.rpc).toHaveBeenCalledWith('set_player_ready', {
+      p_match_id: 'm1',
+      p_actor_key: 'guest_1',
+      p_ready: true,
+    });
+    expect(fake.queries.some((query) => query.table === 'match_players')).toBe(false);
+  });
+
+  it('volta para a tabela quando a funcao ainda nao existe', async () => {
+    fake.rpcHandlers.set_player_ready = {
+      data: null,
+      error: { message: 'Could not find the function public.set_player_ready' },
+    };
+    await setPlayerReady('m1', 'guest_1', false);
+    const players = fake.queries.find((query) => query.table === 'match_players');
+    expect(players?.calls).toContainEqual({ method: 'update', args: [{ ready: false }] });
+    expect(players?.calls).toContainEqual({ method: 'eq', args: ['actor_key', 'guest_1'] });
+  });
+
+  it('nao escreve na tabela quando o erro e outro', async () => {
+    fake.rpcHandlers.set_player_ready = { data: null, error: { message: 'limite' } };
+    await setPlayerReady('m1', 'guest_1', true);
+    expect(fake.queries.some((query) => query.table === 'match_players')).toBe(false);
   });
 });
 

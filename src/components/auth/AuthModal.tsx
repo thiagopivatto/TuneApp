@@ -1,7 +1,9 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { Source } from '../../types/game';
 import { Button, Modal } from '../ui';
+import SignupTaste from './SignupTaste';
 
 const INPUT =
   'h-10 w-full px-3 rounded-2xl border-[3px] border-ink bg-white text-ink text-sm font-semibold placeholder:text-ink/40 focus:outline-none focus:ring-4 focus:ring-candy-blue/60';
@@ -15,9 +17,11 @@ export default function AuthModal() {
     closeAuthModal,
     isConfigured,
     guest,
+    taste,
     signUpQuick,
     signInPassword,
     continueAsGuest,
+    updateTaste,
   } = useAuth();
   const { t } = useLanguage();
 
@@ -29,6 +33,10 @@ export default function AuthModal() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [tasteStep, setTasteStep] = useState<'account' | 'styles' | 'bands'>('account');
+  const [pickedGenres, setPickedGenres] = useState<Source[]>([]);
+  const [pickedArtists, setPickedArtists] = useState<Source[]>([]);
+  const [savingTaste, setSavingTaste] = useState(false);
 
   useEffect(() => {
     if (!authModalOpen) return;
@@ -36,6 +44,9 @@ export default function AuthModal() {
     setGuestNick(guest.displayName);
     setError(null);
     setNotice(null);
+    setTasteStep('account');
+    setPickedGenres([]);
+    setPickedArtists([]);
   }, [authModalOpen, authModalTab, guest.displayName]);
 
   const describeError = (err: unknown): string => {
@@ -54,6 +65,7 @@ export default function AuthModal() {
     try {
       if (emailTab === 'signup') {
         const outcome = await signUpQuick({ username, email, password });
+        setTasteStep('styles');
         if (outcome.needsConfirmation) setNotice(t('authConfirmEmailSent'));
       } else {
         await signInPassword({ email, password });
@@ -67,8 +79,31 @@ export default function AuthModal() {
 
   const guestName = guestNick.trim().length >= 2 ? guestNick.trim() : guest.displayName;
 
+  const saveTaste = async () => {
+    setSavingTaste(true);
+    setError(null);
+    try {
+      await updateTaste({
+        ...taste,
+        favoriteGenres: pickedGenres,
+        favoriteArtists: pickedArtists.slice(0, 24),
+      });
+      closeAuthModal();
+    } catch (err) {
+      setError(describeError(err));
+    } finally {
+      setSavingTaste(false);
+    }
+  };
+
   return (
-    <Modal open={authModalOpen} onClose={closeAuthModal} title={t('authTitle')} closeLabel={t('cancel')} size="sm">
+    <Modal
+      open={authModalOpen}
+      onClose={closeAuthModal}
+      title={t('authTitle')}
+      closeLabel={t('cancel')}
+      size={tasteStep === 'account' ? 'sm' : 'lg'}
+    >
       <div className="flex flex-col gap-3">
         {authModalReason && (
           <div className="px-3 py-2 rounded-2xl border-[3px] border-ink bg-candy-yellow text-sm font-bold">
@@ -82,6 +117,19 @@ export default function AuthModal() {
           </div>
         )}
 
+        {tasteStep !== 'account' ? (
+          <SignupTaste
+            step={tasteStep}
+            genres={pickedGenres}
+            artists={pickedArtists}
+            onGenres={setPickedGenres}
+            onArtists={setPickedArtists}
+            onNext={() => setTasteStep('bands')}
+            onBack={() => setTasteStep('styles')}
+            onDone={() => void saveTaste()}
+            busy={savingTaste}
+          />
+        ) : (
         <form onSubmit={handleEmailSubmit} className="flex flex-col gap-2">
             <div className="grid grid-cols-2 gap-2" role="tablist">
               {(
@@ -149,21 +197,26 @@ export default function AuthModal() {
               {busy ? '...' : emailTab === 'signup' ? t('authCreateAccountBtn') : t('authSignInBtn')}
             </Button>
           </form>
+        )}
 
-        <label className="flex flex-col gap-1 text-xs font-bold uppercase tracking-wide">
-          {t('authGuestNickLabel')}
-          <input
-            minLength={2}
-            maxLength={20}
-            value={guestNick}
-            onChange={(event) => setGuestNick(event.target.value)}
-            placeholder={t('authGuestNickPlaceholder')}
-            className={`${INPUT} normal-case tracking-normal`}
-          />
-        </label>
-        <Button variant="light" size="sm" block onClick={() => continueAsGuest(guestNick)}>
-          {t('authPlayNowGuest', { name: guestName })}
-        </Button>
+        {tasteStep === 'account' && (
+          <>
+            <label className="flex flex-col gap-1 text-xs font-bold uppercase tracking-wide">
+              {t('authGuestNickLabel')}
+              <input
+                minLength={2}
+                maxLength={20}
+                value={guestNick}
+                onChange={(event) => setGuestNick(event.target.value)}
+                placeholder={t('authGuestNickPlaceholder')}
+                className={`${INPUT} normal-case tracking-normal`}
+              />
+            </label>
+            <Button variant="light" size="sm" block onClick={() => continueAsGuest(guestNick)}>
+              {t('authPlayNowGuest', { name: guestName })}
+            </Button>
+          </>
+        )}
 
         {notice && (
           <div role="status" className="px-3 py-2 rounded-2xl border-[3px] border-ink bg-candy-mint text-sm font-bold">

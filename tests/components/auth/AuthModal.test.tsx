@@ -7,9 +7,34 @@ import { translations } from '../../../src/i18n/translations';
 import { AuthValue, makeAuth } from '../../helpers/g6-auth';
 
 const holder = vi.hoisted(() => ({ auth: null as unknown }));
+const music = vi.hoisted(() => ({
+  searchArtists: vi.fn(async (query: string) => {
+    if (query === 'fail' || query === 'Jazz') throw new Error('no');
+    const extra =
+      query === 'Rock'
+        ? [
+            { id: 'dup', type: 'artist' as const, name: 'Band A', image: undefined },
+            { id: 'blank', type: 'artist' as const, name: '  ', image: undefined },
+          ]
+        : [];
+    return [
+      ...extra,
+      ...Array.from({ length: 6 }, (_, index) => ({
+        id: `${query}-${index}`,
+        type: 'artist' as const,
+        name: index === 0 ? 'Band A' : `${query} ${index}`,
+        image: index % 2 === 0 ? 'http://img' : undefined,
+      })),
+    ];
+  }),
+}));
 
 vi.mock('../../../src/context/AuthContext', () => ({
   useAuth: () => holder.auth,
+}));
+
+vi.mock('../../../src/services/music', () => ({
+  searchArtists: (query: string) => music.searchArtists(query),
 }));
 
 const T = translations.pt;
@@ -34,6 +59,12 @@ function ui() {
       <AuthModal />
     </LanguageProvider>
   );
+}
+
+function chip(label: string) {
+  const found = screen.getAllByRole('button').find((element) => element.textContent?.replace(/\s+/g, ' ').trim().endsWith(label) && element.textContent?.replace(/\s+/g, ' ').trim().split(' ').pop() === label);
+  if (!found) throw new Error(label);
+  return found;
 }
 
 function renderModal(overrides: Partial<AuthValue> = {}) {
@@ -236,7 +267,8 @@ describe('AuthModal: criar conta', () => {
     expect(screen.getByRole('button', { name: '...' })).toBeDisabled();
 
     await act(async () => d.resolve({ needsConfirmation: false }));
-    expect(screen.getByRole('button', { name: T.authCreateAccountBtn })).toBeEnabled();
+    expect(screen.getByRole('heading', { name: T.tasteStylesTitle })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: T.tasteStylesNext })).toBeDisabled();
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
@@ -322,6 +354,83 @@ describe('AuthModal: fechamento', () => {
 
     await user.keyboard('{Escape}');
     expect(auth.closeAuthModal).toHaveBeenCalledTimes(3);
+  });
+
+  it('pede estilos e pelo menos 5 bandas antes de gravar o gosto', async () => {
+    const user = userEvent.setup();
+    const { auth } = renderModal({ signUpQuick: vi.fn(async () => ({ needsConfirmation: false })) });
+    await fillSignup(user);
+    await user.click(screen.getByRole('button', { name: T.authCreateAccountBtn }));
+    const rock = () => chip('Rock');
+    await user.click(rock());
+    expect(screen.getByRole('button', { name: T.tasteStylesNext })).toBeEnabled();
+    await user.click(rock());
+    expect(screen.getByRole('button', { name: T.tasteStylesNext })).toBeDisabled();
+    await user.click(rock());
+    await user.click(screen.getByRole('button', { name: T.tasteStylesNext }));
+
+    expect(screen.getByRole('button', { name: T.tasteBandsDone })).toBeDisabled();
+    const band = await screen.findByRole('button', { name: 'Band A' });
+    await user.click(band);
+    await user.click(band);
+    await user.click(band);
+    for (let index = 1; index <= 3; index += 1) {
+      await user.click(screen.getByRole('button', { name: `Rock ${index}` }));
+    }
+    expect(screen.getByRole('button', { name: T.tasteBandsDone })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Rock 4' }));
+    expect(screen.getByRole('button', { name: T.tasteBandsDone })).toBeEnabled();
+
+    const search = screen.getByLabelText(T.tasteBandsSearch);
+    await user.type(search, 'x');
+    await user.click(screen.getByRole('button', { name: T.tasteBandsSearch }));
+    await user.clear(search);
+    await user.type(search, 'fail');
+    await user.click(screen.getByRole('button', { name: T.tasteBandsSearch }));
+    await user.clear(search);
+    await user.type(search, 'Metal');
+    await user.click(screen.getByRole('button', { name: T.tasteBandsSearch }));
+    expect(await screen.findByRole('button', { name: 'Metal 1' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: T.tasteBandsDone }));
+    expect(auth.updateTaste).toHaveBeenCalledWith(
+      expect.objectContaining({
+        favoriteGenres: [expect.objectContaining({ type: 'genre', name: 'Rock' })],
+        favoriteArtists: expect.arrayContaining([expect.objectContaining({ name: 'Band A' })]),
+      })
+    );
+    expect(auth.closeAuthModal).toHaveBeenCalled();
+  });
+
+  it('mostra a lista vazia quando o estilo nao traz bandas', async () => {
+    const user = userEvent.setup();
+    renderModal({ signUpQuick: vi.fn(async () => ({ needsConfirmation: false })) });
+    await fillSignup(user);
+    await user.click(screen.getByRole('button', { name: T.authCreateAccountBtn }));
+    await user.click(chip('Jazz'));
+    await user.click(screen.getByRole('button', { name: T.tasteStylesNext }));
+    expect(await screen.findByText(T.tasteBandsEmpty)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: T.tasteBack }));
+    expect(screen.getByRole('heading', { name: T.tasteStylesTitle })).toBeInTheDocument();
+  });
+
+  it('mostra o erro se gravar o gosto falhar', async () => {
+    const user = userEvent.setup();
+    renderModal({
+      signUpQuick: vi.fn(async () => ({ needsConfirmation: false })),
+      updateTaste: vi.fn(async () => {
+        throw new Error('USERNAME_TAKEN');
+      }),
+    });
+    await fillSignup(user);
+    await user.click(screen.getByRole('button', { name: T.authCreateAccountBtn }));
+    await user.click(chip('Rock'));
+    await user.click(screen.getByRole('button', { name: T.tasteStylesNext }));
+    await user.click(await screen.findByRole('button', { name: 'Band A' }));
+    for (let index = 1; index <= 4; index += 1) {
+      await user.click(screen.getByRole('button', { name: `Rock ${index}` }));
+    }
+    await user.click(screen.getByRole('button', { name: T.tasteBandsDone }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(T.authUsernameTaken);
   });
 
   it('clicar dentro do dialogo ou apertar outra tecla nao fecha', async () => {

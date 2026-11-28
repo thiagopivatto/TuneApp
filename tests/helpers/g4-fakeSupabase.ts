@@ -65,6 +65,7 @@ export class FakeQuery {
   }
 
   select = (...args: unknown[]) => this.record('select', args);
+  update = (...args: unknown[]) => this.record('update', args);
   eq = (...args: unknown[]) => this.record('eq', args);
   in = (...args: unknown[]) => {
     this.record('in', args);

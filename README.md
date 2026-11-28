@@ -82,7 +82,14 @@ Sem configurar o `.env.local`, o TuneApp já abre normalmente no **Modo Anônimo
    - **Redirect URLs**: todos os domínios do Vercel (`https://seu-app.vercel.app/**`, previews etc.) e `http://localhost:5173/**`.
 
    O login social pede apenas os escopos básicos (perfil/e-mail). As permissões de música (YouTube/Spotify) só são pedidas quando você conecta a plataforma no Perfil. Se o provedor devolver um erro, o app mostra o motivo na tela. Cadastro por e-mail: se *Authentication → Providers → Email → Confirm email* estiver ligado, o jogador precisa confirmar o e-mail antes de entrar (o app avisa).
-6. *(Opcional — Edge Functions)* Para isolar no servidor a geração de faixas e o parser de links externos:
+6. **Deploy na Vercel** (`https://tune-app-virid.vercel.app`). O Vite grava `VITE_*` no JavaScript no momento do build. O `.env.local` não vai para o deploy. Sem as variáveis no projeto da Vercel, o site publicado abre só o modo anônimo e o login mostra que online e nuvem estão indisponíveis.
+   - Abra [vercel.com](https://vercel.com) e entre no projeto **tune-app** (o nome fica na lista de projetos, não dentro de um deployment).
+   - No topo da página do projeto, clique em **Settings**. No menu da esquerda, **Environment Variables**. Se esse menu não aparecer, a conta precisa ser dona do projeto ou membro do time.
+   - Crie `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` para o ambiente **Production**, com os mesmos valores do `.env.local`. Não commite o `.env.local` nem a chave `service_role`.
+   - Volte em **Deployments**, abra o menu do último deploy e escolha **Redeploy** (ou faça um push). Reiniciar sem rebuild não basta: o bundle antigo saiu sem as variáveis.
+   - No Supabase, em **Authentication → URL Configuration**, coloque `https://tune-app-virid.vercel.app` na **Site URL** e em **Redirect URLs** (`https://tune-app-virid.vercel.app/**`), junto com `http://localhost:5173/**`.
+   - No SQL Editor, rode também [`supabase/migrations/003_online_tabs.sql`](supabase/migrations/003_online_tabs.sql) e [`supabase/migrations/004_guest_rooms.sql`](supabase/migrations/004_guest_rooms.sql). Sem o 004, o visitante pode não conseguir criar sala casual nem sala com amigos.
+7. *(Opcional — Edge Functions)* Para isolar no servidor a geração de faixas e o parser de links externos:
    ```bash
    npx supabase functions deploy match-create
    npx supabase functions deploy music-sync

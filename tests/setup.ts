@@ -49,6 +49,7 @@ class IntersectionObserverStub {
 defineWindowProp('IntersectionObserver', IntersectionObserverStub);
 
 window.scrollTo = (() => undefined) as typeof window.scrollTo;
+Object.defineProperty(navigator, 'hardwareConcurrency', { configurable: true, get: () => 8 });
 Element.prototype.scrollIntoView = () => undefined;
 
 // <audio>/<video>: jsdom nao implementa reproducao.

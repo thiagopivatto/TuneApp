@@ -103,6 +103,7 @@ export default function OnlineMenu({
 
         {tab === 'casual' && (
           <>
+            <p className="text-sm font-semibold leading-snug text-white/90">{t('guestOnlineOk')}</p>
             <Button variant="primary" size="md" block disabled={isLoading} onClick={() => onAction('create_casual')}>
               {isLoading ? <LoadingSpinner size="small" /> : t('homeCreateRoom')}
             </Button>
@@ -187,6 +188,7 @@ export default function OnlineMenu({
 
         {tab === 'friends' && (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <p className="text-sm font-semibold leading-snug text-white/90 sm:col-span-2">{t('guestOnlineOk')}</p>
             <Card tone="white" className="flex flex-col gap-2 !p-3">
               <h2 className="font-display text-base font-bold leading-tight">{t('homeCreateRoom')}</h2>
               <Button variant="primary" size="md" block disabled={isLoading} onClick={() => onAction('create_room')}>

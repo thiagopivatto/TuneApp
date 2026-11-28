@@ -182,6 +182,10 @@ export function removeAudioContext(): void {
 
 /** Recarrega os modulos de audio (estado interno limpo) e devolve as APIs. */
 export async function loadAudioModules() {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => ({ ok: false, blob: async () => new Blob() }))
+  );
   vi.resetModules();
   const engine = await import('../../src/audio/audioEngine');
   const context = await import('../../src/audio/context');

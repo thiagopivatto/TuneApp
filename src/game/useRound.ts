@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../audio/audioEngine';
+import { tracksToWarm } from '../audio/liteMode';
 import { GameMode, Question } from '../types/game';
 import { GamePhase } from './gameReducer';
 import { getSnippetStageIndex, isSnippetAudible } from './rules';
@@ -198,7 +199,7 @@ export function useRound(args: RoundArgs) {
     setStageIndex(0);
     setTimeLeftMs(baseLimit);
     setStatus('preparing');
-    const upcoming = argsRef.current.nextUrls.filter(Boolean);
+    const upcoming = tracksToWarm(argsRef.current.nextUrls);
     upcoming.forEach((url) => audioEngine.preload(url));
     if (upcoming[0]) void audioEngine.warm(upcoming[0]);
 

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { audioEngine } from '../audio/audioEngine';
+import { isLiteDevice } from '../audio/liteMode';
 
 /**
  * Fundo animado com orbes de gradiente. Alem de flutuar, o brilho reage aos graves da
@@ -11,7 +12,7 @@ export default function Background() {
   const reduceMotion = useReducedMotion();
 
   useEffect(() => {
-    if (reduceMotion) return;
+    if (reduceMotion || isLiteDevice()) return;
     const root = document.documentElement;
     let raf = 0;
     let level = 0;
