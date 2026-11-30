@@ -11,9 +11,11 @@ import {
   seedOnlineMatchRounds,
   setPlayerReady,
   submitThemeVote,
+  updateLobbyMatch,
+  type OnlineSeedOptions,
 } from '../../online/matchmaking';
-import MusicPicker from '../home/MusicPicker';
-import type { StoredPrefs } from '../home/prefs';
+import SetupWizard from '../home/SetupWizard';
+import { loadPrefs, type StoredPrefs } from '../home/prefs';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import UserStanding from '../game/UserStanding';
@@ -35,19 +37,14 @@ interface Props {
   onInspectProfile: (userId: string) => void;
 }
 
-interface QuickChatMsg {
-  id: string;
-  sender: string;
-  textKey: TranslationKey;
-}
-
 interface ChatLine {
   id: string;
   sender: string;
   text: string;
 }
 
-const QUICK_CHAT_KEYS: TranslationKey[] = ['qcGoodLuck', 'qcNiceTaste', 'qcReady', 'qcLetsGo'];
+/** Modos que a sala aceita (o servidor confere a mesma lista). */
+const ROOM_MODES: GameMode[] = ['classic', 'artist', 'year', 'marathon'];
 
 export default function OnlineLobby({
   mode,
@@ -73,12 +70,15 @@ export default function OnlineLobby({
   const [myVote, setMyVote] = useState<number | null>(null);
   const [starting, setStarting] = useState(false);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
-  const [quickChats, setQuickChats] = useState<QuickChatMsg[]>([]);
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [draft, setDraft] = useState('');
   const [readyOverride, setReadyOverride] = useState<Record<string, boolean>>({});
   const [chosenSource, setChosenSource] = useState<Source | null>(preferredSource);
   const [picking, setPicking] = useState(false);
+  const [editPrefs, setEditPrefs] = useState<StoredPrefs | null>(null);
+  const [saving, setSaving] = useState(false);
+  /** Ajustes do anfitrião que valem online (alternativas); só mudam ao alterar a partida. */
+  const [lobbyExtras, setLobbyExtras] = useState<{ choices: 3 | 4 | 5 }>({ choices: 4 });
   const [error, setError] = useState<string | null>(null);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
@@ -142,9 +142,9 @@ export default function OnlineLobby({
       .on('broadcast', { event: 'refresh' }, () => {
         void reloadBundle(matchId);
       })
-      .on('broadcast', { event: 'quick_chat' }, ({ payload }) => {
-        const msg = payload as QuickChatMsg;
-        setQuickChats((prev) => [...prev.slice(-3), msg]);
+      .on('broadcast', { event: 'lobby_reset' }, () => {
+        // O anfitrião mudou a partida: quem estava pronto precisa confirmar de novo.
+        setReadyOverride({});
       })
       .on('broadcast', { event: 'chat' }, ({ payload }) => {
         const msg = payload as ChatLine;
@@ -178,13 +178,21 @@ export default function OnlineLobby({
 
   const triggerSeedMatch = useCallback(async () => {
     if (!match || seededRef.current) return;
+    // Uma sala com um jogador só não começa (o servidor também recusa).
+    if (match.status === 'lobby' && players.length < 2) return;
     seededRef.current = true;
     setStarting(true);
     try {
       const winner = match.isRanked
         ? { id: '0', type: 'chart' as const, name: 'Top Hits', emoji: '🔝' }
         : chosenSource ?? preferredSource ?? pickWinningTheme(match);
-      if (auth.taste) {
+      const extras: OnlineSeedOptions = {};
+      if (match.playlist === 'private' && !match.isRanked) {
+        if (lobbyExtras.choices !== 4) extras.choices = lobbyExtras.choices;
+      }
+      if (Object.keys(extras).length > 0) {
+        await seedOnlineMatchRounds(match, winner, auth.taste ?? undefined, extras);
+      } else if (auth.taste) {
         await seedOnlineMatchRounds(match, winner, auth.taste);
       } else {
         await seedOnlineMatchRounds(match, winner);
@@ -196,7 +204,7 @@ export default function OnlineLobby({
       setStarting(false);
       setError(err instanceof Error ? err.message : t('startGameError'));
     }
-  }, [match, chosenSource, preferredSource, onMatchPlaying, t, auth.taste]);
+  }, [match, players.length, chosenSource, preferredSource, lobbyExtras, onMatchPlaying, t, auth.taste]);
 
   /* Contagem regressiva automatica de votacao quando a partida veio do Matchmaking */
   useEffect(() => {
@@ -249,17 +257,6 @@ export default function OnlineLobby({
     });
   };
 
-  const handleQuickChat = async (textKey: TranslationKey) => {
-    if (!channelRef.current) return;
-    const msg: QuickChatMsg = {
-      id: `${Date.now()}_${Math.random()}`,
-      sender: auth.displayName,
-      textKey,
-    };
-    setQuickChats((prev) => [...prev.slice(-3), msg]);
-    await channelRef.current.send({ type: 'broadcast', event: 'quick_chat', payload: msg });
-  };
-
   const handleCancel = async () => {
     if (!matchId) {
       await leaveQueue(auth.actorKey);
@@ -274,9 +271,21 @@ export default function OnlineLobby({
     setTimeout(() => setCopied(null), 1500);
   };
 
+  const shareRoom = async (url: string) => {
+    const share = navigator.share?.bind(navigator);
+    if (share) {
+      try {
+        await share({ title: t('title'), url });
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      }
+    }
+    copy('link', url);
+  };
+
   /* -------------------- Renderizacao 1: Buscando fila -------------------- */
   if (!matchId || !match) {
-    const mmrRange = 120 + searchSeconds * 15;
     return (
       <div className="h-full min-h-0 flex flex-col items-center justify-center gap-5 px-4 py-4 text-center">
         <div className="relative w-28 h-28 flex items-center justify-center">
@@ -296,7 +305,7 @@ export default function OnlineLobby({
           <Chip tone="blue">{t(`playlist_${queuePlaylist}` as TranslationKey)}</Chip>
           <h2 className="font-display text-3xl font-bold text-white text-outline">{t('searchingMatchTitle')}</h2>
           <p className="text-base font-bold text-white tabular-nums">
-            {searchSeconds}s · {queuePlaylist !== 'casual' ? `±${Math.min(600, mmrRange)} MMR` : t('casualQueueDesc')}
+            {searchSeconds}s · {queuePlaylist !== 'casual' ? t(`mode_${queueMode}` as TranslationKey) : t('casualQueueDesc')}
           </p>
         </div>
 
@@ -319,46 +328,83 @@ export default function OnlineLobby({
   const mineReady = readyOverride[auth.actorKey] ?? players.find((p) => p.actorKey === auth.actorKey)?.ready ?? false;
   const allReady = players.length > 0 && players.every((p) => readyOverride[p.actorKey] ?? p.ready);
 
-  if (picking) {
-    const roomPrefs: StoredPrefs = {
+  const canStart = allReady && players.length >= 2;
+  const shownSource = isPrivate ? match.selectedSource ?? chosenSource ?? preferredSource : chosenSource ?? preferredSource;
+
+  const openEdit = () => {
+    const base = loadPrefs(match.region ?? 'SA');
+    setEditPrefs({
+      ...base,
       arena: 'online',
       onlineQueue: 'private',
-      regions: match.region ? [match.region] : ['SA'],
+      regions: match.region ? [match.region] : base.regions,
       mode: match.mode === 'complete' ? 'classic' : match.mode,
       difficulty: match.difficulty,
       questionsCount: match.questionsCount,
-      marathonSeconds: 90,
-      onlineTab: 'friends',
-      casualMaxPlayers: match.maxPlayers ?? 6,
-      rankedMode: 'classic',
+      casualMaxPlayers: match.maxPlayers ?? base.casualMaxPlayers,
       multiplayer: 'solo',
-      names: ['', ''],
-    };
+      choices: lobbyExtras.choices,
+    });
+    setPicking(true);
+  };
+
+  /** O anfitrião aplica a partida nova: mesmo código, mesmos jogadores; todos confirmam de novo. */
+  const applyEdit = async (source: Source) => {
+    if (!editPrefs || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await updateLobbyMatch({
+        matchId: match.id,
+        actorKey: auth.actorKey,
+        mode: editPrefs.mode === 'complete' ? 'classic' : editPrefs.mode,
+        difficulty: editPrefs.difficulty,
+        questionsCount: editPrefs.questionsCount,
+        source,
+      });
+      setChosenSource(source);
+      setLobbyExtras({ choices: editPrefs.choices });
+      setReadyOverride({});
+      setPicking(false);
+      await channelRef.current?.send({ type: 'broadcast', event: 'lobby_reset', payload: {} });
+      await channelRef.current?.send({ type: 'broadcast', event: 'source_picked', payload: source });
+      await channelRef.current?.send({ type: 'broadcast', event: 'refresh', payload: {} });
+      void reloadBundle(match.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('startGameError'));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (picking && editPrefs) {
     return (
       <div className="flex h-full min-h-0 flex-col gap-2 px-3 py-3">
-        <Button variant="ghost" size="sm" onClick={() => setPicking(false)} className="self-start">
-          ← {t('back')}
-        </Button>
-        <div className="min-h-0 flex-1">
-        <MusicPicker
-          prefs={roomPrefs}
-          onPrefsChange={() => undefined}
-          taste={auth.taste}
-          isLoading={false}
+        <div className="flex shrink-0 items-center justify-between gap-2">
+          <Button variant="ghost" size="sm" onClick={() => setPicking(false)}>
+            ← {t('back')}
+          </Button>
+          <p className="min-w-0 flex-1 text-right text-xs font-bold text-white text-outline">{t('lobbyEditHint')}</p>
+        </div>
+        {error && (
+          <div role="alert" className="shrink-0 rounded-2xl border-[3px] border-ink bg-candy-red px-3 py-2 text-sm font-bold text-white">
+            {error}
+          </div>
+        )}
+        <SetupWizard
           room
-          embedded
-          initialSource={chosenSource}
-          onBack={() => setPicking(false)}
-          onConfirm={(source) => {
-            setChosenSource(source);
-            setPicking(false);
-            void channelRef.current?.send({ type: 'broadcast', event: 'source_picked', payload: source });
-          }}
+          lobbyEdit
+          modes={ROOM_MODES}
+          prefs={editPrefs}
+          onChange={(patch) => setEditPrefs((current) => (current ? { ...current, ...patch } : current))}
+          taste={auth.taste}
+          isLoading={saving}
+          initialSource={shownSource}
+          onStart={(source) => void applyEdit(source)}
           onOpenProfile={() => {
             if (auth.user) onInspectProfile(auth.user.id);
           }}
         />
-        </div>
       </div>
     );
   }
@@ -444,7 +490,7 @@ export default function OnlineLobby({
           <Button
             variant="light"
             size="sm"
-            onClick={() => copy('link', shareUrl)}
+            onClick={() => void shareRoom(shareUrl)}
             className="flex-1 min-w-[7rem] min-h-[44px]"
           >
             {copied === 'link' ? `✓ ${t('lobbyCopied')}` : `🔗 ${t('lobbyCopyLink')}`}
@@ -499,23 +545,30 @@ export default function OnlineLobby({
           </div>
 
           <div className="flex flex-col gap-2 lg:flex-1 lg:min-h-0 lg:scroll-y">
-            {isPrivate && isHost && (
-              <Button variant="blue" size="md" block onClick={() => setPicking(true)}>
-                {t('lobbyPickMusic')}
+            {isPrivate && isHost && match.status === 'lobby' && (
+              <Button variant="blue" size="md" block onClick={openEdit}>
+                {t('lobbyEditMatch')}
               </Button>
             )}
-            {chosenSource || preferredSource ? (
+            {isPrivate && (
+              <div className="flex flex-wrap gap-1.5">
+                <Chip tone="grape">{t(`mode_${match.mode}` as TranslationKey)}</Chip>
+                <Chip tone="white">{t(`diff_${match.difficulty}` as TranslationKey)}</Chip>
+                <Chip tone="white">{match.questionsCount}</Chip>
+              </div>
+            )}
+            {shownSource ? (
               <div className="p-3 rounded-2xl border-[3px] border-ink bg-candy-green flex items-center gap-3">
-                {(chosenSource ?? preferredSource)!.image ? (
-                  <img src={(chosenSource ?? preferredSource)!.image} alt="" className="w-14 h-14 rounded-2xl border-[3px] border-ink object-cover" />
+                {shownSource.image ? (
+                  <img src={shownSource.image} alt="" className="w-14 h-14 rounded-2xl border-[3px] border-ink object-cover" />
                 ) : (
                   <span aria-hidden="true" className="w-14 h-14 flex items-center justify-center text-4xl">
-                    {(chosenSource ?? preferredSource)!.emoji ?? '🎵'}
+                    {shownSource.emoji ?? '🎵'}
                   </span>
                 )}
                 <div className="min-w-0">
                   <div className="text-xs font-extrabold uppercase tracking-wide">{t('selectedSource')}</div>
-                  <div className="font-display text-xl font-bold truncate">{(chosenSource ?? preferredSource)!.name}</div>
+                  <div className="font-display text-xl font-bold truncate">{shownSource.name}</div>
                 </div>
               </div>
             ) : !isPrivate ? (
@@ -567,30 +620,7 @@ export default function OnlineLobby({
           </div>
         )}
 
-        <MatchChatDrawer
-          lines={[
-            ...chat,
-            ...quickChats.map((msg) => ({ id: msg.id, sender: msg.sender, text: t(msg.textKey) })),
-          ]}
-          draft={draft}
-          onDraft={setDraft}
-          onSend={() => void pushChat(draft)}
-          footer={
-            <div role="group" aria-label={t('lobbyQuickChat')} className="flex gap-2 overflow-x-auto">
-              {QUICK_CHAT_KEYS.map((key) => (
-                <Button
-                  key={key}
-                  variant="light"
-                  size="sm"
-                  onClick={() => void handleQuickChat(key)}
-                  className="shrink-0 !rounded-full"
-                >
-                  {t(key)}
-                </Button>
-              ))}
-            </div>
-          }
-        />
+        <MatchChatDrawer lines={chat} draft={draft} onDraft={setDraft} onSend={() => void pushChat(draft)} />
 
         <Button
           variant={mineReady ? 'green' : 'light'}
@@ -605,10 +635,14 @@ export default function OnlineLobby({
         {match.status === 'lobby' &&
           (isHost ? (
             <>
-              <Button variant="green" size="lg" block disabled={starting || !allReady} onClick={() => void triggerSeedMatch()}>
+              <Button variant="green" size="lg" block disabled={starting || !canStart} onClick={() => void triggerSeedMatch()}>
                 {starting ? '...' : t('startOnlineMatchBtn')}
               </Button>
-              {!allReady && <p className="text-center text-xs font-bold text-white">{t('lobbyNeedReady')}</p>}
+              {players.length < 2 ? (
+                <p className="text-center text-xs font-bold text-white">{t('lobbyNeedPlayers')}</p>
+              ) : (
+                !allReady && <p className="text-center text-xs font-bold text-white">{t('lobbyNeedReady')}</p>
+              )}
             </>
           ) : (
             <div className="text-center text-sm font-bold text-white py-1">{t('waitingHostStart')}</div>

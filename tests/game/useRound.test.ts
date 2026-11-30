@@ -172,6 +172,30 @@ describe('useRound: inicio da rodada', () => {
     ]);
   });
 
+  it('sem ajuste toca do inicio, exatamente como sempre (play so com 2 argumentos)', async () => {
+    mount();
+    await flush();
+    expect(engine.play).toHaveBeenCalledTimes(1);
+    expect(engine.play.mock.calls[0]).toEqual([audio, true]);
+  });
+
+  it('com "refrao" a previa comeca depois do inicio, deixando audio para a rodada', async () => {
+    audio.duration = 30;
+    mount({ snippetStart: 'chorus', baseLimitMs: 10_000 });
+    await flush();
+    const [, fromStart, offset] = engine.play.mock.calls[0];
+    expect(fromStart).toBe(true);
+    expect(offset).toBeCloseTo(10.5);
+  });
+
+  it('com "meio" e rodada longa o deslocamento encolhe para o audio nao acabar antes do relogio', async () => {
+    audio.duration = 30;
+    mount({ snippetStart: 'chorus', baseLimitMs: 22_000 });
+    await flush();
+    const offset = (engine.play.mock.calls[0][2] as number | undefined) ?? 0;
+    expect(offset + 22 + 5 + 1).toBeLessThanOrEqual(30);
+  });
+
   it('nao reinicia a rodada ao re-renderizar com a mesma roundKey', async () => {
     const m = mount();
     await flush();

@@ -24,6 +24,9 @@ const EXPECTED_TABLES = [
   'match_rounds_public',
   'match_rounds_secret',
   'match_answers',
+  'direct_messages',
+  'message_reactions',
+  'notifications',
 ];
 
 const EXPECTED_RPCS = [
@@ -293,6 +296,76 @@ describe('migration 002 - game_history', () => {
     expect(allSql.indexOf('create table if not exists public.profiles')).toBeLessThan(
       allSql.indexOf('create table if not exists public.game_history')
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Lobby ao vivo (001 + 008): minimo de 2 jogadores e alteracao da partida so pelo anfitriao
+// ---------------------------------------------------------------------------
+describe('lobby ao vivo - seguranca do servidor', () => {
+  const lobbySql = readText('supabase', 'migrations', '008_lobby_live.sql');
+  const sources: [string, string][] = [
+    ['001', sql],
+    ['008', lobbySql],
+  ];
+
+  function blockOf(source: string, name: string): string {
+    const starts = [...source.matchAll(/create or replace function public\.(\w+)\s*\(/gi)];
+    const index = starts.findIndex((m) => m[1] === name);
+    if (index < 0) throw new Error(`funcao ${name} ausente`);
+    return source.slice(starts[index].index!, starts[index + 1]?.index ?? source.length);
+  }
+
+  it.each(sources)('%s: seed_match_rounds recusa sala com menos de 2 jogadores', (_name, source) => {
+    const block = blockOf(source, 'seed_match_rounds');
+    expect(block).toMatch(/select count\(\*\) from public\.match_players where match_id = p_match_id\) < 2/i);
+    expect(block).toMatch(/raise exception 'NOT_ENOUGH_PLAYERS'/);
+    // A checagem vem depois do "ja semeada" (idempotente) e antes de gravar qualquer rodada.
+    expect(block.indexOf('NOT_ENOUGH_PLAYERS')).toBeLessThan(block.indexOf('insert into public.match_rounds_public'));
+  });
+
+  it.each(sources)('%s: update_lobby_match confere anfitriao, lobby aberto e entradas', (_name, source) => {
+    const block = blockOf(source, 'update_lobby_match');
+    expect(block).toMatch(/security\s+definer/i);
+    expect(block).toMatch(/set\s+search_path\s*=\s*public/i);
+    expect(block).toMatch(/for update/i);
+    expect(block).toMatch(/host_actor_key is distinct from p_actor_key[\s\S]*raise exception 'NOT_HOST'/i);
+    expect(block).toMatch(/status <> 'lobby'[\s\S]*raise exception 'NOT_IN_LOBBY'/i);
+    expect(block).toMatch(/is_ranked[\s\S]*raise exception 'RANKED_LOCKED'/i);
+    expect(block).toMatch(/p_mode not in \('classic', 'artist', 'year', 'marathon'\)/);
+    expect(block).toMatch(/p_difficulty not in \('easy', 'medium', 'hard'\)/);
+    expect(block).toMatch(/p_questions_count < 3 or p_questions_count > 60/);
+    expect(block).toMatch(/pg_column_size\(p_source\) > 4096/);
+  });
+
+  it.each(sources)('%s: update_lobby_match nao apaga jogadores nem mexe em codigo, placar ou MMR', (_name, source) => {
+    const block = blockOf(source, 'update_lobby_match');
+    expect(block).not.toMatch(/delete\s+from/i);
+    expect(block).not.toMatch(/\bcode\b\s*=/i);
+    expect(block).not.toMatch(/\b(score|mmr_after|mmr_before|tier_after)\b\s*=/i);
+    // Unica coisa que muda nos jogadores: quem estava pronto precisa confirmar de novo.
+    const playerUpdates = [...block.matchAll(/update public\.match_players\s+set ([^;]+);/gi)].map((m) => m[1].trim());
+    expect(playerUpdates).toEqual(['ready = false where match_id = p_match_id']);
+  });
+
+  it('update_lobby_match so e liberada para os papeis do app (nunca public) e e chamada pelo cliente', () => {
+    expect(sql).toMatch(
+      /grant execute on function public\.update_lobby_match\(uuid, text, text, text, integer, jsonb\) to anon, authenticated/i
+    );
+    expect(lobbySql).toMatch(
+      /grant execute on function public\.update_lobby_match\(uuid, text, text, text, integer, jsonb\) to anon, authenticated/i
+    );
+    const called = collectMatches(listFiles('src', (f) => /\.tsx?$/.test(f)), /\.rpc\(\s*['"]([a-z_]+)['"]/g);
+    expect(called).toContain('update_lobby_match');
+  });
+
+  it('as duas versoes de update_lobby_match e seed_match_rounds ficam iguais (001 = 008)', () => {
+    const normalize = (text: string) => text.replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').trim();
+    for (const name of ['update_lobby_match', 'seed_match_rounds']) {
+      const a = normalize(blockOf(sql, name)).replace(/ grant execute.*$/i, '');
+      const b = normalize(blockOf(lobbySql, name)).replace(/ grant execute.*$/i, '');
+      expect(b.startsWith(a.slice(0, 200)) || a.startsWith(b.slice(0, 200)), name).toBe(true);
+    }
   });
 });
 

@@ -122,9 +122,8 @@ describe('OnlineMenu', () => {
           },
         },
       });
-      expect(screen.getByText(/612 MMR ·/)).toHaveTextContent(
-        `612 MMR · ${pt.placementProgress.replace('{n}', '10').replace('{total}', '10')}`
-      );
+      expect(screen.getAllByText('612 MMR')).toHaveLength(4);
+      expect(screen.queryByText(new RegExp(pt.placementProgress.split('{')[0]))).toBeNull();
     });
 
     it('autenticado ranqueado: nome completo do rank do 1v1', () => {
@@ -138,8 +137,8 @@ describe('OnlineMenu', () => {
         },
       });
       const name = formatRankFullName(5, 2, (family) => pt[familyLabelKey(family)], pt.divisionShort);
-      expect(screen.getByText(name)).toBeInTheDocument();
-      expect(screen.getByText(/1234 MMR ·/)).toHaveTextContent('1234 MMR · 3W / 1L');
+      expect(screen.getAllByText(name)).toHaveLength(4);
+      expect(screen.getAllByText('1234 MMR')).toHaveLength(4);
     });
 
     it('buscar dispara a fila e a maratona explica o relogio', async () => {

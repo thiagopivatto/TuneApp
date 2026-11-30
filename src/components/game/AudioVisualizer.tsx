@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { audioEngine } from '../../audio/audioEngine';
 import { isLiteDevice } from '../../audio/liteMode';
+import { accentColor, foregroundColor } from '../../themes/store';
 
 interface Props {
   active: boolean;
@@ -80,9 +81,9 @@ export default function AudioVisualizer({ active, className = '' }: Props) {
       const barWidth = gap * 0.62;
       const gradient = ctx.createLinearGradient(0, height, 0, 0);
       // Cores "candy" do design system (rosa na base, amarelo, branco na ponta).
-      gradient.addColorStop(0, '#ff5c9a');
-      gradient.addColorStop(0.55, '#ffd23f');
-      gradient.addColorStop(1, '#ffffff');
+      gradient.addColorStop(0, accentColor('pink'));
+      gradient.addColorStop(0.55, accentColor('yellow'));
+      gradient.addColorStop(1, foregroundColor());
       ctx.fillStyle = gradient;
 
       for (let i = 0; i < BARS; i++) {

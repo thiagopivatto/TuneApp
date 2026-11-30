@@ -50,7 +50,7 @@ describe('audioEngine.preload', () => {
     expect(fake.preload).toBe('auto');
     expect(fake.crossOrigin).toBe('anonymous');
     expect(fake.src).toBe('http://x/a.mp3');
-    expect(fake.volume).toBe(0.7);
+    expect(fake.volume).toBe(1);
     expect(fake.load).toHaveBeenCalledTimes(1);
   });
 
@@ -276,6 +276,18 @@ describe('audioEngine.play', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it('com deslocamento comeca a previa nesse segundo; negativo vira 0', async () => {
+    const { audioEngine, audio } = await setup(null);
+    const el = audioEngine.preload('u');
+    const fake = audio.instances[0];
+
+    await audioEngine.play(el, true, 10.5);
+    expect(fake.currentTime).toBe(10.5);
+
+    await audioEngine.play(el, true, -3);
+    expect(fake.currentTime).toBe(0);
+  });
+
   it('com fromStart=false nao mexe no currentTime', async () => {
     const { audioEngine, audio } = await setup(null);
     const el = audioEngine.preload('u');
@@ -359,7 +371,7 @@ describe('audioEngine grafo Web Audio (connect / analyser)', () => {
     expect(audioEngine.getAnalyser()).toBe(analyser);
     expect(analyser.fftSize).toBe(128);
     expect(analyser.smoothingTimeConstant).toBe(0.8);
-    expect(master.gain.value).toBe(0.7);
+    expect(master.gain.value).toBe(1);
     expect(analyser.connect).toHaveBeenCalledWith(master);
     expect(master.connect).toHaveBeenCalledWith(ctx.destination);
     expect(ctx.sources[0].element).toBe(audio.instances[0]);
@@ -396,7 +408,7 @@ describe('audioEngine grafo Web Audio (connect / analyser)', () => {
 
     expect(sharedCtx().sources).toHaveLength(0);
     expect(audioEngine.getAnalyser()).toBeNull();
-    expect(audio.instances[1].volume).toBe(0.7);
+    expect(audio.instances[1].volume).toBe(1);
   });
 
   it('toca normalmente quando nao existe AudioContext', async () => {
@@ -428,7 +440,7 @@ describe('audioEngine grafo Web Audio (connect / analyser)', () => {
 
     expect(audio.instances[0].play).toHaveBeenCalled();
     // Sem no registrado: o volume segue o nivel do engine.
-    expect(audio.instances[0].volume).toBe(0.7);
+    expect(audio.instances[0].volume).toBe(1);
   });
 });
 
@@ -496,7 +508,7 @@ describe('audioEngine.stop / stopAll', () => {
     audioEngine.stop(el);
 
     expect(fake.pause).toHaveBeenCalledTimes(1);
-    expect(fake.volume).toBe(0.7);
+    expect(fake.volume).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -559,7 +571,7 @@ describe('audioEngine.stop / stopAll', () => {
 
     vi.advanceTimersByTime(20);
     expect(fake.pause).toHaveBeenCalledTimes(1);
-    expect(fake.volume).toBe(0.7);
+    expect(fake.volume).toBe(1);
     expect(vi.getTimerCount()).toBe(0);
   });
 
@@ -591,7 +603,7 @@ describe('audioEngine.stop / stopAll', () => {
 
     audio.instances.forEach((i) => {
       expect(i.pause).toHaveBeenCalledTimes(1);
-      expect(i.volume).toBe(0.7);
+      expect(i.volume).toBe(1);
     });
   });
 });

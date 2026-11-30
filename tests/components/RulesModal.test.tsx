@@ -39,22 +39,12 @@ describe('RulesModal', () => {
     });
   });
 
-  it('aba de extras mostra power-ups e multijogador', async () => {
+  it('aba de extras mostra o multijogador', async () => {
     const user = userEvent.setup();
     renderWithProviders(<RulesModal onClose={vi.fn()} />);
     await user.click(screen.getByRole('tab', { name: 'Extras' }));
-    expect(screen.getByText(en.powerUpsTitle)).toBeInTheDocument();
+    expect(screen.queryByText(en.powerUpsTitle)).not.toBeInTheDocument();
     expect(screen.getByText(en.multiTitle)).toBeInTheDocument();
-    expect(screen.getByText(en.powerUpsRule)).toBeInTheDocument();
-    [
-      [en.puFifty, '(Q)', en.puFiftyDesc],
-      [en.puSkip, '(W)', en.puSkipDesc],
-      [en.puTime, '(E)', en.puTimeDesc],
-      [en.puDouble, '(R)', en.puDoubleDesc],
-    ].forEach(([name, key, desc]) => {
-      const li = screen.getByText(name, { selector: 'b' }).closest('li');
-      expect(li).toHaveTextContent(`${key}: ${desc}`);
-    });
     expect(screen.getByText(`${en.multi_duel}:`, { selector: 'b' }).closest('li')).toHaveTextContent(
       `${en.multi_duel_desc} (${en.duelHint})`
     );

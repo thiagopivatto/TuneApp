@@ -6,18 +6,17 @@ import { loadProgress, loadTrackVote, saveTrackVote, type TrackVote } from '../s
 import PlayerMark from './game/PlayerMark';
 import { useVolume } from '../context/VolumeContext';
 import { audioEngine } from '../audio/audioEngine';
-import { tracksToWarm } from '../audio/liteMode';
+import { isLiteDevice, tracksToWarm } from '../audio/liteMode';
 import { unlockAudio } from '../audio/context';
 import { PowerUpType, QuestionKind, Source } from '../types/game';
 import { createInitialState, gameReducer } from '../game/gameReducer';
 import { useRound } from '../game/useRound';
 import { GameSession, GameSummary, buildSummary } from '../game/summary';
 import { MAX_COMBO_STREAK, COMBO_MULTIPLIERS, levelFromScore } from '../game/scoring';
-import { MAX_COMPLETE_ATTEMPTS, REVEAL_MS } from '../game/rules';
+import { COUNTDOWN_STEP_MS, MAX_COMPLETE_ATTEMPTS, REVEAL_MS } from '../game/rules';
 import { useTrackDetails } from '../game/useTrackDetails';
 import { useAnimatedNumber } from '../game/useCountUp';
 import { isCloseEnough } from '../game/text';
-import { shuffleArray } from '../services/music';
 import {
   playComboSound,
   playCorrectSound,
@@ -33,9 +32,9 @@ import ComboBadge from './game/ComboBadge';
 import Confetti from './game/Confetti';
 import CountdownOverlay from './game/CountdownOverlay';
 import CoverArt from './game/CoverArt';
+import PowerUpBar, { POWER_UP_KEYS } from './game/PowerUpBar';
 import FloatingPoints from './game/FloatingPoints';
 import HudPill from './game/HudPill';
-import PowerUpBar, { POWER_UP_KEYS } from './game/PowerUpBar';
 import QuitButton from './game/QuitButton';
 import QuitDialog from './game/QuitDialog';
 import ReactionToast from './game/ReactionToast';
@@ -53,9 +52,10 @@ interface Props {
 }
 
 const DUEL_KEYS = [
-  ['1', '2', '3', '4'],
-  ['6', '7', '8', '9'],
+  ['1', '2', '3', '4', '5'],
+  ['6', '7', '8', '9', '0'],
 ];
+const SOLO_KEYS = ['1', '2', '3', '4', '5'];
 
 const PROMPT_KEYS: Record<QuestionKind, TranslationKey> = {
   title: 'qTitle',
@@ -146,6 +146,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
     baseLimitMs: state.roundLimitMs,
     bonusMs: state.bonusMs,
     paused: showQuit,
+    snippetStart: settings.snippetStart,
     onTimeout: () => dispatch({ type: 'TIMEOUT' }),
   });
 
@@ -177,12 +178,12 @@ export default function Game({ session, onFinish, onQuit }: Props) {
 
     if (state.countdown > 0) {
       playTickSound(sfx.current.volume, sfx.current.isMuted);
-      const id = setTimeout(() => dispatch({ type: 'COUNTDOWN_TICK' }), 900);
+      const id = setTimeout(() => dispatch({ type: 'COUNTDOWN_TICK' }), COUNTDOWN_STEP_MS);
       return () => clearTimeout(id);
     }
 
     playGoSound(sfx.current.volume, sfx.current.isMuted);
-    const id = setTimeout(() => dispatch({ type: 'START_QUESTIONS' }), 450);
+    const id = setTimeout(() => dispatch({ type: 'START_QUESTIONS' }), COUNTDOWN_STEP_MS);
     return () => clearTimeout(id);
   }, [state.phase, state.countdown]);
 
@@ -362,47 +363,32 @@ export default function Game({ session, onFinish, onQuit }: Props) {
   const activeId = turns ? state.activePlayer : 0;
   const activePlayer = state.players[activeId];
 
-  const powerUpAvailable: Record<PowerUpType, boolean> = {
-    fifty:
-      canAnswer && !duel && question.kind !== 'complete' && state.eliminated.length === 0 && state.answers.length === 0,
-    skip: canAnswer && !duel && state.spares.length > 0 && state.answers.length === 0,
-    time: canAnswer && !duel && state.answers.length === 0,
-    double: canAnswer && !duel && !activePlayer.doubleNext && state.answers.length === 0,
-  };
-
-  const activatePowerUp = useCallback(
+  /* ----------------------- Power-ups e pulo (partida local) --------------- */
+  const applyPowerUp = useCallback(
     (type: PowerUpType) => {
-      if (!powerUpAvailable[type] || activePlayer.powerUps[type] <= 0) return;
-
-      if (type === 'fifty') {
-        const wrong = question.options.filter(
-          (option) => option !== question.correctAnswer && !state.eliminated.includes(option)
-        );
-        const eliminate = shuffleArray(wrong).slice(0, Math.min(2, wrong.length));
-        dispatch({ type: 'POWER_UP', playerId: activeId, powerUp: type, eliminate });
-        return;
-      }
-
-      dispatch({ type: 'POWER_UP', playerId: activeId, powerUp: type });
+      if (!settings.powerUps || !canAnswer || !question) return;
+      const playerId = turns ? state.activePlayer : 0;
+      const wrong = question.options.filter((option) => option !== question.correctAnswer);
+      const eliminate = type === 'fifty' ? [...wrong].sort(() => Math.random() - 0.5).slice(0, 2) : undefined;
+      dispatch({ type: 'POWER_UP', playerId, powerUp: type, eliminate });
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [powerUpAvailable.fifty, powerUpAvailable.skip, powerUpAvailable.time, powerUpAvailable.double, activeId, activePlayer, question, state.eliminated]
+    [settings.powerUps, canAnswer, question, turns, state.activePlayer]
   );
 
   /* ------------------------------- Teclado -------------------------------- */
-  const latest = useRef({ handleOption, activatePowerUp, goNext, state, question, showQuit });
-  latest.current = { handleOption, activatePowerUp, goNext, state, question, showQuit };
+  const latest = useRef({ handleOption, goNext, state, question, showQuit, applyPowerUp });
+  latest.current = { handleOption, goNext, state, question, showQuit, applyPowerUp };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       const {
         handleOption: pick,
-        activatePowerUp: power,
         goNext: next,
         state: s,
         question: q,
         showQuit: quitOpen,
+        applyPowerUp,
       } = latest.current;
       if (quitOpen) return;
 
@@ -417,13 +403,11 @@ export default function Game({ session, onFinish, onQuit }: Props) {
       if (s.phase !== 'question' || isTypingTarget(event.target)) return;
       const key = event.key.toLowerCase();
 
-      if (s.settings.multiplayer !== 'duel') {
-        const powerType = (Object.keys(POWER_UP_KEYS) as PowerUpType[]).find(
-          (type) => POWER_UP_KEYS[type].toLowerCase() === key
-        );
-        if (powerType) {
+      if (s.settings.powerUps) {
+        const type = (Object.keys(POWER_UP_KEYS) as PowerUpType[]).find((item) => POWER_UP_KEYS[item].toLowerCase() === key);
+        if (type) {
           event.preventDefault();
-          power(powerType);
+          applyPowerUp(type);
           return;
         }
       }
@@ -442,7 +426,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
         return;
       }
 
-      const index = ['1', '2', '3', '4'].indexOf(key);
+      const index = SOLO_KEYS.indexOf(key);
       if (index >= 0 && q.options[index]) {
         event.preventDefault();
         pick(q.options[index]);
@@ -472,13 +456,14 @@ export default function Game({ session, onFinish, onQuit }: Props) {
   /* -------------------------------- Render -------------------------------- */
   const revealed = state.phase === 'reveal';
   const ratio = limitMs > 0 ? round.timeLeftMs / limitMs : 0;
-  const blurPx = revealed ? 0 : state.phase === 'question' ? Math.round(24 - 12 * (1 - ratio)) : 26;
+  const lite = isLiteDevice();
+  const blurPx = lite || revealed ? 0 : state.phase === 'question' ? Math.round(24 - 12 * (1 - ratio)) : 26;
   const result = state.lastResult;
   const playerTags = state.players.map((p) => p.name);
 
   const keyLabels = duel
-    ? [0, 1, 2, 3].map((i) => [DUEL_KEYS[0][i].toUpperCase(), DUEL_KEYS[1][i].toUpperCase()])
-    : [['1'], ['2'], ['3'], ['4']];
+    ? [0, 1, 2, 3, 4].map((i) => [DUEL_KEYS[0][i].toUpperCase(), DUEL_KEYS[1][i].toUpperCase()])
+    : SOLO_KEYS.map((key) => [key]);
 
   const lives = state.players[0].lives;
   const animatedScore = useAnimatedNumber(state.players[0].score, !reduceMotion);
@@ -621,7 +606,8 @@ export default function Game({ session, onFinish, onQuit }: Props) {
                 src={question.track.album.cover}
                 blurPx={blurPx}
                 roundKey={question.id + state.roundKey}
-                visualizerActive={running && !round.buffering && state.phase !== 'finished'}
+                visualizerActive={!lite && running && !round.buffering && state.phase !== 'finished'}
+                hidden={!!settings.hideCover && !revealed}
               >
                 {!multi && <ComboFlames streak={state.players[0].combo} />}
               </CoverArt>
@@ -708,17 +694,26 @@ export default function Game({ session, onFinish, onQuit }: Props) {
               />
             )}
 
-            {!duel ? (
-              <PowerUpBar
-                counts={activePlayer.powerUps}
-                available={powerUpAvailable}
-                doubleActive={activePlayer.doubleNext}
-                onUse={activatePowerUp}
-              />
-            ) : (
-              state.phase === 'question' && (
-                <p className="text-center text-xs font-semibold text-white/80">{t('duelHint')}</p>
-              )
+            {settings.powerUps && !revealed && (
+              <div className="flex shrink-0 items-center justify-center gap-3">
+                {settings.powerUps && (
+                  <PowerUpBar
+                    counts={state.players[activeId].powerUps}
+                    available={{
+                      fifty: canAnswer && !!question && question.kind !== 'complete' && state.eliminated.length === 0,
+                      skip: canAnswer && state.spares.length > 0 && settings.mode !== 'marathon',
+                      time: canAnswer,
+                      double: canAnswer && !state.players[activeId].doubleNext,
+                    }}
+                    doubleActive={state.players[activeId].doubleNext}
+                    onUse={applyPowerUp}
+                  />
+                )}
+              </div>
+            )}
+
+            {duel && state.phase === 'question' && (
+              <p className="text-center text-xs font-semibold text-white/80">{t('duelHint')}</p>
             )}
           </div>
         </div>
@@ -733,7 +728,6 @@ export default function Game({ session, onFinish, onQuit }: Props) {
             subtitle={t(MODE_DESC_KEYS[settings.mode])}
             count={state.countdown}
             goLabel={t('go')}
-            hint={duel ? t('duelHint') : settings.mode === 'complete' ? t('typeHint') : t('keyboardHint')}
           />
         )}
       </AnimatePresence>

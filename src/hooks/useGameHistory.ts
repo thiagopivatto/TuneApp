@@ -34,12 +34,18 @@ export function useGameHistory(): GameHistoryState {
   const sync = useCallback(
     async (isActive: () => boolean): Promise<void> => {
       if (!isActive()) return;
-      setEntries(loadHistory());
-
       if (userId === null) {
+        const local = loadHistory();
+        setEntries((current) =>
+          current.length === local.length && current.every((entry, index) => entry.id === local[index].id)
+            ? current
+            : local
+        );
         setLoading(false);
         return;
       }
+
+      setEntries(loadHistory());
 
       setLoading(true);
       const cloud = await fetchHistoryCloud(userId).catch(() => [] as HistoryEntry[]);

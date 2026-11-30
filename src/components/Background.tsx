@@ -2,6 +2,8 @@ import { useEffect } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { audioEngine } from '../audio/audioEngine';
 import { isLiteDevice } from '../audio/liteMode';
+import ThemeDecor from '../themes/ThemeDecor';
+import { useTheme } from '../themes/store';
 
 /**
  * Fundo animado com orbes de gradiente. Alem de flutuar, o brilho reage aos graves da
@@ -10,6 +12,8 @@ import { isLiteDevice } from '../audio/liteMode';
  */
 export default function Background() {
   const reduceMotion = useReducedMotion();
+  const { themeId } = useTheme();
+  const animated = !reduceMotion && !isLiteDevice();
 
   useEffect(() => {
     if (reduceMotion || isLiteDevice()) return;
@@ -49,21 +53,23 @@ export default function Background() {
     <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-gradient-to-b from-grape-500 via-grape-600 to-grape-800">
       {/* Padrao de bolinhas bem sutil, no estilo de jogos de festa */}
       <div
-        className="absolute inset-0 opacity-[0.12]"
+        className="absolute inset-0"
         style={{
-          backgroundImage: 'radial-gradient(#ffffff 2px, transparent 2px)',
+          opacity: 'var(--dots-o, 0.12)',
+          backgroundImage: 'radial-gradient(rgb(var(--dots, 255 255 255)) 2px, transparent 2px)',
           backgroundSize: '28px 28px',
         }}
       />
-      <div className="absolute -top-[10%] -left-[8%] w-[45vmax] h-[45vmax]" style={pulse}>
+      <div className="absolute -top-[10%] -left-[8%] w-[45vmax] h-[45vmax]" style={{ ...pulse, opacity: 'var(--orb-o, 1)' }}>
         <div className="orb w-full h-full bg-candy-pink opacity-30" />
       </div>
-      <div className="absolute -bottom-[15%] -right-[10%] w-[50vmax] h-[50vmax]" style={pulse}>
+      <div className="absolute -bottom-[15%] -right-[10%] w-[50vmax] h-[50vmax]" style={{ ...pulse, opacity: 'var(--orb-o, 1)' }}>
         <div className="orb w-full h-full bg-candy-blue opacity-30" style={{ animationDelay: '-6s' }} />
       </div>
-      <div className="absolute top-[35%] left-[40%] w-[28vmax] h-[28vmax]" style={pulse}>
+      <div className="absolute top-[35%] left-[40%] w-[28vmax] h-[28vmax]" style={{ ...pulse, opacity: 'var(--orb-o, 1)' }}>
         <div className="orb w-full h-full bg-candy-yellow opacity-20" style={{ animationDelay: '-11s' }} />
       </div>
+      <ThemeDecor themeId={themeId} animated={animated} />
     </div>
   );
 }

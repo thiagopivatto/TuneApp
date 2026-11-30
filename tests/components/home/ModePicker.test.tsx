@@ -29,6 +29,24 @@ function renderPicker(value: GameMode, multiplayer: Multiplayer, onChange = vi.f
 
 const modeButton = (mode: GameMode) => screen.getByRole('button', { name: MODE_NAMES[mode] });
 
+describe('ModePicker em lista (coluna lateral do computador)', () => {
+  it('mostra os modos na mesma ordem, com descrição, e troca o modo ao tocar', async () => {
+    localStorage.setItem('language', 'pt');
+    const onChange = vi.fn();
+    render(
+      <LanguageProvider>
+        <ModePicker list value="classic" multiplayer="solo" onChange={onChange} />
+      </LanguageProvider>
+    );
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(GAME_MODES.map((mode) => MODE_NAMES[mode]));
+    expect(buttons[0]).toHaveTextContent(pt.mode_classic_desc);
+    expect(buttons[0]).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByRole('button', { name: MODE_NAMES.survival }));
+    expect(onChange).toHaveBeenCalledWith('survival');
+  });
+});
+
 describe('ModePicker', () => {
   it('renderiza um botão para cada modo de jogo, na ordem de GAME_MODES', () => {
     renderPicker('classic', 'solo');
@@ -44,6 +62,34 @@ describe('ModePicker', () => {
     for (const mode of GAME_MODES) {
       expect(modeButton(mode)).toHaveAttribute('aria-pressed', String(mode === 'snippets'));
     }
+  });
+
+  it('ordem dos modos: classico, artista, ano, sobrevivencia, trechos e maratona', () => {
+    expect(GAME_MODES).toEqual(['classic', 'artist', 'year', 'survival', 'snippets', 'marathon']);
+  });
+
+  it('compacto: 3 colunas (2 linhas), so icone e nome, no mesmo formato dos tipos de musica', async () => {
+    localStorage.setItem('language', 'pt');
+    const onChange = vi.fn();
+    const { container } = render(
+      <LanguageProvider>
+        <ModePicker value="year" multiplayer="solo" onChange={onChange} columns={3} compact />
+      </LanguageProvider>
+    );
+    expect(container.firstElementChild).toHaveClass('grid-cols-3');
+    const buttons = screen.getAllByRole('button');
+    expect(buttons.map((button) => button.getAttribute('aria-label'))).toEqual(
+      GAME_MODES.map((mode) => MODE_NAMES[mode])
+    );
+    for (const button of buttons) {
+      expect(button).toHaveClass('min-h-[4.25rem]', 'flex-col', 'rounded-2xl', 'border-[3px]', 'p-1.5');
+      expect(button).not.toHaveTextContent(pt.mode_classic_desc);
+      expect(button).toHaveAttribute('title');
+    }
+    expect(modeButton('year')).toHaveAttribute('aria-pressed', 'true');
+    expect(modeButton('year')).toHaveClass('bg-candy-yellow');
+    await userEvent.setup().click(modeButton('marathon'));
+    expect(onChange).toHaveBeenCalledWith('marathon');
   });
 
   it('oferece apenas os modos informados em `modes`', () => {

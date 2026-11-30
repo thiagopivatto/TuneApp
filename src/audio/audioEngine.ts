@@ -29,7 +29,7 @@ class AudioEngine {
   private blobPending = new Set<string>();
   private analyser: AnalyserNode | null = null;
   private master: GainNode | null = null;
-  private level = 0.7;
+  private level = 1;
 
   setVolume(volumePercent: number, muted: boolean): void {
     this.level = muted ? 0 : Math.max(0, Math.min(1, volumePercent / 100));
@@ -93,7 +93,7 @@ class AudioEngine {
   }
 
   /** Resolve somente quando a reproducao comecou (ou rejeita se foi bloqueada). */
-  async play(audio: HTMLAudioElement, fromStart = true): Promise<void> {
+  async play(audio: HTMLAudioElement, fromStart = true, offsetSeconds = 0): Promise<void> {
     this.clearFade(audio);
     this.connect(audio);
     this.resetLevel(audio);
@@ -101,7 +101,7 @@ class AudioEngine {
 
     if (fromStart) {
       try {
-        audio.currentTime = 0;
+        audio.currentTime = Math.max(0, offsetSeconds);
       } catch {
         // Alguns navegadores recusam seek antes dos metadados.
       }

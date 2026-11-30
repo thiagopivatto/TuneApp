@@ -1,17 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
 import { GameMode } from '../../types/game';
 import { RankedPlaylist } from '../../types/online';
-import { PLACEMENT_MATCHES, familyLabelKey, formatRankFullName } from '../../game/mmr';
+import { familyLabelKey, formatRankFullName } from '../../game/mmr';
 import { OpenRoom, listOpenRooms } from '../../online/matchmaking';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import type { TranslationKey } from '../../i18n/translations';
 import LoadingSpinner from '../LoadingSpinner';
-import RankEmblem from '../rank/RankEmblem';
 import ModePicker from './ModePicker';
 import { Button, Card, ScreenHeader } from '../ui';
 import { INPUT_CLASS } from './styles';
 import { OnlineTab, RankedMode, StoredPrefs } from './prefs';
+import FriendsPanel from './FriendsPanel';
+import { playUiClick } from '../../utils/uiSound';
 
 export type OnlineAction = 'queue' | 'create_room' | 'create_casual' | 'join_room';
 
@@ -26,6 +27,7 @@ interface Props {
   onBack: () => void;
   onAction: (action: OnlineAction) => void;
   onJoinOpenRoom: (code: string) => void;
+  onJoinFriendRoom?: (code: string) => void;
   /** Na tela inicial: sem cabecalho proprio. */
   embedded?: boolean;
 }
@@ -40,6 +42,7 @@ export default function OnlineMenu({
   onBack,
   onAction,
   onJoinOpenRoom,
+  onJoinFriendRoom,
   embedded = false,
 }: Props) {
   const { t } = useLanguage();
@@ -49,21 +52,36 @@ export default function OnlineMenu({
   const [roomsError, setRoomsError] = useState(false);
   const [roomsLoading, setRoomsLoading] = useState(false);
 
-  const refreshRooms = useCallback(async () => {
-    setRoomsLoading(true);
+  const refreshRooms = useCallback(async (quiet = false) => {
+    if (!quiet) setRoomsLoading(true);
     setRoomsError(false);
     try {
       setRooms(await listOpenRooms());
     } catch {
       setRoomsError(true);
     } finally {
-      setRoomsLoading(false);
+      if (!quiet) setRoomsLoading(false);
     }
   }, []);
 
   useEffect(() => {
     if (tab !== 'casual') return;
-    void refreshRooms();
+    let stop = false;
+    const tick = () => {
+      if (stop || document.visibilityState !== 'visible') return;
+      void refreshRooms(true);
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      stop = true;
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [tab, refreshRooms]);
 
   const setTab = (onlineTab: OnlineTab) => onPrefsChange({ onlineTab });
@@ -80,18 +98,21 @@ export default function OnlineMenu({
   );
 
   return (
-    <div className="flex h-full min-h-0 w-full max-w-6xl flex-col">
+    <div className={`flex h-full min-h-0 w-full flex-col ${embedded ? 'mx-auto max-w-xl flex-1 justify-center' : 'max-w-6xl'}`}>
       {!embedded && <ScreenHeader title={t('arenaOnline')} backLabel={t('back')} onBack={onBack} />}
       {embedded && <h2 className="font-display text-lg font-bold text-white text-outline">{t('arenaOnline')}</h2>}
 
-      <div className={`flex min-h-0 flex-1 flex-col gap-2 ${embedded ? 'overflow-y-auto' : 'scroll-y px-3 pb-3 sm:px-5'}`}>
+      <div className={`flex flex-col gap-2 ${embedded ? 'max-h-full overflow-y-auto' : 'min-h-0 flex-1 scroll-y px-3 pb-3 sm:px-5'}`}>
         <div className="grid grid-cols-3 gap-1.5">
           {(['casual', 'ranked', 'friends'] as const).map((id) => (
             <button
               key={id}
               type="button"
               aria-pressed={tab === id}
-              onClick={() => setTab(id)}
+              onClick={() => {
+                playUiClick();
+                setTab(id);
+              }}
               className={`min-h-11 rounded-2xl border-[3px] border-ink px-1 text-sm font-bold ${
                 tab === id ? 'bg-candy-yellow text-ink' : 'bg-white/80 text-ink'
               }`}
@@ -149,36 +170,25 @@ export default function OnlineMenu({
                 <div className="font-display text-lg font-bold">🔒 {t('rankedLockedGuestTitle')}</div>
                 <p className="mt-1 text-sm font-semibold">{t('rankedLockedGuestDesc')}</p>
               </Card>
-            ) : (
-              <Card tone="white" className="flex items-center gap-3">
-                <RankEmblem tier={rating.tier} size="lg" />
-                <div className="min-w-0">
-                  <div className="truncate font-display text-lg font-bold leading-tight">
-                    {formatRankFullName(
-                      rating.tier,
-                      rating.division,
-                      (family) => t(familyLabelKey(family)),
-                      t('divisionShort')
-                    )}
-                  </div>
-                  <div className="text-sm font-bold tabular-nums opacity-70">
-                    {rating.mmr} MMR ·{' '}
-                    {rating.tier === 0
-                      ? t('placementProgress', {
-                          n: Math.min(PLACEMENT_MATCHES, rating.matchesPlayed),
-                          total: PLACEMENT_MATCHES,
-                        })
-                      : `${rating.wins}W / ${rating.losses}L`}
-                  </div>
-                </div>
-              </Card>
-            )}
+            ) : null}
+            {!lockedForGuest && (
             <ModePicker
               value={prefs.rankedMode}
               multiplayer="solo"
               modes={RANKED_MODES}
+              rank={{
+                tier: rating.tier,
+                mmr: rating.mmr,
+                name: formatRankFullName(
+                  rating.tier,
+                  rating.division,
+                  (family) => t(familyLabelKey(family)),
+                  t('divisionShort')
+                ),
+              }}
               onChange={(mode: GameMode) => onPrefsChange({ rankedMode: mode as RankedMode })}
             />
+            )}
             <p className="text-sm font-semibold leading-snug text-white/90">{t('rankedAlwaysTen')}</p>
             {prefs.rankedMode === 'marathon' && (
               <p className="text-sm font-semibold leading-snug text-white/90">{t('rankedMarathonNote')}</p>
@@ -187,35 +197,36 @@ export default function OnlineMenu({
         )}
 
         {tab === 'friends' && (
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <p className="text-sm font-semibold leading-snug text-white/90 sm:col-span-2">{t('guestOnlineOk')}</p>
-            <Card tone="white" className="flex flex-col gap-2 !p-3">
-              <h2 className="font-display text-base font-bold leading-tight">{t('homeCreateRoom')}</h2>
-              <Button variant="primary" size="md" block disabled={isLoading} onClick={() => onAction('create_room')}>
-                {isLoading ? <LoadingSpinner size="small" /> : t('homeCreateRoom')}
-              </Button>
-            </Card>
-            <Card tone="white" className="flex flex-col gap-2 !p-3">
-              <h2 className="font-display text-base font-bold leading-tight">{t('joinRoomBtn')}</h2>
-              <input
-                value={roomCode}
-                maxLength={8}
-                placeholder={t('enterCodePlaceholder')}
-                aria-label={t('enterCodePlaceholder')}
-                onChange={(event) => onRoomCodeChange(event.target.value.toUpperCase())}
-                className={`h-10 min-w-0 text-center text-sm uppercase tracking-widest ${INPUT_CLASS}`}
-              />
-              <Button
-                variant="green"
-                size="md"
-                block
-                disabled={isLoading || roomCode.trim().length < 4}
-                onClick={() => onAction('join_room')}
-              >
-                {t('joinRoomBtn')}
-              </Button>
-            </Card>
-          </div>
+          <>
+          {onJoinFriendRoom && (
+            <FriendsPanel onBack={() => setTab('casual')} onJoinRoom={onJoinFriendRoom} />
+          )}
+          <Card tone="white" className="flex flex-col gap-2 !p-3">
+            <p className="text-sm font-semibold leading-snug">{t('guestOnlineOk')}</p>
+            <h2 className="font-display text-base font-bold leading-tight">{t('homeCreateRoom')}</h2>
+            <Button variant="primary" size="md" block disabled={isLoading} onClick={() => onAction('create_room')}>
+              {isLoading ? <LoadingSpinner size="small" /> : t('homeCreateRoom')}
+            </Button>
+            <h2 className="font-display text-base font-bold leading-tight">{t('joinRoomBtn')}</h2>
+            <input
+              value={roomCode}
+              maxLength={8}
+              placeholder={t('enterCodePlaceholder')}
+              aria-label={t('enterCodePlaceholder')}
+              onChange={(event) => onRoomCodeChange(event.target.value.toUpperCase())}
+              className={`h-10 min-w-0 text-center text-sm uppercase tracking-widest ${INPUT_CLASS}`}
+            />
+            <Button
+              variant="green"
+              size="md"
+              block
+              disabled={isLoading || roomCode.trim().length < 4}
+              onClick={() => onAction('join_room')}
+            >
+              {t('joinRoomBtn')}
+            </Button>
+          </Card>
+          </>
         )}
       </div>
 

@@ -119,32 +119,11 @@ describe('AuthModal: visibilidade e cabecalho', () => {
   });
 });
 
-describe('AuthModal: convidado em 1 clique', () => {
-  it('o botao "Jogar agora" ja vem com o apelido atual e chama continueAsGuest', async () => {
-    const user = userEvent.setup();
-    const { auth } = renderModal();
-    expect(screen.getByLabelText(T.authGuestNickLabel)).toHaveValue('Guest#1234');
-    await user.click(screen.getByRole('button', { name: new RegExp('Jogar agora como Guest#1234') }));
-    expect(auth.continueAsGuest).toHaveBeenCalledWith('Guest#1234');
-  });
-
-  it('usa o apelido editado e, se ficar curto demais, mostra o apelido original no botao', async () => {
-    const user = userEvent.setup();
-    const { auth } = renderModal();
-    const input = screen.getByLabelText(T.authGuestNickLabel);
-    await user.clear(input);
-    await user.type(input, 'Zeca');
-    await user.click(screen.getByRole('button', { name: new RegExp('Jogar agora como Zeca') }));
-    expect(auth.continueAsGuest).toHaveBeenCalledWith('Zeca');
-
-    await user.clear(input);
-    await user.type(input, 'Z');
-    expect(screen.getByRole('button', { name: new RegExp('Jogar agora como Guest#1234') })).toBeInTheDocument();
-  });
-
-  it('continua habilitado sem Supabase configurado', () => {
-    renderModal({ isConfigured: false });
-    expect(screen.getByRole('button', { name: new RegExp('Jogar agora como') })).toBeEnabled();
+describe('AuthModal: sem apelido anonimo', () => {
+  it('nao mostra o campo de apelido nem o botao de jogar agora', () => {
+    renderModal();
+    expect(screen.queryByLabelText(T.authGuestNickLabel)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Jogar agora/ })).not.toBeInTheDocument();
   });
 });
 
@@ -166,10 +145,11 @@ describe('AuthModal: formulario de e-mail', () => {
     expect(screen.queryByRole('button', { name: T.authUseEmailBtn })).toBeNull();
   });
 
-  it('abre ja expandido na aba signin, sem campo de username', () => {
+  it('abre ja na aba entrar, pedindo apelido e nao e-mail', () => {
     renderModal({ authModalTab: 'signin' });
     expect(screen.getByRole('tab', { name: T.authSignInTab })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByLabelText(T.authUsernamePlaceholder)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(T.authUsernamePlaceholder)).toBeInTheDocument();
+    expect(screen.queryByLabelText(T.authEmailPlaceholder)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: T.authSignInBtn })).toBeInTheDocument();
   });
 
@@ -181,7 +161,7 @@ describe('AuthModal: formulario de e-mail', () => {
         throw new Error('Credenciais invalidas');
       }),
     });
-    await user.type(screen.getByLabelText(T.authEmailPlaceholder), 'a@b.co');
+    await user.type(screen.getByLabelText(T.authUsernamePlaceholder), 'a@b.co');
     await user.type(screen.getByLabelText(T.authPasswordPlaceholder), '123456');
     await user.click(screen.getByRole('button', { name: T.authSignInBtn }));
     expect(await screen.findByText('Credenciais invalidas')).toBeInTheDocument();
@@ -316,14 +296,15 @@ describe('AuthModal: criar conta', () => {
   });
 });
 
-describe('AuthModal: entrar com e-mail', () => {
-  it('chama signInPassword com e-mail e senha', async () => {
+describe('AuthModal: entrar com apelido', () => {
+  it('pede o apelido e ainda aceita um texto com @ como e-mail', async () => {
     const user = userEvent.setup();
     const { auth } = renderModal({ authModalTab: 'signin' });
-    await user.type(screen.getByLabelText(T.authEmailPlaceholder), 'a@b.co');
+    expect(screen.queryByLabelText(T.authEmailPlaceholder)).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText(T.authUsernamePlaceholder), 'a@b.co');
     await user.type(screen.getByLabelText(T.authPasswordPlaceholder), 'segredo');
     await user.click(screen.getByRole('button', { name: T.authSignInBtn }));
-    expect(auth.signInPassword).toHaveBeenCalledWith({ email: 'a@b.co', password: 'segredo' });
+    expect(auth.signInPassword).toHaveBeenCalledWith({ login: 'a@b.co', password: 'segredo' });
     expect(auth.signUpQuick).not.toHaveBeenCalled();
   });
 
@@ -335,10 +316,24 @@ describe('AuthModal: entrar com e-mail', () => {
         throw new Error('Invalid login credentials');
       }),
     });
-    await user.type(screen.getByLabelText(T.authEmailPlaceholder), 'a@b.co');
+    await user.type(screen.getByLabelText(T.authUsernamePlaceholder), 'pivatto');
     await user.type(screen.getByLabelText(T.authPasswordPlaceholder), 'segredo');
     await user.click(screen.getByRole('button', { name: T.authSignInBtn }));
     expect(await screen.findByText('Invalid login credentials')).toBeInTheDocument();
+  });
+
+  it('traduz apelido inexistente', async () => {
+    const user = userEvent.setup();
+    renderModal({
+      authModalTab: 'signin',
+      signInPassword: vi.fn(async () => {
+        throw new Error('USERNAME_NOT_FOUND');
+      }),
+    });
+    await user.type(screen.getByLabelText(T.authUsernamePlaceholder), 'ninguem');
+    await user.type(screen.getByLabelText(T.authPasswordPlaceholder), 'segredo');
+    await user.click(screen.getByRole('button', { name: T.authSignInBtn }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(T.authUsernameNotFound);
   });
 });
 

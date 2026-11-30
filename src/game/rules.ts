@@ -1,8 +1,30 @@
-import { Difficulty, GameMode, GameSettings } from '../types/game';
+import { Difficulty, GameMode, GameSettings, SnippetStart } from '../types/game';
+
+/** Duração padrão de um preview, usada quando o navegador ainda não sabe a real. */
+const PREVIEW_SECONDS = 30;
+
+/**
+ * Segundo em que a prévia começa: início (0), meio (~35%) ou sorteado na primeira metade.
+ * Sempre sobra áudio para o tempo da rodada mais o bônus de tempo, senão o som acabaria antes do relógio.
+ */
+export function snippetOffsetSeconds(
+  start: SnippetStart | undefined,
+  durationSeconds: number,
+  limitMs: number,
+  random: () => number = Math.random
+): number {
+  if (!start || start === 'start') return 0;
+  const duration = Number.isFinite(durationSeconds) && durationSeconds > 0 ? durationSeconds : PREVIEW_SECONDS;
+  const wanted = start === 'chorus' ? duration * 0.35 : random() * duration * 0.5;
+  const room = duration - (limitMs + TIME_BONUS_MS) / 1000 - 1;
+  return Math.max(0, Math.min(wanted, room));
+}
 
 /** Tempo entre o palpite (ou fim do tempo) e a proxima musica. */
 export const REVEAL_MS = 2000;
 export const COUNTDOWN_START = 3;
+/** Um passo da abertura 3-2-1-GO: o número, o anel e o som usam o mesmo intervalo. */
+export const COUNTDOWN_STEP_MS = 1000;
 export const TIME_BONUS_MS = 5000;
 export const SURVIVAL_LIVES = 3;
 /** Tempo total da maratona: vale acertar o máximo de músicas antes dele acabar. */

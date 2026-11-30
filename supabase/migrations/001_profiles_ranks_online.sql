@@ -420,6 +420,12 @@ declare
   v_uid uuid := auth.uid();
   v_candidates jsonb;
 begin
+  if auth.uid() is not null and exists (
+    select 1 from public.profiles where id = auth.uid() and banned
+  ) then
+    raise exception 'BANNED';
+  end if;
+
   loop
     v_code := public.generate_short_code(6);
     exit when not exists (select 1 from public.matches where code = v_code and status <> 'finished');
@@ -477,6 +483,12 @@ declare
   v_count int;
   v_uid uuid := auth.uid();
 begin
+  if auth.uid() is not null and exists (
+    select 1 from public.profiles where id = auth.uid() and banned
+  ) then
+    raise exception 'BANNED';
+  end if;
+
   select * into v_match
   from public.matches
   where upper(code) = upper(trim(p_code))
@@ -538,6 +550,12 @@ declare
   v_peer_tier int;
   v_peer_level int;
 begin
+  if auth.uid() is not null and exists (
+    select 1 from public.profiles where id = auth.uid() and banned
+  ) then
+    raise exception 'BANNED';
+  end if;
+
   if v_ranked and v_uid is null then
     raise exception 'AUTH_REQUIRED_FOR_RANKED';
   end if;
@@ -752,6 +770,11 @@ declare
 begin
   if exists (select 1 from public.match_rounds_public where match_id = p_match_id) then
     return;
+  end if;
+
+  -- Uma sala com um jogador so nao comeca: o servidor recusa mesmo que o cliente tente.
+  if (select count(*) from public.match_players where match_id = p_match_id) < 2 then
+    raise exception 'NOT_ENOUGH_PLAYERS';
   end if;
 
   for r in select * from jsonb_array_elements(p_rounds) loop
@@ -1242,3 +1265,327 @@ grant execute on function public.submit_round_answer(uuid, integer, text, text, 
 grant execute on function public.reveal_round(uuid, integer) to anon, authenticated;
 grant execute on function public.advance_match_round(uuid, integer) to anon, authenticated;
 grant execute on function public.vote_match_theme(uuid, text, integer) to anon, authenticated;
+
+-- O Supabase só autentica com e-mail. O apelido devolve o e-mail para o cliente entrar, sem mostrar esse e-mail.
+create or replace function public.email_for_username(p_username text)
+returns text
+language sql
+stable
+security definer
+set search_path = public, auth
+as $$
+  select u.email::text
+  from public.profiles p
+  join auth.users u on u.id = p.id
+  where lower(p.username) = lower(regexp_replace(coalesce(p_username, ''), '^@', ''))
+  limit 1;
+$$;
+
+grant execute on function public.email_for_username(text) to anon, authenticated;
+
+-- Mensagens entre amigos, reações e convites que ficam até a resposta.
+create table if not exists public.direct_messages (
+  id uuid primary key default gen_random_uuid(),
+  sender_id uuid not null references public.profiles(id) on delete cascade,
+  recipient_id uuid not null references public.profiles(id) on delete cascade,
+  body text not null check (char_length(body) between 1 and 280),
+  created_at timestamptz not null default now(),
+  check (sender_id <> recipient_id)
+);
+
+create table if not exists public.message_reactions (
+  message_id uuid not null references public.direct_messages(id) on delete cascade,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  emoji text not null check (char_length(emoji) between 1 and 8),
+  created_at timestamptz not null default now(),
+  primary key (message_id, user_id)
+);
+
+create table if not exists public.notifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  kind text not null check (kind in ('room_invite', 'friend_request')),
+  payload jsonb not null default '{}'::jsonb,
+  status text not null default 'pending' check (status in ('pending', 'accepted', 'declined')),
+  created_at timestamptz not null default now()
+);
+
+alter table public.direct_messages enable row level security;
+alter table public.message_reactions enable row level security;
+alter table public.notifications enable row level security;
+
+drop policy if exists "messages_read_pair" on public.direct_messages;
+create policy "messages_read_pair" on public.direct_messages for select
+  using (auth.uid() = sender_id or auth.uid() = recipient_id);
+
+drop policy if exists "messages_insert_own" on public.direct_messages;
+create policy "messages_insert_own" on public.direct_messages for insert
+  with check (auth.uid() = sender_id);
+
+drop policy if exists "reactions_read_pair" on public.message_reactions;
+create policy "reactions_read_pair" on public.message_reactions for select
+  using (
+    exists (
+      select 1 from public.direct_messages m
+      where m.id = message_id and (m.sender_id = auth.uid() or m.recipient_id = auth.uid())
+    )
+  );
+
+drop policy if exists "reactions_write_own" on public.message_reactions;
+create policy "reactions_write_own" on public.message_reactions for all
+  using (auth.uid() = user_id)
+  with check (auth.uid() = user_id);
+
+drop policy if exists "notifications_read_own" on public.notifications;
+create policy "notifications_read_own" on public.notifications for select
+  using (auth.uid() = user_id);
+
+drop policy if exists "notifications_update_own" on public.notifications;
+create policy "notifications_update_own" on public.notifications for update
+  using (auth.uid() = user_id);
+
+drop policy if exists "notifications_insert_involved" on public.notifications;
+create policy "notifications_insert_involved" on public.notifications for insert
+  with check (
+    auth.uid() = user_id
+    or (payload->>'fromUserId') = auth.uid()::text
+  );
+
+-- Revanche na mesma sala: zera a partida terminada e guarda o tema votado.
+create or replace function public.rematch_match(
+  p_match_id uuid,
+  p_actor_key text,
+  p_source jsonb
+) returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not exists (
+    select 1 from public.match_players
+    where match_id = p_match_id and actor_key = p_actor_key
+  ) then
+    raise exception 'NOT_IN_MATCH';
+  end if;
+
+  if not exists (
+    select 1 from public.matches where id = p_match_id and status = 'finished'
+  ) then
+    return;
+  end if;
+
+  delete from public.match_answers where match_id = p_match_id;
+  delete from public.match_rounds_secret where match_id = p_match_id;
+  delete from public.match_rounds_public where match_id = p_match_id;
+
+  update public.match_players
+  set score = 0,
+      combo = 0,
+      best_combo = 0,
+      correct = 0,
+      fastest_ms = null,
+      placement = null,
+      ready = false,
+      mmr_after = null,
+      tier_after = null,
+      div_after = null
+  where match_id = p_match_id;
+
+  update public.matches
+  set status = 'lobby',
+      selected_source = p_source,
+      current_round = 0,
+      finished_at = null,
+      theme_votes = '{}'::jsonb
+  where id = p_match_id;
+end;
+$$;
+
+grant execute on function public.rematch_match(uuid, text, jsonb) to anon, authenticated;
+
+-- Lobby ao vivo: só o anfitrião muda modo, dificuldade, questões e tipo de música enquanto a sala está no lobby.
+-- Não mexe no código, nos jogadores, em placar ou em MMR; só pede para todos confirmarem de novo.
+create or replace function public.update_lobby_match(
+  p_match_id uuid,
+  p_actor_key text,
+  p_mode text,
+  p_difficulty text,
+  p_questions_count integer,
+  p_source jsonb
+) returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_match public.matches%rowtype;
+begin
+  select * into v_match from public.matches where id = p_match_id for update;
+  if not found then
+    raise exception 'MATCH_NOT_FOUND';
+  end if;
+  if v_match.host_actor_key is distinct from p_actor_key then
+    raise exception 'NOT_HOST';
+  end if;
+  if v_match.status <> 'lobby' then
+    raise exception 'NOT_IN_LOBBY';
+  end if;
+  if v_match.is_ranked then
+    raise exception 'RANKED_LOCKED';
+  end if;
+  if p_mode not in ('classic', 'artist', 'year', 'marathon') then
+    raise exception 'INVALID_MODE';
+  end if;
+  if p_difficulty not in ('easy', 'medium', 'hard') then
+    raise exception 'INVALID_DIFFICULTY';
+  end if;
+  if p_questions_count is null or p_questions_count < 3 or p_questions_count > 60 then
+    raise exception 'INVALID_QUESTIONS';
+  end if;
+  if p_source is not null and (jsonb_typeof(p_source) <> 'object' or pg_column_size(p_source) > 4096) then
+    raise exception 'INVALID_SOURCE';
+  end if;
+
+  update public.matches
+  set mode = p_mode,
+      difficulty = p_difficulty,
+      questions_count = p_questions_count,
+      selected_source = p_source,
+      theme_votes = '{}'::jsonb
+  where id = p_match_id;
+
+  -- Quem já estava pronto precisa confirmar de novo, agora com a partida nova.
+  update public.match_players set ready = false where match_id = p_match_id;
+end;
+$$;
+
+grant execute on function public.update_lobby_match(uuid, text, text, text, integer, jsonb) to anon, authenticated;
+
+
+-- Admin da conta marcada e bloqueio de quem foi banido.
+-- O id de admin não fica no código: marque is_admin no Supabase depois de rodar isto.
+
+alter table public.profiles add column if not exists is_admin boolean not null default false;
+alter table public.profiles add column if not exists banned boolean not null default false;
+
+create or replace function public.protect_profile_flags()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if coalesce(current_setting('tuneapp.admin_write', true), '') is distinct from '1' then
+    new.is_admin := old.is_admin;
+    new.banned := old.banned;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists profiles_protect_flags on public.profiles;
+create trigger profiles_protect_flags
+before update on public.profiles
+for each row execute function public.protect_profile_flags();
+
+create or replace function public.reject_banned_player()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if new.user_id is not null and exists (
+    select 1 from public.profiles where id = new.user_id and banned
+  ) then
+    raise exception 'BANNED';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists match_players_reject_banned on public.match_players;
+create trigger match_players_reject_banned
+before insert on public.match_players
+for each row execute function public.reject_banned_player();
+
+create or replace function public.admin_list_profiles()
+returns table (id uuid, username text, display_name text, banned boolean, created_at timestamptz)
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not exists (select 1 from public.profiles where id = auth.uid() and is_admin) then
+    raise exception 'NOT_ADMIN';
+  end if;
+  return query
+    select p.id, p.username, p.display_name, p.banned, p.created_at
+    from public.profiles p
+    order by p.created_at desc
+    limit 100;
+end;
+$$;
+
+create or replace function public.admin_list_notices()
+returns table (id uuid, user_id uuid, kind text, status text, created_at timestamptz)
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not exists (select 1 from public.profiles where id = auth.uid() and is_admin) then
+    raise exception 'NOT_ADMIN';
+  end if;
+  return query
+    select n.id, n.user_id, n.kind, n.status, n.created_at
+    from public.notifications n
+    order by n.created_at desc
+    limit 50;
+end;
+$$;
+
+create or replace function public.admin_set_banned(p_user_id uuid, p_banned boolean)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not exists (select 1 from public.profiles where id = auth.uid() and is_admin) then
+    raise exception 'NOT_ADMIN';
+  end if;
+  if p_user_id = auth.uid() then
+    raise exception 'NOT_ALLOWED';
+  end if;
+  perform set_config('tuneapp.admin_write', '1', true);
+  update public.profiles set banned = p_banned, updated_at = now() where id = p_user_id;
+end;
+$$;
+
+create or replace function public.admin_rename_display(p_user_id uuid, p_display_name text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_name text := trim(p_display_name);
+begin
+  if not exists (select 1 from public.profiles where id = auth.uid() and is_admin) then
+    raise exception 'NOT_ADMIN';
+  end if;
+  if char_length(v_name) < 2 or char_length(v_name) > 24 then
+    raise exception 'INVALID_NAME';
+  end if;
+  perform set_config('tuneapp.admin_write', '1', true);
+  update public.profiles set display_name = v_name, updated_at = now() where id = p_user_id;
+end;
+$$;
+
+grant execute on function public.admin_list_profiles() to authenticated;
+grant execute on function public.admin_list_notices() to authenticated;
+grant execute on function public.admin_set_banned(uuid, boolean) to authenticated;
+grant execute on function public.admin_rename_display(uuid, text) to authenticated;
+

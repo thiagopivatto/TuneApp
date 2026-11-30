@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { MotionConfig } from 'framer-motion';
 import { GameMode, GameSettings, Source } from './types/game';
 import { OnlineQueueType, RegionId } from './types/online';
 import Home, { OnlineLaunchRequest } from './components/Home';
@@ -11,7 +12,6 @@ import AuthModal from './components/auth/AuthModal';
 import OnlineLobby from './components/online/OnlineLobby';
 import OnlineGame from './components/online/OnlineGame';
 import Profile from './components/Profile';
-import HistoryScreen from './components/history/HistoryScreen';
 import StatsScreen from './components/stats/StatsScreen';
 import { buildQuestions, getTracksForSource } from './services/music';
 import { buildTasteCandidates } from './services/profile';
@@ -24,8 +24,15 @@ import { saveHistoryEntryCloud } from './services/history';
 import { unlockAudio } from './audio/context';
 import { audioEngine } from './audio/audioEngine';
 import { VolumeProvider } from './context/VolumeContext';
+import { invitesEnabled } from './components/home/SettingsSheet';
+import Mark from './components/brand/Mark';
+import AdminScreen from './components/admin/AdminScreen';
+import { canOpenAdmin } from './services/admin';
+import { supabase } from './lib/supabase';
+import type { ActiveMatch } from './services/social';
 import { LanguageProvider, useLanguage } from './context/LanguageContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { applyComfort, readReduceMotion, subscribeComfort } from './ui/comfort';
 
 type Screen =
   | 'home'
@@ -33,9 +40,7 @@ type Screen =
   | 'playing'
   | 'online_lobby'
   | 'online_playing'
-  | 'over'
-  | 'history'
-  | 'stats';
+  | 'over';
 
 interface ActiveLobbyState {
   mode: 'queue' | 'room';
@@ -51,6 +56,7 @@ function AppContent() {
   const auth = useAuth();
 
   const [screen, setScreen] = useState<Screen>('home');
+  const [adminRoute, setAdminRoute] = useState(() => window.location.pathname === '/admin');
   const [session, setSession] = useState<GameSession | null>(null);
   const [gameKey, setGameKey] = useState(0);
   const [lobbyState, setLobbyState] = useState<ActiveLobbyState | null>(null);
@@ -59,12 +65,11 @@ function AppContent() {
   const [result, setResult] = useState<{ summary: GameSummary; record: GameRecordResult; entryId: string } | null>(
     null
   );
-  const [backTo, setBackTo] = useState<'home' | 'over'>('home');
+  const [scoreDetails, setScoreDetails] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [inspectUserId, setInspectUserId] = useState<string | null>(null);
   const [inviteModalRoomCode, setInviteModalRoomCode] = useState<string | null>(null);
-  const [historyEntryId, setHistoryEntryId] = useState<string | null>(null);
 
   // Erro devolvido pelo provedor social na URL (ex.: provider desativado) vira um aviso na tela.
   const { authError, clearAuthError } = auth;
@@ -82,6 +87,10 @@ function AppContent() {
 
   const handleOnlineStart = useCallback(
     async (req: OnlineLaunchRequest) => {
+      if (auth.profile?.banned) {
+        setError(t('bannedNotice'));
+        return;
+      }
       unlockAudio();
       setError(null);
       setLastOnlineReq(req);
@@ -153,7 +162,9 @@ function AppContent() {
         setScreen('online_lobby');
       } catch (err) {
         const msg = err instanceof Error ? err.message : '';
-        setError(msg.includes('ROOM_NOT_FOUND') ? t('roomNotFoundError') : t('startGameError'));
+        setError(
+          msg.includes('BANNED') ? t('bannedNotice') : msg.includes('ROOM_NOT_FOUND') ? t('roomNotFoundError') : t('startGameError')
+        );
         setScreen('home');
       }
     },
@@ -183,6 +194,10 @@ function AppContent() {
   }, [auth.loading, auth.isConfigured, auth.region, handleOnlineStart]);
 
   const startGame = async (source: Source, settings: GameSettings, fallback: 'home' | 'over') => {
+    if (auth.profile?.banned) {
+      setError(t('bannedNotice'));
+      return;
+    }
     unlockAudio();
 
     try {
@@ -211,11 +226,48 @@ function AppContent() {
 
   const handleGameStart = (source: Source, settings: GameSettings) => startGame(source, settings, 'home');
 
-  const handlePlayAgain = () => {
-    if (result?.summary.online && lastOnlineReq) {
-      return handleOnlineStart(
-        lastOnlineReq.kind === 'join_room' ? { ...lastOnlineReq, kind: 'queue', playlist: 'casual' } : lastOnlineReq
-      );
+  /** Reabre a MESMA sala (mesmo id, código e jogadores) no lobby. Devolve false se não deu. */
+  const returnToLobby = async (source: Source): Promise<boolean> => {
+    const matchId = result?.summary.online?.matchId;
+    if (matchId && supabase) {
+      const { error } = await supabase.rpc('rematch_match', {
+        p_match_id: matchId,
+        p_actor_key: auth.actorKey,
+        p_source: source,
+      });
+      if (!error) {
+        setLobbyState({
+          mode: 'room',
+          matchId,
+          queuePlaylist: result?.summary.online?.playlist === 'duel_1v1' ? 'duel_1v1' : 'casual',
+          regions: [auth.region],
+          preferredSource: source,
+        });
+        setResult(null);
+        setScreen('online_lobby');
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const handleRematch = async (source: Source) => {
+    if (await returnToLobby(source)) return;
+    if (lastOnlineReq) {
+      await handleOnlineStart({ ...lastOnlineReq, preferredSource: source });
+    }
+  };
+
+  const handlePlayAgain = async () => {
+    const summary = result?.summary;
+    if (summary?.online) {
+      // "Voltar para o lobby": mesma sala, mesmo código e mesmos jogadores, com a música atual.
+      if (await returnToLobby(summary.session.source)) return;
+      if (lastOnlineReq) {
+        return handleOnlineStart(
+          lastOnlineReq.kind === 'join_room' ? { ...lastOnlineReq, kind: 'queue', playlist: 'casual' } : lastOnlineReq
+        );
+      }
     }
     if (!session) return Promise.resolve();
     return startGame(session.source, session.settings, 'over');
@@ -238,6 +290,24 @@ function AppContent() {
     [auth]
   );
 
+  const resumeMatch = (match: ActiveMatch) => {
+    audioEngine.stopAll();
+    if (match.status === 'playing') {
+      setOnlineMatchId(match.id);
+      setScreen('online_playing');
+      return;
+    }
+    setLobbyState({
+      mode: 'room',
+      matchId: match.id,
+      queuePlaylist: match.playlist === 'duel_1v1' ? 'duel_1v1' : 'casual',
+      regions: [match.region],
+      preferredSource: null,
+      queueMode: match.mode,
+    });
+    setScreen('online_lobby');
+  };
+
   const handleHome = useCallback(() => {
     audioEngine.stopAll();
     auth.setPresenceActivity('online');
@@ -247,36 +317,28 @@ function AppContent() {
     setOnlineMatchId(null);
     setResult(null);
     setError(null);
-    setHistoryEntryId(null);
+    setScoreDetails(null);
   }, [auth]);
 
-  const openHistory = (entryId: string | null, from: 'home' | 'over') => {
-    setHistoryEntryId(entryId);
-    setBackTo(from);
-    setScreen('history');
-  };
-
-  const openStats = () => {
-    setBackTo('home');
-    setScreen('stats');
-  };
-
-  const closeSubScreen = () => {
-    setHistoryEntryId(null);
-    setScreen(backTo);
-  };
+  const showAdmin = adminRoute && canOpenAdmin(auth.profile);
 
   return (
     <div className="relative h-screen-safe overflow-hidden">
       <Background />
       <div className="relative z-10 h-full">
-        {screen === 'home' && (
+        {showAdmin ? (
+          <AdminScreen
+            onClose={() => {
+              window.history.replaceState({}, '', '/');
+              setAdminRoute(false);
+            }}
+          />
+        ) : screen === 'home' && (
           <Home
             onGameStart={handleGameStart}
             onOnlineStart={handleOnlineStart}
-            onOpenHistory={() => openHistory(null, 'home')}
-            onOpenStats={openStats}
             isLoading={false}
+            onResumeMatch={resumeMatch}
             inspectUserId={inspectUserId}
             onClearInspectUser={() => setInspectUserId(null)}
           />
@@ -285,6 +347,7 @@ function AppContent() {
         {screen === 'loading' && (
           <div className="h-full flex flex-col items-center justify-center gap-4 px-6">
             <Card tone="white" className="flex flex-col items-center gap-3 px-8 py-6">
+              <Mark />
               <LoadingSpinner size="large" />
               <p className="font-display text-xl font-semibold">{t('loading')}</p>
             </Card>
@@ -318,24 +381,29 @@ function AppContent() {
           <Game key={gameKey} session={session} onFinish={handleFinish} onQuit={handleHome} />
         )}
 
-        {screen === 'over' && result && (
+        {screen === 'over' && result && scoreDetails && (
+          <StatsScreen
+            onBack={() => setScoreDetails(null)}
+            initialEntryId={scoreDetails}
+            closeDetailToParent
+          />
+        )}
+
+        {screen === 'over' && result && !scoreDetails && (
           <GameOver
             summary={result.summary}
             record={result.record}
             onPlayAgain={handlePlayAgain}
+            onRematch={(source) => void handleRematch(source)}
             onPlaySource={(source) => {
               if (!session) return Promise.resolve();
               return startGame(source, session.settings, 'over');
             }}
             onBackToHome={handleHome}
             onInspectProfile={(uid) => setInspectUserId(uid)}
-            onViewDetails={() => openHistory(result.entryId, 'over')}
+            onViewDetails={() => setScoreDetails(result.entryId)}
           />
         )}
-
-        {screen === 'history' && <HistoryScreen onBack={closeSubScreen} initialEntryId={historyEntryId} />}
-
-        {screen === 'stats' && <StatsScreen onBack={closeSubScreen} />}
       </div>
 
       {/* Perfil aberto fora da Home (no Lobby ou GameOver) */}
@@ -354,7 +422,7 @@ function AppContent() {
       <AuthModal />
 
       {/* Toast em tempo real de convite de sala */}
-      {auth.incomingInvite && (
+      {auth.incomingInvite && invitesEnabled() && (
         <Card
           tone="white"
           className="fixed bottom-4 right-4 left-4 sm:left-auto z-50 sm:max-w-xs flex items-center gap-3 !p-3"
@@ -419,14 +487,22 @@ function AppContent() {
 }
 
 function App() {
+  const reduceMotion = useSyncExternalStore(subscribeComfort, readReduceMotion, () => false);
+
+  useEffect(() => {
+    applyComfort();
+  }, []);
+
   return (
-    <LanguageProvider>
-      <VolumeProvider>
-        <AuthProvider>
-          <AppContent />
-        </AuthProvider>
-      </VolumeProvider>
-    </LanguageProvider>
+    <MotionConfig reducedMotion={reduceMotion ? 'always' : 'user'}>
+      <LanguageProvider>
+        <VolumeProvider>
+          <AuthProvider>
+            <AppContent />
+          </AuthProvider>
+        </VolumeProvider>
+      </LanguageProvider>
+    </MotionConfig>
   );
 }
 

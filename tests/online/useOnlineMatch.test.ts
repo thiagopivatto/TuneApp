@@ -207,10 +207,10 @@ async function mount() {
 
 async function toQuestion(): Promise<ReturnType<typeof mount> extends Promise<infer T> ? T : never> {
   const view = await mount();
-  await tick(850);
-  await tick(850);
-  await tick(850);
-  await tick(400);
+  await tick(1000);
+  await tick(1000);
+  await tick(1000);
+  await tick(1000);
   await tick(0);
   return view;
 }
@@ -341,19 +341,19 @@ describe('useOnlineMatch - carregamento inicial', () => {
 /* ------------------------------ Contagem -------------------------------- */
 
 describe('useOnlineMatch - contagem inicial', () => {
-  it('decrementa de 3 ate 0 (850ms cada) e entra na pergunta apos 400ms', async () => {
+  it('decrementa de 3 ate 0 e entra na pergunta no mesmo intervalo do numero', async () => {
     const { result } = await mount();
     expect(result.current.countdown).toBe(3);
-    await tick(849);
+    await tick(999);
     expect(result.current.countdown).toBe(3);
     await tick(1);
     expect(result.current.countdown).toBe(2);
-    await tick(850);
+    await tick(1000);
     expect(result.current.countdown).toBe(1);
-    await tick(850);
+    await tick(1000);
     expect(result.current.countdown).toBe(0);
     expect(result.current.phase).toBe('countdown');
-    await tick(399);
+    await tick(999);
     expect(result.current.phase).toBe('countdown');
     await tick(1);
     expect(result.current.phase).toBe('question');

@@ -97,6 +97,8 @@ interface AuthContextValue {
   ratings: Record<RankedPlaylist, PlayerRating>;
   taste: MusicTaste;
   onlinePresence: Record<string, { status: PresenceState; roomCode?: string }>;
+  /** Sala em que este jogador está, quando a presença foi marcada. */
+  selfRoom?: string;
   incomingInvite: RoomInvite | null;
   authModalOpen: boolean;
   authModalTab: 'signup' | 'signin';
@@ -109,7 +111,7 @@ interface AuthContextValue {
   dismissInvite: () => void;
   /** `needsConfirmation` = conta criada, mas o jogador precisa confirmar o e-mail antes de entrar. */
   signUpQuick: (input: { username: string; email: string; password: string }) => Promise<{ needsConfirmation: boolean }>;
-  signInPassword: (input: { email: string; password: string }) => Promise<void>;
+  signInPassword: (input: { login: string; password: string }) => Promise<void>;
   signInSocial: (provider: SocialProvider, extraScopes?: string) => Promise<void>;
   continueAsGuest: (nickname?: string) => void;
   updateGuest: (patch: Partial<GuestIdentity>) => void;
@@ -147,6 +149,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [onlinePresence, setOnlinePresence] = useState<Record<string, { status: PresenceState; roomCode?: string }>>(
     {}
   );
+  const [selfRoom, setSelfRoom] = useState<string | undefined>();
   const [incomingInvite, setIncomingInvite] = useState<RoomInvite | null>(null);
 
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -298,6 +301,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const setPresenceActivity = useCallback(
     (status: PresenceState, roomCode?: string) => {
       presenceActivityRef.current = { status, roomCode };
+      setSelfRoom(roomCode);
       if (socialChannelRef.current && user) {
         void socialChannelRef.current.track({ userId: user.id, status, roomCode });
       }
@@ -308,20 +312,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const sendRoomInvite = useCallback(
     async (toUserId: string, roomCode: string, playlistLabel: string) => {
       if (!socialChannelRef.current || !user) return;
+      const payload = {
+        id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        toUserId,
+        fromUserId: user.id,
+        fromName: profile?.displayName ?? user.email ?? 'Player',
+        fromAvatar: profile?.avatarUrl ?? '🎧',
+        roomCode,
+        playlistLabel,
+        sentAt: Date.now(),
+      };
       await socialChannelRef.current.send({
         type: 'broadcast',
         event: 'room_invite',
-        payload: {
-          id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          toUserId,
-          fromUserId: user.id,
-          fromName: profile?.displayName ?? user.email ?? 'Player',
-          fromAvatar: profile?.avatarUrl ?? '🎧',
-          roomCode,
-          playlistLabel,
-          sentAt: Date.now(),
-        },
+        payload,
       });
+      const { saveNotice } = await import('../services/social');
+      void saveNotice(toUserId, 'room_invite', payload);
     },
     [user, profile]
   );
@@ -375,9 +382,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [guest.avatarUrl, guest.region, loadBundleForUser]
   );
 
-  const signInPassword = useCallback(async ({ email, password }: { email: string; password: string }) => {
+  const signInPassword = useCallback(async ({ login, password }: { login: string; password: string }) => {
     if (!supabase) throw new Error('SUPABASE_NOT_CONFIGURED');
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    const typed = login.trim().replace(/^@/, '');
+    let email = typed;
+    if (!typed.includes('@')) {
+      const { data, error } = await supabase.rpc('email_for_username', { p_username: typed });
+      if (error || typeof data !== 'string' || data.length === 0) throw new Error('USERNAME_NOT_FOUND');
+      email = data;
+    }
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
     if (error) throw new Error(error.message);
     setAuthModalOpen(false);
   }, []);
@@ -506,6 +520,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ratings,
       taste,
       onlinePresence,
+      selfRoom,
       incomingInvite,
       authModalOpen,
       authModalTab,
@@ -543,6 +558,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ratings,
       taste,
       onlinePresence,
+      selfRoom,
       incomingInvite,
       authModalOpen,
       authModalTab,

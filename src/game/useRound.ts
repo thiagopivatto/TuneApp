@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../audio/audioEngine';
 import { tracksToWarm } from '../audio/liteMode';
-import { GameMode, Question } from '../types/game';
+import { GameMode, Question, SnippetStart } from '../types/game';
 import { GamePhase } from './gameReducer';
-import { getSnippetStageIndex, isSnippetAudible } from './rules';
+import { getSnippetStageIndex, isSnippetAudible, snippetOffsetSeconds } from './rules';
 
 export type RoundStatus = 'idle' | 'preparing' | 'running' | 'blocked' | 'failed';
 
@@ -16,6 +16,8 @@ interface RoundArgs {
   baseLimitMs: number;
   bonusMs: number;
   paused: boolean;
+  /** Onde a prévia começa (padrão: no início). */
+  snippetStart?: SnippetStart;
   onTimeout: () => void;
 }
 
@@ -59,6 +61,13 @@ export function useRound(args: RoundArgs) {
   const stageRef = useRef(0);
   const bufferingRef = useRef(false);
   const lastRenderRef = useRef(0);
+  const offsetRef = useRef(0);
+
+  /** `play` com o segundo inicial só quando ele existe, para o caminho padrão ficar idêntico. */
+  const playFrom = useCallback((audio: HTMLAudioElement) => {
+    const offset = offsetRef.current;
+    return offset > 0 ? audioEngine.play(audio, true, offset) : audioEngine.play(audio, true);
+  }, []);
 
   const stopClock = useCallback(() => {
     tickingRef.current = false;
@@ -151,7 +160,7 @@ export function useRound(args: RoundArgs) {
               stageRef.current = idx;
               setStageIndex(idx);
               try {
-                audio.currentTime = 0;
+                audio.currentTime = offsetRef.current;
               } catch {
                 // sem seek disponivel
               }
@@ -210,8 +219,13 @@ export function useRound(args: RoundArgs) {
       audioRef.current = audio;
       attachListeners(audio);
 
+      offsetRef.current = snippetOffsetSeconds(
+        argsRef.current.snippetStart,
+        audio.duration,
+        argsRef.current.baseLimitMs
+      );
       try {
-        await audioEngine.play(audio, true);
+        await playFrom(audio);
       } catch (error) {
         if (runIdRef.current !== runId) return;
         const blocked = error instanceof DOMException && error.name === 'NotAllowedError';
@@ -223,7 +237,7 @@ export function useRound(args: RoundArgs) {
       setStatus('running');
       startClock(runId);
     })();
-  }, [args.phase, args.roundKey, args.question, args.baseLimitMs, attachListeners, startClock, stopClock]);
+  }, [args.phase, args.roundKey, args.question, args.baseLimitMs, attachListeners, playFrom, startClock, stopClock]);
 
   // Revelacao: a musica continua tocando enquanto o jogador ve a resposta.
   useEffect(() => {
@@ -233,7 +247,7 @@ export function useRound(args: RoundArgs) {
     if (audio.paused && !audio.ended) {
       if (argsRef.current.mode === 'snippets') {
         try {
-          audio.currentTime = 0;
+          audio.currentTime = offsetRef.current;
         } catch {
           // sem seek disponivel
         }
@@ -260,7 +274,7 @@ export function useRound(args: RoundArgs) {
     if (!audio) return;
 
     try {
-      await audioEngine.play(audio, true);
+      await playFrom(audio);
     } catch {
       return;
     }
@@ -269,7 +283,7 @@ export function useRound(args: RoundArgs) {
     elapsedRef.current = 0;
     setStatus('running');
     startClock(runId);
-  }, [startClock]);
+  }, [playFrom, startClock]);
 
   const getSnapshot = useCallback((): RoundSnapshot => {
     const now = performance.now();

@@ -10,7 +10,7 @@ export default function AudioBlockedOverlay({ onStart }: Props) {
   const { t } = useLanguage();
 
   return (
-    <div className="fixed inset-0 z-40 flex items-center justify-center bg-ink/80 p-4">
+    <div className="fixed inset-0 z-40 flex items-center justify-center bg-scrim/80 p-4">
       <Button variant="primary" size="xl" onClick={onStart}>
         ▶ {t('audioBlocked')}
       </Button>

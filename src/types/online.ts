@@ -60,6 +60,8 @@ export interface UserProfile {
   bestCombo: number;
   achievements: string[];
   createdAt: string;
+  isAdmin?: boolean;
+  banned?: boolean;
 }
 
 export interface PlayerRating {
@@ -94,6 +96,7 @@ export interface FriendEntry {
   /** Melhor rank entre as filas ranqueadas. */
   tier: number;
   division: number;
+  mmr?: number;
 }
 
 export interface RoomInvite {

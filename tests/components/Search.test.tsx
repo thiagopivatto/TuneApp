@@ -73,33 +73,26 @@ describe('Search', () => {
       expect(dropdown()).not.toBeInTheDocument();
     });
 
-    it('so busca depois de 300ms sem digitar, com o texto aparado e includePlaylist=true por padrao', async () => {
+    it('busca na hora, com o texto aparado e includePlaylist=true por padrao', async () => {
       const { input } = setup();
       fireEvent.change(input, { target: { value: ' ab ' } });
       expect(input.value).toBe(' ab ');
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(299);
-      });
-      expect(searchCatalog).not.toHaveBeenCalled();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1);
-      });
       expect(searchCatalog).toHaveBeenCalledTimes(1);
       expect(searchCatalog).toHaveBeenCalledWith('ab', true);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+      });
     });
 
-    it('digitar de novo reinicia o debounce (so a ultima busca acontece)', async () => {
+    it('cada letra dispara a busca e vale a ultima', async () => {
       const { input } = setup();
       fireEvent.change(input, { target: { value: 'a' } });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(200);
-      });
       fireEvent.change(input, { target: { value: 'ab' } });
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(300);
+        await vi.advanceTimersByTimeAsync(0);
       });
-      expect(searchCatalog).toHaveBeenCalledTimes(1);
-      expect(searchCatalog).toHaveBeenCalledWith('ab', true);
+      expect(searchCatalog).toHaveBeenCalledTimes(2);
+      expect(searchCatalog).toHaveBeenLastCalledWith('ab', true);
     });
 
     it('repassa includePlaylist=false ao servico', async () => {
@@ -108,26 +101,26 @@ describe('Search', () => {
       expect(searchCatalog).toHaveBeenCalledWith('rock', false);
     });
 
-    it('trocar includePlaylist cancela a busca pendente e usa o novo valor nas proximas', async () => {
+    it('trocar includePlaylist ignora a busca antiga e usa o novo valor nas proximas', async () => {
       const { input, rerender, onSelect } = setup({ includePlaylist: true });
       fireEvent.change(input, { target: { value: 'rock' } });
+      expect(searchCatalog).toHaveBeenCalledWith('rock', true);
       rerender(<Search onSelect={onSelect} includePlaylist={false} />);
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(400);
-      });
-      expect(searchCatalog).not.toHaveBeenCalled();
       await search(input, 'rock2');
-      expect(searchCatalog).toHaveBeenCalledWith('rock2', false);
+      expect(searchCatalog).toHaveBeenLastCalledWith('rock2', false);
     });
 
-    it('desmontar cancela a busca pendente', async () => {
+    it('desmontar ignora a resposta que chega depois', async () => {
+      const pending = defer<Source[]>();
+      searchCatalog.mockReturnValueOnce(pending.promise);
       const { input, unmount } = setup();
       fireEvent.change(input, { target: { value: 'ab' } });
+      expect(searchCatalog).toHaveBeenCalledTimes(1);
       unmount();
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(500);
+        pending.resolve([artist(1)]);
       });
-      expect(searchCatalog).not.toHaveBeenCalled();
+      expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     });
 
     it('limpar o campo (ou deixar so espacos) cancela a busca e zera tudo', async () => {
@@ -140,9 +133,9 @@ describe('Search', () => {
       expect(dropdown()).not.toBeInTheDocument();
       expect(screen.queryByText(/No results/)).not.toBeInTheDocument();
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(400);
+        await vi.advanceTimersByTimeAsync(0);
       });
-      expect(searchCatalog).toHaveBeenCalledTimes(1);
+      expect(searchCatalog).toHaveBeenCalledTimes(2);
     });
 
     it('limpar o campo durante uma busca em andamento remove o spinner e ignora a resposta', async () => {
@@ -312,16 +305,17 @@ describe('Search', () => {
       expect(screen.queryByText(/No results/)).not.toBeInTheDocument();
     });
 
-    it('selecionar durante o debounce cancela a busca pendente', async () => {
+    it('selecionar ignora a busca que ainda nao voltou', async () => {
       const { input, onSelect } = setup();
       await search(input, 'ab');
       fireEvent.change(input, { target: { value: 'abc' } });
       fireEvent.click(options()[0]);
       expect(onSelect).toHaveBeenCalledTimes(1);
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(400);
+        await vi.advanceTimersByTimeAsync(0);
       });
-      expect(searchCatalog).toHaveBeenCalledTimes(1);
+      expect(searchCatalog).toHaveBeenCalledTimes(2);
+      expect(dropdown()).not.toBeInTheDocument();
     });
 
     it('passar o mouse marca o item como ativo', async () => {

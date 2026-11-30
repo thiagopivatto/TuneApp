@@ -1,5 +1,6 @@
-import { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, ReactNode } from 'react';
 import { audioEngine } from '../audio/audioEngine';
+import { setUiSoundGain } from '../utils/uiSound';
 
 interface VolumeContextType {
   volume: number;
@@ -10,28 +11,41 @@ interface VolumeContextType {
 
 const VolumeContext = createContext<VolumeContextType | undefined>(undefined);
 
-export function VolumeProvider({ children }: { children: ReactNode }) {
-  const [volume, setVolume] = useState(() => {
-    const saved = localStorage.getItem('volume');
-    const parsed = saved ? parseInt(saved, 10) : 100;
-    return Number.isFinite(parsed) && parsed >= 0 && parsed <= 100 ? parsed : 100;
-  });
+function clamp(volume: number): number {
+  if (!Number.isFinite(volume)) return 100;
+  return Math.min(100, Math.max(0, Math.round(volume)));
+}
 
-  const [isMuted, setIsMuted] = useState(() => {
-    return localStorage.getItem('isMuted') === 'true';
-  });
+/**
+ * A partida começa no ganho cheio e não reescreve o volume já salvo.
+ * O controle das configurações grava e aplica só quando a pessoa move.
+ */
+export function VolumeProvider({ children }: { children: ReactNode }) {
+  const [volume, setVolumeState] = useState(100);
+  const [isMuted, setMutedState] = useState(false);
 
   useEffect(() => {
-    localStorage.setItem('volume', volume.toString());
-    localStorage.setItem('isMuted', isMuted.toString());
     audioEngine.setVolume(volume, isMuted);
+    setUiSoundGain(volume, isMuted);
   }, [volume, isMuted]);
 
-  return (
-    <VolumeContext.Provider value={{ volume, isMuted, setVolume, setIsMuted }}>
-      {children}
-    </VolumeContext.Provider>
+  const setVolume = (next: number) => {
+    const value = clamp(next);
+    localStorage.setItem('volume', String(value));
+    setVolumeState(value);
+  };
+
+  const setIsMuted = (muted: boolean) => {
+    localStorage.setItem('isMuted', String(muted));
+    setMutedState(muted);
+  };
+
+  const value = useMemo<VolumeContextType>(
+    () => ({ volume, isMuted, setVolume, setIsMuted }),
+    [volume, isMuted]
   );
+
+  return <VolumeContext.Provider value={value}>{children}</VolumeContext.Provider>;
 }
 
 export function useVolume() {

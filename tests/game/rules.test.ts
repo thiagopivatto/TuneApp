@@ -11,6 +11,7 @@ import {
   getSnippetStageIndex,
   isSnippetAudible,
   multiplayerAllowed,
+  snippetOffsetSeconds,
 } from '../../src/game/rules';
 import type { Difficulty, GameMode, GameSettings, Multiplayer } from '../../src/types/game';
 
@@ -117,6 +118,34 @@ describe('isSnippetAudible', () => {
     [999999, true],
   ])('em %i ms => audivel=%s', (elapsed, audible) => {
     expect(isSnippetAudible(elapsed)).toBe(audible);
+  });
+});
+
+describe('snippetOffsetSeconds', () => {
+  it('no inicio (ou sem escolha) a previa comeca em 0', () => {
+    expect(snippetOffsetSeconds(undefined, 30, 10_000)).toBe(0);
+    expect(snippetOffsetSeconds('start', 30, 10_000)).toBe(0);
+  });
+
+  it('no refrao comeca em ~35% da previa', () => {
+    expect(snippetOffsetSeconds('chorus', 30, 10_000)).toBeCloseTo(10.5);
+  });
+
+  it('aleatorio fica na primeira metade e usa o sorteador recebido', () => {
+    expect(snippetOffsetSeconds('random', 30, 10_000, () => 0)).toBe(0);
+    expect(snippetOffsetSeconds('random', 30, 10_000, () => 0.5)).toBeCloseTo(7.5);
+    expect(snippetOffsetSeconds('random', 30, 10_000, () => 0.999)).toBeLessThan(15);
+  });
+
+  it('sempre sobra audio para o tempo da rodada, o bonus de tempo e 1s de folga', () => {
+    const offset = snippetOffsetSeconds('chorus', 30, 22_000);
+    expect(offset + 22 + TIME_BONUS_MS / 1000 + 1).toBeLessThanOrEqual(30);
+    expect(snippetOffsetSeconds('chorus', 30, 60_000)).toBe(0);
+  });
+
+  it('duracao desconhecida usa 30s', () => {
+    expect(snippetOffsetSeconds('chorus', Number.NaN, 5_000)).toBeCloseTo(10.5);
+    expect(snippetOffsetSeconds('chorus', 0, 5_000)).toBeCloseTo(10.5);
   });
 });
 

@@ -15,6 +15,8 @@ export class FakeAudioElement extends EventTarget {
   ended = false;
   readyState = 0;
   error: unknown = null;
+  /** Duração do preview em segundos (NaN até o navegador saber). */
+  duration = Number.NaN;
   private _currentTime = 0;
   /** Quando true, atribuir `currentTime` lanca (simula navegador sem metadados). */
   throwOnSeek = false;

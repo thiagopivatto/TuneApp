@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import type { RealtimeChannel } from '@supabase/supabase-js';
-import { supabase } from '../../lib/supabase';
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from 'framer-motion';
+import { isLiteDevice } from '../../audio/liteMode';
 import { unlockAudio } from '../../audio/context';
 import { audioEngine } from '../../audio/audioEngine';
 import { Question, Source } from '../../types/game';
@@ -37,7 +36,6 @@ import TimerBar from '../game/TimerBar';
 import LoadingSpinner from '../LoadingSpinner';
 import Chip from '../ui/Chip';
 import OnlineScoreboard from './OnlineScoreboard';
-import MatchChatDrawer, { ChatLine } from './MatchChatDrawer';
 import type { TranslationKey } from '../../i18n/translations';
 
 interface Props {
@@ -55,12 +53,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
 
   const [showQuit, setShowQuit] = useState(false);
   const [confettiKey, setConfettiKey] = useState(0);
-  const [bursts, setBursts] = useState<{ id: string; emoji: string; name: string }[]>([]);
-  const [chatLines, setChatLines] = useState<ChatLine[]>([]);
-  const [chatDraft, setChatDraft] = useState('');
   const [trackVote, setTrackVote] = useState<TrackVote | null>(null);
-  const reactRef = useRef<RealtimeChannel | null>(null);
-  const REACTIONS = ['🔥', '😂', '👏', '😱', '💜', '🎵'];
   const localProgress = loadProgress();
   const accountLevel = auth.profile?.level || levelFromScore(localProgress.totalScore).level;
   const accountXp = auth.profile?.xp ?? Math.round(localProgress.totalScore / 5);
@@ -70,48 +63,6 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
   );
   const accountTier = bestRating?.tier ?? 0;
   const accountDivision = bestRating?.division ?? 0;
-
-  useEffect(() => {
-    const client = supabase;
-    if (!client) return;
-    const channel = client
-      .channel(`match-react:${matchId}`)
-      .on('broadcast', { event: 'emoji' }, ({ payload }) => {
-        const body = payload as { id: string; emoji: string; name: string };
-        if (!body?.id) return;
-        setBursts((prev) => [...prev.filter((item) => item.id !== body.id).slice(-6), body]);
-        setChatLines((prev) => [...prev, { id: body.id, sender: body.name, text: body.emoji }]);
-        window.setTimeout(() => setBursts((prev) => prev.filter((item) => item.id !== body.id)), 2200);
-      })
-      .on('broadcast', { event: 'chat' }, ({ payload }) => {
-        const body = payload as ChatLine;
-        if (!body?.id) return;
-        setChatLines((prev) => (prev.some((item) => item.id === body.id) ? prev : [...prev, body]));
-      })
-      .subscribe();
-    reactRef.current = channel;
-    return () => {
-      reactRef.current = null;
-      void client.removeChannel(channel);
-    };
-  }, [matchId]);
-
-  const sendReaction = (emoji: string) => {
-    const body = { id: `${Date.now()}_${emoji}`, emoji, name: auth.displayName };
-    setBursts((prev) => [...prev.slice(-6), body]);
-    setChatLines((prev) => [...prev, { id: body.id, sender: body.name, text: emoji }]);
-    window.setTimeout(() => setBursts((prev) => prev.filter((item) => item.id !== body.id)), 2200);
-    void reactRef.current?.send({ type: 'broadcast', event: 'emoji', payload: body });
-  };
-
-  const sendChat = () => {
-    const text = chatDraft.trim();
-    if (!text) return;
-    const line: ChatLine = { id: `${Date.now()}_chat`, sender: auth.displayName, text };
-    setChatLines((prev) => [...prev, line]);
-    setChatDraft('');
-    void reactRef.current?.send({ type: 'broadcast', event: 'chat', payload: line });
-  };
 
   const sfx = useRef({ volume, isMuted });
   sfx.current = { volume, isMuted };
@@ -210,7 +161,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
         return;
       }
       if (phase !== 'question' || !currentRound || myPick !== null || showQuit) return;
-      const idx = ['1', '2', '3', '4'].indexOf(e.key);
+      const idx = ['1', '2', '3', '4', '5'].indexOf(e.key);
       if (idx >= 0 && currentRound.options[idx]) {
         e.preventDefault();
         void selectOption(currentRound.options[idx]);
@@ -232,7 +183,8 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
   const revealed = phase === 'reveal' && reveal !== null;
   const running = audioStatus === 'running';
   const ratio = limitMs > 0 ? timeLeftMs / limitMs : 0;
-  const blurPx = revealed ? 0 : phase === 'question' ? Math.round(24 - 12 * (1 - ratio)) : 26;
+  const lite = isLiteDevice();
+  const blurPx = lite || revealed ? 0 : phase === 'question' ? Math.round(24 - 12 * (1 - ratio)) : 26;
   const danger = phase === 'question' && running && timeLeftMs <= 3000;
   const playlistName = t(`playlist_${match.playlist}` as TranslationKey);
 
@@ -361,7 +313,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
               src={currentRound.coverUrl}
               blurPx={blurPx}
               roundKey={`online-${roundIndex}`}
-              visualizerActive={running && !buffering}
+              visualizerActive={!lite && running && !buffering}
             />
 
             <FloatingPoints
@@ -369,18 +321,6 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
               points={revealed && lastResult?.correct ? lastResult.points : 0}
               multiplier={lastResult?.multiplier ?? 1}
             />
-            {bursts.length > 0 && (
-              <div className="pointer-events-none absolute left-2 top-2 z-10 flex flex-col gap-1">
-                {bursts.map((burst) => (
-                  <span
-                    key={burst.id}
-                    className="rounded-full border-[3px] border-ink bg-white px-2 py-0.5 text-sm font-bold text-ink"
-                  >
-                    {burst.emoji} {burst.name}
-                  </span>
-                ))}
-              </div>
-            )}
             <ReactionToast
               text={revealed && lastResult ? t(lastResult.reaction) : ''}
               correct={lastResult?.correct ?? false}
@@ -428,7 +368,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
               revealed={revealed}
               correctAnswer={reveal?.correctAnswer ?? ''}
               picks={mappedAnswers.map((a) => ({ playerId: a.playerId, answer: a.answer }))}
-              keyLabels={[['1'], ['2'], ['3'], ['4']]}
+              keyLabels={[['1'], ['2'], ['3'], ['4'], ['5']]}
               playerTags={players.map((p) => p.displayName)}
               onSelect={(opt) => void selectOption(opt)}
             />
@@ -457,15 +397,6 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
           }}
         />
       )}
-
-      <MatchChatDrawer
-        lines={chatLines}
-        draft={chatDraft}
-        onDraft={setChatDraft}
-        onSend={sendChat}
-        reactions={REACTIONS}
-        onReact={sendReaction}
-      />
 
       <QuitDialog
         open={showQuit}

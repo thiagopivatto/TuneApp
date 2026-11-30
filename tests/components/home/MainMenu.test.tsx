@@ -22,10 +22,8 @@ function setup(auth: Partial<AuthValue> = {}, level = 3, tab: HomeTab = 'solo') 
   const handlers = {
     onSolo: vi.fn(),
     onOnline: vi.fn(),
-    onHistory: vi.fn(),
     onStats: vi.fn(),
     onProfile: vi.fn(),
-    onRules: vi.fn(),
   };
   renderWithProviders(
     <MainMenu level={level} tab={tab} settings={<div>ajustes</div>} {...handlers}>
@@ -44,32 +42,40 @@ describe('MainMenu', () => {
     setup({ displayName: 'Thiago', avatarUrl: '🦊' });
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(pt.title);
     expect(screen.getByText(pt.tagline)).toBeInTheDocument();
-    expect(screen.getByRole('textbox', { name: pt.displayNamePlaceholder })).toHaveValue('Thiago');
-    expect(screen.getByRole('button', { name: pt.profAvatar })).toHaveTextContent('🦊');
+    expect(screen.getByText('Thiago')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: pt.profile })).toHaveTextContent('👤');
+    expect(screen.getByRole('button', { name: pt.profile })).not.toHaveTextContent('🦊');
     expect(screen.getByText('Nv. 3')).toBeInTheDocument();
   });
 
-  it('trocar o avatar e o nome grava no perfil sem abrir a tela de perfil', async () => {
-    const auth = setAuth({ displayName: 'Me', avatarUrl: '🎧' });
+  it('o icone de quem esta logado abre o perfil', async () => {
+    const { user, onProfile } = setup();
+    await user.click(screen.getByRole('button', { name: pt.profile }));
+    expect(onProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('visitante: o icone abre o login e o lapis edita apelido e icone', async () => {
+    const auth = setAuth({ isGuest: true, isAuthenticated: false, displayName: 'Me', avatarUrl: '🎧' });
     const handlers = {
       onSolo: vi.fn(),
       onOnline: vi.fn(),
-      onHistory: vi.fn(),
       onStats: vi.fn(),
       onProfile: vi.fn(),
-      onRules: vi.fn(),
     };
     renderWithProviders(
-      <MainMenu level={3} tab="solo" settings={<div>ajustes</div>} {...handlers}>
+      <MainMenu level={3} tab="solo" {...handlers}>
         <div>conteudo</div>
       </MainMenu>
     );
     const user = userEvent.setup();
 
-    await user.click(screen.getByRole('button', { name: pt.profAvatar }));
+    await user.click(screen.getByRole('button', { name: pt.profile }));
+    expect(auth.openAuthModal).toHaveBeenCalledWith('signup');
+    expect(handlers.onProfile).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: pt.homePencil }));
     await user.click(screen.getByRole('button', { name: '🎸' }));
     expect(auth.updateProfile).toHaveBeenCalledWith({ avatarUrl: '🎸' });
-    expect(handlers.onProfile).not.toHaveBeenCalled();
 
     const name = screen.getByRole('textbox', { name: pt.displayNamePlaceholder });
     await user.clear(name);
@@ -93,45 +99,28 @@ describe('MainMenu', () => {
     expect(screen.queryByRole('button', { name: new RegExp(`^${pt.multi_turns}$`) })).toBeNull();
   });
 
-  it('atalhos: historico, estatisticas e perfil', async () => {
-    const { user, onHistory, onStats, onProfile } = setup();
-    await user.click(screen.getByRole('button', { name: new RegExp(pt.homeHistory) }));
+  it('atalhos: estatisticas e perfil, sem historico no topo', async () => {
+    const { user, onStats, onProfile } = setup();
+    expect(screen.queryByRole('button', { name: new RegExp(pt.homeHistory) })).toBeNull();
     await user.click(screen.getByRole('button', { name: new RegExp(pt.homeStats) }));
-    await user.click(screen.getByRole('button', { name: new RegExp(`^${pt.profile}$`) }));
-    expect(onHistory).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: pt.profile }));
     expect(onStats).toHaveBeenCalledTimes(1);
     expect(onProfile).toHaveBeenCalledTimes(1);
   });
 
-  it('regras chama o callback, e volume e idioma ficam no menu', async () => {
-    const { user, onRules } = setup();
-    expect(screen.getByRole('slider', { name: pt.volume })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: pt.volume })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: pt.rules }));
-    expect(onRules).toHaveBeenCalledTimes(1);
+  it('nao tem rodape: regras e textos legais ficam nos ajustes e o idioma no menu', () => {
+    setup();
+    expect(screen.queryByRole('contentinfo')).toBeNull();
+    expect(screen.queryByRole('button', { name: pt.rules })).toBeNull();
+    expect(screen.queryByRole('button', { name: pt.legalTerms })).toBeNull();
+    expect(screen.queryByRole('slider', { name: pt.volume })).not.toBeInTheDocument();
     expect(screen.getByTestId('language-selector')).toBeInTheDocument();
   });
 
-  it('icone de volume: 🔊 por padrao', () => {
-    setup();
-    expect(screen.getByRole('button', { name: pt.volume })).toHaveTextContent('🔊');
-  });
-
-  it('icone de volume: 🔇 quando esta no mudo', () => {
-    localStorage.setItem('isMuted', 'true');
-    setup();
-    expect(screen.getByRole('button', { name: pt.volume })).toHaveTextContent('🔇');
-  });
-
-  it('icone de volume: 🔇 quando o volume e zero', () => {
-    localStorage.setItem('volume', '0');
-    setup();
-    expect(screen.getByRole('button', { name: pt.volume })).toHaveTextContent('🔇');
-  });
-
-  it('visitantes veem o link de entrar', () => {
+  it('visitante nao ve o link solto de entrar', () => {
     setup({ isGuest: true, isAuthenticated: false });
-    expect(screen.getByRole('button', { name: pt.authSignInTab })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: pt.authSignInTab })).toBeNull();
+    expect(screen.getByRole('button', { name: pt.homePencil })).toBeInTheDocument();
   });
 
   it('usuarios autenticados nao veem o link de entrar', () => {

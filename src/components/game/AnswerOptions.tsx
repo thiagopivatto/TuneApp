@@ -27,6 +27,7 @@ const SLOTS = [
   { color: 'bg-candy-blue text-ink', shape: '◆' },
   { color: 'bg-candy-yellow text-ink', shape: '●' },
   { color: 'bg-candy-green text-ink', shape: '■' },
+  { color: 'bg-candy-pink text-ink', shape: '★' },
 ];
 
 /** Grade 2x2 de respostas: botoes grandes e coloridos, com feedback claro ao revelar. */
@@ -63,7 +64,9 @@ export default function AnswerOptions({
 
   return (
     <div
-      className="grid grid-cols-2 auto-rows-fr gap-2 h-[clamp(7.5rem,23vh,13rem)] max-[320px]:grid-cols-1 max-[320px]:h-auto"
+      className={`grid grid-cols-2 auto-rows-fr gap-2 max-[320px]:grid-cols-1 ${
+        options.length > 4 ? 'sm:h-[clamp(10rem,33vh,17rem)]' : 'sm:h-[clamp(7.5rem,23vh,13rem)]'
+      }`}
       role="group"
     >
       {options.map((option, index) => {
@@ -74,6 +77,8 @@ export default function AnswerOptions({
         const wrongPick = revealed && !isCorrect && optionPicks.length > 0;
         const isDisabled = disabled || revealed || isEliminated;
         const keys = keyLabels[index] ?? [];
+        // Quantidade ímpar (3 ou 5): a última alternativa ocupa a linha inteira.
+        const lastOdd = options.length % 2 === 1 && index === options.length - 1;
 
         let style = slot.color;
         if (isCorrect) style = 'bg-candy-green text-ink ring-4 ring-white';
@@ -101,7 +106,7 @@ export default function AnswerOptions({
               scale: isCorrect && !reduceMotion ? [1, 1.05, 1] : 1,
             }}
             transition={{ delay: reduceMotion || revealed ? 0 : index * 0.05, duration: revealed ? 0.5 : 0.25 }}
-            className={`relative min-h-[44px] min-w-0 flex items-center gap-2 px-3 text-left rounded-2xl border-[3px] border-ink shadow-pop-sm
+            className={`relative min-h-[44px] ${options.length > 4 ? 'max-sm:min-h-[3.5rem]' : 'max-sm:min-h-[4.5rem]'} ${lastOdd ? 'col-span-2 max-[320px]:col-span-1' : ''} max-sm:py-2 min-w-0 flex items-center gap-2 px-3 text-left rounded-2xl border-[3px] border-ink shadow-pop-sm
               font-display font-semibold leading-tight select-none
               focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80
               enabled:hover:brightness-105
@@ -110,7 +115,7 @@ export default function AnswerOptions({
             <span aria-hidden="true" className="shrink-0 text-lg leading-none">
               {isCorrect ? '✓' : wrongPick ? '✗' : slot.shape}
             </span>
-            <span className="flex-1 min-w-0 text-[clamp(0.8rem,2vh,1.05rem)] line-clamp-2 break-words">{option}</span>
+            <span className="flex-1 min-w-0 text-[clamp(0.8rem,2vh,1.05rem)] line-clamp-2 max-sm:line-clamp-3 break-words">{option}</span>
             {optionPicks.length > 0 && playerTags.length > 1 && (
               <span className="flex shrink-0 gap-1">
                 {optionPicks.map((pick) => (

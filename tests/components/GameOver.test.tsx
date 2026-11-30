@@ -251,11 +251,12 @@ describe('GameOver - efeitos de entrada (som e confete)', () => {
     expect(screen.getByTestId('confetti')).toHaveAttribute('data-burst', '0');
   });
 
-  it('respeita volume e mudo salvos ao tocar o som final', () => {
+  it('ignora volume e mudo salvos ao tocar o som final', () => {
     localStorage.setItem('volume', '35');
     localStorage.setItem('isMuted', 'true');
     renderGameOver();
-    expect(playFinishSound).toHaveBeenCalledWith(35, true, false);
+    expect(playFinishSound).toHaveBeenCalledWith(100, false, false);
+    expect(localStorage.getItem('volume')).toBe('35');
   });
 
   it('multijogador local com vencedor comemora com 160 pecas de confete', () => {
@@ -349,10 +350,31 @@ describe('GameOver - musicas da partida', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
   });
 
-  it('a lista rola dentro do painel (scroll-y), sem paginacao', () => {
+  it('a lista nao rola e mostra todas as musicas, sem paginas', () => {
     const { container } = renderGameOver();
-    expect(container.querySelector('.scroll-y')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /next|prev/i })).not.toBeInTheDocument();
+    expect(container.querySelector('.scroll-y')).not.toBeInTheDocument();
+    expect(container.querySelector('.overflow-hidden')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Previous songs' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Next songs' })).not.toBeInTheDocument();
+    expect(screen.getAllByRole('listitem')).toHaveLength(3);
+  });
+
+  it('no celular a lista de musicas e de uma coluna e rola so abaixo de 1024px', () => {
+    const { container } = renderGameOver();
+    const list = screen.getByText('Songs Played').closest('div')!.querySelector('ul')!;
+    expect(list).toHaveClass('grid-cols-1', 'sm:grid-cols-2');
+    expect(list).not.toHaveClass('grid-cols-2');
+    const panel = container.querySelector('.max-lg\\:scroll-y');
+    expect(panel).not.toBeNull();
+    expect(panel).toHaveClass('lg:overflow-hidden');
+  });
+
+  it('as respostas de cada musica quebram em varias linhas em vez de espremer', () => {
+    renderGameOver();
+    const chip = screen.getByText('✓ Correct +280');
+    const answer = chip.closest('span.inline-flex.flex-wrap');
+    expect(answer).not.toBeNull();
+    expect(answer!.parentElement).toHaveClass('flex-wrap');
   });
 
   it('erro mostra "Missed" e timeout mostra "Time\'s up!" sem tempo', () => {
@@ -489,11 +511,11 @@ describe('GameOver - partida online', () => {
   /** Cartao (Card) da linha de um jogador pelo nome exibido. */
   const rowCard = (name: string) => screen.getByText(name).closest('li')!.firstElementChild as HTMLElement;
 
-  it('vitoria do proprio jogador: titulo "Victory!" e botao "Find Next Match"', async () => {
+  it('vitoria do proprio jogador: titulo "Victory!" e botao "Back to lobby"', async () => {
     const user = userEvent.setup();
     const { onPlayAgain } = renderGameOver({ summary: onlineSummary() });
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Victory!');
-    await user.click(screen.getByRole('button', { name: 'Find Next Match' }));
+    await user.click(screen.getByRole('button', { name: 'Back to lobby' }));
     expect(onPlayAgain).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: 'Play Again' })).not.toBeInTheDocument();
     expect(playFinishSound).toHaveBeenCalledWith(100, false, true);

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import AnswerOptions, { type OptionPick } from '../../../src/components/game/AnswerOptions';
 import { setReducedMotion } from '../../mocks/motionState';
 
@@ -55,11 +55,40 @@ describe('AnswerOptions', () => {
     ]);
   });
 
-  it('a grade tem altura fixa e respostas viram 1 coluna em telas muito estreitas', () => {
+  it('a altura fixa so vale a partir de 640px e respostas viram 1 coluna em telas muito estreitas', () => {
     renderOptions();
     const group = screen.getByRole('group');
     expect(group).toHaveClass('grid-cols-2', 'max-[320px]:grid-cols-1');
-    expect(group.className).toContain('h-[clamp(');
+    expect(group).toHaveClass('sm:h-[clamp(7.5rem,23vh,13rem)]');
+    // No celular a grade cresce com o conteudo: nenhuma classe de altura sem prefixo.
+    const unprefixed = group.className.split(/\s+/).filter((name) => /^h-/.test(name));
+    expect(unprefixed).toEqual([]);
+  });
+
+  it('no celular o titulo quebra em ate 3 linhas e o botao tem altura minima confortavel', () => {
+    const { button } = renderOptions();
+    const alpha = button('Alpha');
+    expect(alpha.className).toContain('max-sm:min-h-[4.5rem]');
+    const title = within(alpha).getByText('Alpha');
+    expect(title).toHaveClass('line-clamp-2', 'max-sm:line-clamp-3', 'break-words');
+  });
+
+  it('com 5 alternativas a quinta e rosa com estrela, ocupa a linha toda e a grade fica mais alta', () => {
+    const five = [...OPTIONS, 'Echo'];
+    const { button, props } = renderOptions({ options: five, keyLabels: [['1'], ['2'], ['3'], ['4'], ['5']] });
+    expect(screen.getAllByRole('button')).toHaveLength(5);
+    expect(button('Echo')).toHaveClass('bg-candy-pink', 'col-span-2');
+    expect(button('Echo').firstElementChild!.textContent).toBe('★');
+    expect(button('Delta')).not.toHaveClass('col-span-2');
+    expect(screen.getByRole('group')).toHaveClass('sm:h-[clamp(10rem,33vh,17rem)]');
+    fireEvent.click(button('Echo'));
+    expect(props.onSelect).toHaveBeenCalledWith('Echo');
+  });
+
+  it('com 3 alternativas a terceira ocupa a linha toda', () => {
+    const { button } = renderOptions({ options: ['Alpha', 'Bravo', 'Charlie'], keyLabels: [['1'], ['2'], ['3']] });
+    expect(button('Charlie')).toHaveClass('col-span-2');
+    expect(button('Alpha')).not.toHaveClass('col-span-2');
   });
 
   it('todas as opcoes iniciam habilitadas e nao pressionadas', () => {

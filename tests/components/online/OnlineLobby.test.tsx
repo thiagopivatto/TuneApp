@@ -9,6 +9,7 @@ import {
   pickWinningTheme,
   seedOnlineMatchRounds,
   submitThemeVote,
+  updateLobbyMatch,
 } from '../../../src/online/matchmaking';
 import {
   type AuthValue,
@@ -40,6 +41,21 @@ vi.mock('../../../src/online/matchmaking', () => ({
   seedOnlineMatchRounds: vi.fn(),
   setPlayerReady: vi.fn(),
   submitThemeVote: vi.fn(),
+  updateLobbyMatch: vi.fn(),
+}));
+vi.mock('../../../src/components/home/SetupWizard', () => ({
+  default: (props: {
+    room?: boolean;
+    lobbyEdit?: boolean;
+    onChange: (patch: Record<string, unknown>) => void;
+    onStart: (source: unknown) => void;
+  }) => (
+    <div data-testid="wizard" data-room={String(!!props.room)} data-lobby-edit={String(!!props.lobbyEdit)}>
+      <button onClick={() => props.onChange({ mode: 'artist' })}>set-artist-mode</button>
+      <button onClick={() => props.onChange({ choices: 5 })}>set-five</button>
+      <button onClick={() => props.onStart({ id: 'edit-src', type: 'artist', name: 'Edit Src' })}>apply-edit</button>
+    </div>
+  ),
 }));
 vi.mock('../../../src/components/rank/RankEmblem', async () => ({
   default: (await import('../../helpers/g5-childMocks')).RankEmblemStub,
@@ -59,6 +75,7 @@ const mLeave = vi.mocked(leaveQueue);
 const mPick = vi.mocked(pickWinningTheme);
 const mSeed = vi.mocked(seedOnlineMatchRounds);
 const mVote = vi.mocked(submitThemeVote);
+const mUpdate = vi.mocked(updateLobbyMatch);
 
 function makeProps(overrides: Partial<Props> = {}): Props {
   return {
@@ -139,6 +156,7 @@ beforeEach(() => {
   mPick.mockReset().mockReturnValue(makeSource({ id: 'winner', name: 'Winner' }));
   mSeed.mockReset().mockResolvedValue(undefined);
   mVote.mockReset().mockResolvedValue(undefined);
+  mUpdate.mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -155,7 +173,7 @@ describe('OnlineLobby - busca na fila regional', () => {
 
     expect(screen.getByText('Searching for Opponents...')).toBeInTheDocument();
     expect(screen.getByText('1v1 Solo Duel')).toBeInTheDocument();
-    expect(screen.getByText('0s · ±120 MMR')).toBeInTheDocument();
+    expect(screen.getByText('0s · Classic')).toBeInTheDocument();
     expect(auth.setPresenceActivity).toHaveBeenCalledWith('queue');
     expect(mEnqueue).toHaveBeenCalledTimes(1);
     expect(mEnqueue).toHaveBeenCalledWith({
@@ -175,7 +193,7 @@ describe('OnlineLobby - busca na fila regional', () => {
     await flush();
 
     await advance(4000);
-    expect(screen.getByText('4s · ±180 MMR')).toBeInTheDocument();
+    expect(screen.getByText('4s · Classic')).toBeInTheDocument();
     expect(mEnqueue).toHaveBeenCalledTimes(2);
 
     await advance(1000);
@@ -186,7 +204,7 @@ describe('OnlineLobby - busca na fila regional', () => {
     renderLobby(queueProps());
     await flush();
     await advance(40000);
-    expect(screen.getByText('40s · ±600 MMR')).toBeInTheDocument();
+    expect(screen.getByText('40s · Classic')).toBeInTheDocument();
   });
 
   it('na fila casual mostra a descricao casual em vez do MMR', async () => {
@@ -513,67 +531,56 @@ describe('OnlineLobby - lista de jogadores', () => {
   });
 });
 
-describe('OnlineLobby - quick chat', () => {
+describe('OnlineLobby - chat de texto', () => {
   it('envia a mensagem pelo canal e a exibe localmente', async () => {
     setBundle(makeMatch());
     renderLobby();
     await flush();
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Good luck!' }));
+    fireEvent.change(screen.getByLabelText(/message/i), { target: { value: 'oi pessoal' } });
+    fireEvent.click(screen.getByRole('button', { name: /send/i }));
     await flush();
 
     expect(fake.channel.send).toHaveBeenCalledWith({
       type: 'broadcast',
-      event: 'quick_chat',
-      payload: { id: expect.stringMatching(/^\d+_/), sender: 'Eu', textKey: 'qcGoodLuck' },
+      event: 'chat',
+      payload: { id: expect.any(String), sender: 'Eu', text: 'oi pessoal' },
     });
     expect(screen.getByText('Eu:')).toBeInTheDocument();
-    // O balao (span) aparece alem do botao de resposta.
-    expect(screen.getByText('Good luck!', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.getByText('oi pessoal')).toBeInTheDocument();
   });
 
-  it('oferece os 4 atalhos de resposta rapida e nao mostra baloes antes de alguem falar', async () => {
+  it('nao tem frases prontas nem escuta o canal quick_chat', async () => {
     setBundle(makeMatch());
     renderLobby();
     await flush();
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
-    const group = screen.getByRole('group', { name: 'Quick chat' });
+
+    expect(screen.queryByRole('group', { name: /quick chat/i })).not.toBeInTheDocument();
     for (const label of ['Good luck!', 'Great music taste!', 'Ready!', 'Here we go!']) {
-      expect(within(group).getByRole('button', { name: label })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: label })).not.toBeInTheDocument();
     }
-    expect(screen.queryByText(/:$/)).not.toBeInTheDocument();
+    expect(fake.handlers.quick_chat).toBeUndefined();
   });
 
-  it('recebe mensagens de outros jogadores e mantem apenas as 4 mais recentes', async () => {
+  it('o chat fica no fluxo da coluna e nao flutua por cima dos botoes', async () => {
     setBundle(makeMatch());
     renderLobby();
     await flush();
-
-    for (let i = 1; i <= 5; i++) {
-      await act(async () =>
-        fake.handlers.quick_chat({ payload: { id: `id${i}`, sender: `P${i}`, textKey: 'qcReady' } }),
-      );
-    }
-    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
-    expect(screen.queryByText('P1:')).not.toBeInTheDocument();
-    for (const n of [2, 3, 4, 5]) expect(screen.getByText(`P${n}:`)).toBeInTheDocument();
+    const chat = screen.getByTestId('match-chat');
+    expect(chat.className).not.toMatch(/fixed|absolute/);
+    expect(chat.parentElement?.contains(screen.getByText('Start Match Now'))).toBe(true);
   });
 
-  it('sem canal ativo o clique nao envia nem exibe nada', async () => {
+  it('recebe mensagens de outros jogadores', async () => {
     setBundle(makeMatch());
-    const { rerenderWith } = renderLobby();
+    renderLobby();
     await flush();
-    h.supabase = null;
-    rerenderWith({ onMatchPlaying: vi.fn() }); // refaz o efeito do canal -> channelRef = null
-    await flush();
-
-    fake.channel.send.mockClear();
+    await act(async () => fake.handlers.chat({ payload: { id: 'c1', sender: 'Ana', text: 'bora' } }));
     fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Great music taste!' }));
-    await flush();
-    expect(fake.channel.send).not.toHaveBeenCalled();
-    expect(screen.queryByText('Eu:')).not.toBeInTheDocument();
+    expect(screen.getByText('Ana:')).toBeInTheDocument();
+    expect(screen.getByText('bora')).toBeInTheDocument();
   });
 });
 
@@ -663,6 +670,25 @@ describe('OnlineLobby - votacao de tema', () => {
 });
 
 describe('OnlineLobby - inicio pelo anfitriao', () => {
+  it('com um jogador so, o botao iniciar fica desabilitado e avisa que faltam jogadores', async () => {
+    setBundle(makeMatch(), [makePlayer({ ready: true })]);
+    renderLobby();
+    await flush();
+    expect(screen.getByText('Start Match Now')).toBeDisabled();
+    expect(screen.getByText('Wait for at least 2 players to start.')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('Start Match Now'));
+    await flush();
+    expect(mSeed).not.toHaveBeenCalled();
+  });
+
+  it('com 2 jogadores prontos o botao iniciar fica habilitado', async () => {
+    setBundle(makeMatch());
+    renderLobby();
+    await flush();
+    expect(screen.getByText('Start Match Now')).not.toBeDisabled();
+    expect(screen.queryByText('Wait for at least 2 players to start.')).not.toBeInTheDocument();
+  });
+
   it('anfitriao ve o botao iniciar; os demais veem a espera', async () => {
     setBundle(makeMatch());
     const host = renderLobby();
@@ -746,6 +772,106 @@ describe('OnlineLobby - inicio pelo anfitriao', () => {
     expect(
       screen.getByText('Could not load songs for this selection. Please try again.'),
     ).toBeInTheDocument();
+  });
+});
+
+describe('OnlineLobby - alterar a partida com a sala aberta', () => {
+  const privateMatch = (o: Parameters<typeof makeMatch>[0] = {}) => makeMatch({ playlist: 'private', ...o });
+
+  it('so o anfitriao ve o botao de alterar a partida', async () => {
+    setBundle(privateMatch());
+    const host = renderLobby();
+    await flush();
+    expect(screen.getByRole('button', { name: 'Change the match' })).toBeInTheDocument();
+    host.unmount();
+
+    setBundle(privateMatch({ hostActorKey: 'u:other' }));
+    renderLobby();
+    await flush();
+    expect(screen.queryByRole('button', { name: 'Change the match' })).not.toBeInTheDocument();
+  });
+
+  it('aplica modo, dificuldade, questoes e tipo de musica sem sair da sala e pede nova confirmacao', async () => {
+    setBundle(privateMatch());
+    renderLobby();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the match' }));
+
+    expect(screen.getByTestId('wizard')).toHaveAttribute('data-room', 'true');
+    expect(screen.getByTestId('wizard')).toHaveAttribute('data-lobby-edit', 'true');
+    fireEvent.click(screen.getByText('set-artist-mode'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('apply-edit'));
+    });
+    await flush();
+
+    expect(mUpdate).toHaveBeenCalledWith({
+      matchId: 'm1',
+      actorKey: 'u:me',
+      mode: 'artist',
+      difficulty: 'medium',
+      questionsCount: 5,
+      source: expect.objectContaining({ id: 'edit-src' }),
+    });
+    const events = fake.channel.send.mock.calls.map(([msg]) => (msg as { event: string }).event);
+    expect(events).toEqual(expect.arrayContaining(['lobby_reset', 'source_picked', 'refresh']));
+    // Volta ao lobby: o codigo da sala continua na tela.
+    expect(screen.getByLabelText('CODE: ABC123')).toBeInTheDocument();
+  });
+
+  it('quem estava pronto confirma de novo quando o anfitriao muda a partida', async () => {
+    setBundle(privateMatch({ hostActorKey: 'u:other' }), [
+      makePlayer({ ready: true }),
+      makePlayer({ actorKey: 'u:other', userId: 'other', displayName: 'Ana', ready: true }),
+    ]);
+    renderLobby();
+    await flush();
+    expect(screen.getByRole('button', { name: /ready/i, pressed: true })).toBeInTheDocument();
+
+    setBundle(privateMatch({ hostActorKey: 'u:other', mode: 'artist' }), [
+      makePlayer({ ready: false }),
+      makePlayer({ actorKey: 'u:other', userId: 'other', displayName: 'Ana', ready: false }),
+    ]);
+    await act(async () => fake.handlers.lobby_reset({ payload: {} }));
+    await act(async () => fake.handlers.refresh({ payload: {} }));
+    await flush();
+    expect(screen.getByRole('button', { name: /ready/i, pressed: false })).toBeInTheDocument();
+  });
+
+  it('o servidor recusar (nao e anfitriao) mostra o erro e continua na edicao', async () => {
+    setBundle(privateMatch());
+    mUpdate.mockRejectedValueOnce(new Error('NOT_HOST'));
+    renderLobby();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the match' }));
+    await act(async () => {
+      fireEvent.click(screen.getByText('apply-edit'));
+    });
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('NOT_HOST');
+    expect(screen.getByTestId('wizard')).toBeInTheDocument();
+  });
+
+  it('alternativas escolhidas na edicao seguem para a semeadura online', async () => {
+    const match = privateMatch();
+    setBundle(match);
+    renderLobby();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the match' }));
+    fireEvent.click(screen.getByText('set-five'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('apply-edit'));
+    });
+    await flush();
+
+    fireEvent.click(screen.getByText('Start Match Now'));
+    await flush();
+    expect(mSeed).toHaveBeenCalledWith(
+      match,
+      expect.objectContaining({ id: 'edit-src' }),
+      undefined,
+      { choices: 5 },
+    );
   });
 });
 

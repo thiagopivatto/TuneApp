@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLanguage, type TranslationKey } from '../../context/LanguageContext';
 import { useGameHistory } from '../../hooks/useGameHistory';
 import type { HistoryKind } from '../../types/history';
@@ -12,6 +12,12 @@ interface Props {
   onBack: () => void;
   /** Quando informado e existente no historico, abre direto o detalhe dessa partida. */
   initialEntryId?: string | null;
+  /** Dentro das estatísticas: o título fica na tela de cima. */
+  embedded?: boolean;
+  /** Voltar do detalhe sai da tela em vez de voltar para a lista. */
+  closeDetailToParent?: boolean;
+  /** Avisa quando o detalhe de uma partida está aberto. */
+  onDetailChange?: (open: boolean) => void;
 }
 
 type Filter = 'all' | HistoryKind;
@@ -24,15 +30,30 @@ const FILTERS: { id: Filter; labelKey: TranslationKey }[] = [
 ];
 
 /** Historico de partidas: filtros por tipo, lista de cartoes e detalhe de cada partida. */
-export default function HistoryScreen({ onBack, initialEntryId = null }: Props) {
+export default function HistoryScreen({
+  onBack,
+  initialEntryId = null,
+  embedded = false,
+  closeDetailToParent = false,
+  onDetailChange,
+}: Props) {
   const { t } = useLanguage();
   const { entries, loading } = useGameHistory();
   const [filter, setFilter] = useState<Filter>('all');
   const [selectedId, setSelectedId] = useState<string | null>(initialEntryId);
 
+  useEffect(() => {
+    onDetailChange?.(selectedId !== null);
+  }, [onDetailChange, selectedId]);
+
   const selected = entries.find((entry) => entry.id === selectedId);
   if (selected) {
-    return <MatchDetail entry={selected} onBack={() => setSelectedId(null)} />;
+    return (
+      <MatchDetail
+        entry={selected}
+        onBack={() => (closeDetailToParent ? onBack() : setSelectedId(null))}
+      />
+    );
   }
 
   const visible = filter === 'all' ? entries : entries.filter((entry) => entry.kind === filter);
@@ -72,7 +93,7 @@ export default function HistoryScreen({ onBack, initialEntryId = null }: Props) 
   return (
     <div className="h-full flex flex-col">
       <div className="shrink-0 w-full max-w-[64rem] mx-auto">
-        <ScreenHeader title={t('histTitle')} onBack={onBack} backLabel={t('back')} />
+        {!embedded && <ScreenHeader title={t('histTitle')} onBack={onBack} backLabel={t('back')} />}
         <div role="group" aria-label={t('histFiltersLabel')} className="px-3 sm:px-5 pb-2 flex flex-wrap gap-2">
           {FILTERS.map(({ id, labelKey }) => (
             <FilterChip key={id} active={filter === id} onClick={() => setFilter(id)}>

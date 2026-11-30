@@ -18,11 +18,11 @@ function setup(selected: Source | null = null) {
   return { onSelect, input, unmount };
 }
 
-/** Digita (instantaneamente) e espera o debounce de 350ms + promises. */
+/** Digita e deixa a busca, que começa na hora, resolver. */
 async function type(input: HTMLInputElement, value: string) {
   fireEvent.change(input, { target: { value } });
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(350);
+    await vi.advanceTimersByTimeAsync(0);
   });
 }
 
@@ -40,32 +40,28 @@ describe('SearchPanel', () => {
     expect(search).not.toHaveBeenCalled();
   });
 
-  it('so busca depois do debounce, com o texto aparado, e mostra os resultados', async () => {
+  it('busca na hora, com o texto aparado, e mostra os resultados', async () => {
     const { input } = setup();
     fireEvent.change(input, { target: { value: ' ab ' } });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(349);
-    });
-    expect(search).not.toHaveBeenCalled();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(1);
-    });
     expect(search).toHaveBeenCalledTimes(1);
     expect(search).toHaveBeenCalledWith('ab');
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
     expect(input.value).toBe(' ab ');
     expect(screen.getByRole('button', { name: /Artista 1/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Artista 2/ })).toBeInTheDocument();
   });
 
-  it('digitar varias vezes seguidas dispara uma unica busca', async () => {
+  it('cada letra busca na hora e fica o resultado da ultima', async () => {
     const { input } = setup();
     fireEvent.change(input, { target: { value: 'a' } });
     fireEvent.change(input, { target: { value: 'ab' } });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(350);
+      await vi.advanceTimersByTimeAsync(0);
     });
-    expect(search).toHaveBeenCalledTimes(1);
-    expect(search).toHaveBeenCalledWith('ab');
+    expect(search).toHaveBeenCalledTimes(2);
+    expect(search).toHaveBeenLastCalledWith('ab');
   });
 
   it('mostra o carregamento enquanto a busca esta pendente', async () => {
@@ -105,7 +101,7 @@ describe('SearchPanel', () => {
     await act(async () => {
       await vi.advanceTimersByTimeAsync(1000);
     });
-    expect(search).toHaveBeenCalledTimes(1);
+    expect(search).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole('button', { name: /Artista 1/ })).toBeNull();
     expect(screen.getByText(pt.pickSearchIdle)).toBeInTheDocument();
   });
@@ -152,13 +148,16 @@ describe('SearchPanel', () => {
     expect(onSelect).toHaveBeenCalledWith(artist(1));
   });
 
-  it('cancela a busca agendada ao desmontar', async () => {
+  it('desmontar ignora a resposta que chega depois', async () => {
+    const pending = defer<Source[]>();
+    search.mockReturnValueOnce(pending.promise);
     const { input, unmount } = setup();
     fireEvent.change(input, { target: { value: 'abc' } });
+    expect(search).toHaveBeenCalledTimes(1);
     unmount();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(1000);
+      pending.resolve([artist(1)]);
     });
-    expect(search).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /Artista 1/ })).toBeNull();
   });
 });

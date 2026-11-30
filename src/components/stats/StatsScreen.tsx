@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useLanguage, type TranslationKey } from '../../context/LanguageContext';
+import HistoryScreen from '../history/HistoryScreen';
 import { useGameHistory } from '../../hooks/useGameHistory';
 import { computeStats } from '../../game/stats';
 import type { ArtistStat, GroupStat } from '../../types/history';
@@ -15,15 +16,48 @@ import StatsSection from './StatsSection';
 
 const DASH = '-';
 
+interface Props {
+  onBack: () => void;
+  /** Abre direto o histórico, com esta partida em destaque. */
+  initialEntryId?: string | null;
+  /** No fim de partida, voltar do detalhe retorna ao placar. */
+  closeDetailToParent?: boolean;
+}
+
 /** Estatisticas do jogador calculadas a partir de todo o historico de partidas. */
-export default function StatsScreen({ onBack }: { onBack: () => void }) {
+export default function StatsScreen({ onBack, initialEntryId = null, closeDetailToParent = false }: Props) {
   const { t, language } = useLanguage();
+  const [showingHistory, setShowingHistory] = useState(initialEntryId !== null);
+  const [detailOpen, setDetailOpen] = useState(initialEntryId !== null);
   const { entries, loading } = useGameHistory();
   const stats = useMemo(() => (entries.length > 0 ? computeStats(entries) : null), [entries]);
 
+  const leave = () => {
+    if (showingHistory && !closeDetailToParent) {
+      setShowingHistory(false);
+      return;
+    }
+    onBack();
+  };
+
   const header = (
     <div className="shrink-0 w-full max-w-[64rem] mx-auto">
-      <ScreenHeader title={t('statTitle')} onBack={onBack} backLabel={t('back')} />
+      <ScreenHeader
+        title={showingHistory ? t('histTitle') : t('statTitle')}
+        onBack={leave}
+        backLabel={t('back')}
+        right={
+          showingHistory ? undefined : (
+            <button
+              type="button"
+              onClick={() => setShowingHistory(true)}
+              className="h-11 rounded-2xl border-[3px] border-ink bg-white px-3 font-display text-sm font-bold text-ink shadow-pop-sm"
+            >
+              {t('homeHistory')}
+            </button>
+          )
+        }
+      />
     </div>
   );
 
@@ -179,6 +213,23 @@ export default function StatsScreen({ onBack }: { onBack: () => void }) {
               </div>
             </StatsSection>
           )}
+        </div>
+      </div>
+    );
+  }
+
+  if (showingHistory) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        {!detailOpen && header}
+        <div className="min-h-0 flex-1">
+          <HistoryScreen
+            embedded
+            onBack={leave}
+            initialEntryId={initialEntryId}
+            closeDetailToParent={closeDetailToParent}
+            onDetailChange={setDetailOpen}
+          />
         </div>
       </div>
     );

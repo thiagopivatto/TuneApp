@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { isLiteDevice } from '../../audio/liteMode';
+import { accentColor } from '../../themes/store';
 
 interface Props {
   /** Mude este valor para disparar uma nova explosao de confete. */
@@ -21,8 +22,8 @@ interface Particle {
   life: number;
 }
 
-// Paleta "candy" do design system.
-const COLORS = ['#ffd23f', '#2fd493', '#6ef2c5', '#ff5c9a', '#3ea6ff', '#ff9640'];
+// Paleta "candy" do tema ativo.
+const CONFETTI_KEYS = ['yellow', 'green', 'mint', 'pink', 'blue', 'orange'] as const;
 
 export default function Confetti({ burstKey, amount = 120 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -45,6 +46,7 @@ export default function Confetti({ burstKey, amount = 120 }: Props) {
     const originX = window.innerWidth / 2;
     const originY = window.innerHeight * 0.35;
 
+    const COLORS = CONFETTI_KEYS.map((name) => accentColor(name));
     const particles: Particle[] = Array.from({ length: amount }, () => {
       const angle = Math.random() * Math.PI * 2;
       const speed = 4 + Math.random() * 9;

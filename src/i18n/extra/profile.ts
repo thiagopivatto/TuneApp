@@ -4,6 +4,8 @@ import { defineText } from './defineText';
 export default defineText({
   en: {
     profAvatar: 'Avatar',
+    profEditIcon: 'Change icon',
+    profEditName: 'Edit nickname',
     profRegion: 'Region',
     profBanner: 'Banner',
     profTitle: 'Title',
@@ -25,6 +27,8 @@ export default defineText({
   },
   pt: {
     profAvatar: 'Avatar',
+    profEditIcon: 'Trocar ícone',
+    profEditName: 'Editar apelido',
     profRegion: 'Região',
     profBanner: 'Capa',
     profTitle: 'Título',
@@ -46,6 +50,8 @@ export default defineText({
   },
   es: {
     profAvatar: 'Avatar',
+    profEditIcon: 'Cambiar icono',
+    profEditName: 'Editar apodo',
     profRegion: 'Región',
     profBanner: 'Portada',
     profTitle: 'Título',

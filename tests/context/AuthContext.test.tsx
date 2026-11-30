@@ -219,7 +219,7 @@ describe('AuthProvider sem Supabase (modo convidado)', () => {
     await expect(result.current.signUpQuick({ username: 'abc', email: 'a@b.c', password: '123456' })).rejects.toThrow(
       'SUPABASE_NOT_CONFIGURED'
     );
-    await expect(result.current.signInPassword({ email: 'a@b.c', password: '123456' })).rejects.toThrow(
+    await expect(result.current.signInPassword({ login: 'a@b.c', password: '123456' })).rejects.toThrow(
       'SUPABASE_NOT_CONFIGURED'
     );
     await expect(result.current.signInSocial('google')).rejects.toThrow('SUPABASE_NOT_CONFIGURED');
@@ -729,9 +729,36 @@ describe('AuthProvider configurado: cadastro, login e OAuth', () => {
     configure(null);
     const { result } = await mountLoaded();
     act(() => result.current.openAuthModal('signin'));
-    await act(async () => result.current.signInPassword({ email: ' a@b.c ', password: 'segredo' }));
+    await act(async () => result.current.signInPassword({ login: ' a@b.c ', password: 'segredo' }));
+    expect(fake.client.rpc).not.toHaveBeenCalled();
     expect(fake.client.auth.signInWithPassword).toHaveBeenCalledWith({ email: 'a@b.c', password: 'segredo' });
     expect(result.current.authModalOpen).toBe(false);
+  });
+
+  it('signInPassword resolve o apelido e nao devolve o e-mail para a tela', async () => {
+    configure(null);
+    const { result } = await mountLoaded();
+    fake.client.rpc.mockResolvedValue({ data: 'secreto@mail.com', error: null });
+    act(() => result.current.openAuthModal('signin'));
+    await act(async () => result.current.signInPassword({ login: '@Pivatto', password: 'segredo' }));
+    expect(fake.client.rpc).toHaveBeenCalledWith('email_for_username', { p_username: 'Pivatto' });
+    expect(fake.client.auth.signInWithPassword).toHaveBeenCalledWith({
+      email: 'secreto@mail.com',
+      password: 'segredo',
+    });
+    expect(result.current.authModalOpen).toBe(false);
+  });
+
+  it('signInPassword recusa apelido sem conta', async () => {
+    configure(null);
+    const { result } = await mountLoaded();
+    fake.client.rpc.mockResolvedValue({ data: null, error: null });
+    act(() => result.current.openAuthModal('signin'));
+    await expect(result.current.signInPassword({ login: 'ninguem', password: 'x' })).rejects.toThrow(
+      'USERNAME_NOT_FOUND'
+    );
+    expect(fake.client.auth.signInWithPassword).not.toHaveBeenCalled();
+    expect(result.current.authModalOpen).toBe(true);
   });
 
   it('signInPassword propaga erro e mantem o modal aberto', async () => {
@@ -739,7 +766,7 @@ describe('AuthProvider configurado: cadastro, login e OAuth', () => {
     const { result } = await mountLoaded();
     fake.client.auth.signInWithPassword.mockResolvedValue({ error: { message: 'Credenciais invalidas' } });
     act(() => result.current.openAuthModal('signin'));
-    await expect(result.current.signInPassword({ email: 'a@b.c', password: 'x' })).rejects.toThrow(
+    await expect(result.current.signInPassword({ login: 'a@b.c', password: 'x' })).rejects.toThrow(
       'Credenciais invalidas'
     );
     expect(result.current.authModalOpen).toBe(true);

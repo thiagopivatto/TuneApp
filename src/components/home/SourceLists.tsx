@@ -137,13 +137,33 @@ interface Trending {
   playlists: Source[];
 }
 
-async function loadTrending(): Promise<Trending> {
+async function fetchTrending(): Promise<Trending> {
   const [artists, playlists] = await Promise.allSettled([getTrendingArtists(), getTrendingPlaylists()]);
   if (artists.status === 'rejected' && playlists.status === 'rejected') throw new Error('TRENDING_FAILED');
   return {
     artists: artists.status === 'fulfilled' ? artists.value : [],
     playlists: playlists.status === 'fulfilled' ? playlists.value : [],
   };
+}
+
+let trendingTask: Promise<Trending> | null = null;
+
+function loadTrending(): Promise<Trending> {
+  trendingTask ??= fetchTrending().catch((error) => {
+    trendingTask = null;
+    throw error;
+  });
+  return trendingTask;
+}
+
+/** Começa a busca de em alta antes de abrir a categoria. */
+export function prefetchTrending(): void {
+  void loadTrending().catch(() => undefined);
+}
+
+/** Limpa o cache de em alta. Usado nos testes. */
+export function resetTrendingCache(): void {
+  trendingTask = null;
 }
 
 function SectionTitle({ children }: { children: ReactNode }) {
@@ -187,7 +207,10 @@ interface DnaProps extends ListProps {
 
 export function DnaPanel({ taste, selected, onSelect, onOpenProfile, excludeArtists = false }: DnaProps & { excludeArtists?: boolean }) {
   const { t } = useLanguage();
-  const favorites = [...(excludeArtists ? [] : taste.favoriteArtists), ...taste.favoriteGenres];
+  const favorites = [
+    ...(excludeArtists ? [] : taste.favoriteArtists.slice(0, 30)),
+    ...taste.favoriteGenres.slice(0, 10),
+  ];
 
   if (favorites.length === 0) {
     return (

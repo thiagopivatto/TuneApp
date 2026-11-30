@@ -7,6 +7,7 @@ import {
   RecentsPanel,
   SuggestionsPanel,
   TrendingPanel,
+  resetTrendingCache,
 } from '../../../src/components/home/SourceLists';
 import { translations } from '../../../src/i18n/translations';
 import type { Source } from '../../../src/types/game';
@@ -21,6 +22,7 @@ const pt = translations.pt;
 beforeEach(() => {
   localStorage.setItem('language', 'pt');
   resetMusicMock();
+  resetTrendingCache();
 });
 
 describe('GenresPanel', () => {
@@ -107,7 +109,10 @@ describe('DnaPanel', () => {
       favoriteGenres: [makeSource({ id: '9', type: 'genre', name: 'Fav Genero' })],
     });
     renderWithProviders(<DnaPanel taste={taste} selected={null} onSelect={onSelect} onOpenProfile={vi.fn()} />);
-    const names = screen.getAllByRole('button').map((b) => b.textContent);
+    const names = screen
+      .getAllByRole('button')
+      .filter((button) => button.getAttribute('aria-label') !== pt.sourceDetails)
+      .map((button) => button.textContent);
     expect(names).toHaveLength(3);
     expect(names[0]).toContain(pt.pickDnaMix);
     expect(names[1]).toContain('Fav Artista');

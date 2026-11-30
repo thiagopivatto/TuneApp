@@ -233,6 +233,21 @@ describe('HistoryScreen', () => {
       expect(screen.getByRole('heading', { level: 1, name: 'Match history' })).toBeInTheDocument();
     });
 
+    it('closeDetailToParent faz o voltar do detalhe sair da tela', () => {
+      mockHistory(entries);
+      const onBack = vi.fn();
+      renderLang(<HistoryScreen onBack={onBack} initialEntryId="a" closeDetailToParent />);
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('embedded esconde o titulo duplicado da lista', () => {
+      mockHistory(entries);
+      renderLang(<HistoryScreen onBack={vi.fn()} embedded />);
+      expect(screen.queryByRole('heading', { name: 'Match history' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'All' })).toBeInTheDocument();
+    });
+
     it('initialEntryId inexistente (ou nulo) mostra a lista normalmente', () => {
       mockHistory(entries);
       const { unmount } = renderLang(<HistoryScreen onBack={vi.fn()} initialEntryId="nope" />);

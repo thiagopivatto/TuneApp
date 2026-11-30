@@ -1,4 +1,5 @@
-import { ButtonHTMLAttributes, ReactNode, forwardRef } from 'react';
+import { ButtonHTMLAttributes, MouseEvent, ReactNode, forwardRef } from 'react';
+import { playUiClick } from '../../utils/uiSound';
 
 export type ButtonVariant = 'primary' | 'green' | 'blue' | 'pink' | 'orange' | 'red' | 'light' | 'ghost';
 export type ButtonSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -35,7 +36,7 @@ const SIZES: Record<ButtonSize, string> = {
  * Variantes de cor (`variant`) e tamanhos (`size`) cobrem toda a interface.
  */
 const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'primary', size = 'md', block = false, icon, className = '', children, type = 'button', ...rest },
+  { variant = 'primary', size = 'md', block = false, icon, className = '', children, type = 'button', onClick, ...rest },
   ref
 ) {
   const shadow = variant === 'ghost' ? '' : 'border-ink shadow-pop-sm active:translate-y-[3px] active:shadow-none';
@@ -54,7 +55,16 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
     .join(' ');
 
   return (
-    <button ref={ref} type={type} className={classes} {...rest}>
+    <button
+      ref={ref}
+      type={type}
+      className={classes}
+      onClick={(event: MouseEvent<HTMLButtonElement>) => {
+        playUiClick();
+        onClick?.(event);
+      }}
+      {...rest}
+    >
       {icon !== undefined && icon !== null && (
         <span aria-hidden="true" className="shrink-0 leading-none">
           {icon}

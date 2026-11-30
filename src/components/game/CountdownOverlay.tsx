@@ -1,4 +1,5 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { COUNTDOWN_STEP_MS } from '../../game/rules';
 
 interface Props {
   /** Nome do modo/lista. */
@@ -34,19 +35,19 @@ export default function CountdownOverlay({ title, subtitle, count, goLabel, hint
             key={`ring-${count}`}
             data-testid="countdown-ring"
             aria-hidden="true"
-            initial={{ scale: 0.4, opacity: 1 }}
-            animate={{ scale: 3.4, opacity: 0 }}
-            transition={{ duration: 0.85 }}
+            initial={{ scale: 0.6, opacity: 1 }}
+            animate={{ scale: 3.2, opacity: 0 }}
+            transition={{ duration: COUNTDOWN_STEP_MS / 1000, ease: 'linear' }}
             className="absolute w-36 h-36 rounded-full border-[6px] border-candy-yellow pointer-events-none"
           />
         )}
-        <AnimatePresence mode="wait">
+        <AnimatePresence mode="popLayout">
           <motion.div
             key={count}
-            initial={reduceMotion ? false : { scale: 2.6, opacity: 0, rotate: -8 }}
-            animate={{ scale: 1, opacity: 1, rotate: 0 }}
-            exit={reduceMotion ? undefined : { scale: 0.4, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 260, damping: 18 }}
+            initial={reduceMotion ? false : { scale: 1.2, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={reduceMotion ? undefined : { scale: 0.92, opacity: 0 }}
+            transition={{ duration: 0.16, ease: 'easeOut' }}
             className="font-display text-[clamp(7rem,28vw,13rem)] font-bold leading-none text-candy-yellow text-outline"
           >
             {count > 0 ? count : goLabel}

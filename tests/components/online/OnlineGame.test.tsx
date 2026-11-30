@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { LanguageProvider } from '../../../src/context/LanguageContext';
 import { VolumeProvider } from '../../../src/context/VolumeContext';
@@ -12,6 +14,7 @@ import {
   playTickSound,
   playWrongSound,
 } from '../../../src/utils/sound';
+import { setLiteOverride } from '../../../src/audio/liteMode';
 import { REVEAL_MS } from '../../../src/game/rules';
 import { setReducedMotion } from '../../mocks/motionState';
 import { captured, resetCaptured } from '../../helpers/g5-childMocks';
@@ -129,6 +132,7 @@ const game = () => h.game as Game;
 const fire = (key: string) => fireEvent.keyDown(window, { key });
 
 beforeEach(() => {
+  setLiteOverride(false);
   localStorage.setItem('language', 'en');
   localStorage.setItem('volume', '40');
   localStorage.setItem('isMuted', 'true');
@@ -163,13 +167,27 @@ describe('OnlineGame - carregamento', () => {
   });
 });
 
+describe('OnlineGame - sem chat durante a partida', () => {
+  it.each(['loading', 'countdown', 'question', 'reveal'] as const)('fase %s: nao existe botao de chat nem reacoes', (phase) => {
+    renderGame({ phase, countdown: 3 });
+    expect(screen.queryByRole('button', { name: /chat/i })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('match-chat')).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /reaction/i })).not.toBeInTheDocument();
+  });
+
+  it('o codigo da partida nao cria canal de chat/reacoes', () => {
+    const source = readFileSync(path.resolve(__dirname, '../../../src/components/online/OnlineGame.tsx'), 'utf8');
+    expect(source).not.toMatch(/MatchChatDrawer|quick_chat|match-react/);
+  });
+});
+
 describe('OnlineGame - contagem inicial', () => {
   it('exibe a contagem com o tema, toca o tick e usa o volume/mudo salvos', () => {
     renderGame({ phase: 'countdown', countdown: 3 });
     expect(screen.getByText('3')).toBeInTheDocument();
     expect(screen.getAllByText('1v1 Solo Duel').length).toBeGreaterThan(0);
     expect(screen.getByText('Top Hits')).toBeInTheDocument();
-    expect(playTickSound).toHaveBeenCalledWith(40, true);
+    expect(playTickSound).toHaveBeenCalledWith(100, false);
     expect(playGoSound).not.toHaveBeenCalled();
     expect(screen.getByTestId('countdown-ring')).toBeInTheDocument();
   });
@@ -186,7 +204,7 @@ describe('OnlineGame - contagem inicial', () => {
   it('em zero mostra "GO!" e toca o som de largada', () => {
     renderGame({ phase: 'countdown', countdown: 0 });
     expect(screen.getByText('GO!')).toBeInTheDocument();
-    expect(playGoSound).toHaveBeenCalledWith(40, true);
+    expect(playGoSound).toHaveBeenCalledWith(100, false);
     expect(playTickSound).not.toHaveBeenCalled();
   });
 
@@ -271,7 +289,7 @@ describe('OnlineGame - pergunta e opcoes', () => {
       revealed: false,
       correctAnswer: '',
       picks: [],
-      keyLabels: [['1'], ['2'], ['3'], ['4']],
+      keyLabels: [['1'], ['2'], ['3'], ['4'], ['5']],
       playerTags: ['Eu', 'Bia'],
     });
   });
@@ -378,7 +396,7 @@ describe('OnlineGame - batimento cardiaco', () => {
   it('toca o batimento a cada segundo nos ultimos 3 segundos', () => {
     const g = renderGame({ timeLeftMs: 3000 });
     expect(playHeartbeatSound).toHaveBeenCalledTimes(1);
-    expect(playHeartbeatSound).toHaveBeenLastCalledWith(40, true);
+    expect(playHeartbeatSound).toHaveBeenLastCalledWith(100, false);
     g.update({ timeLeftMs: 2000 });
     g.update({ timeLeftMs: 1000 });
     expect(playHeartbeatSound).toHaveBeenCalledTimes(3);
@@ -508,14 +526,14 @@ describe('OnlineGame - feedback do resultado (som, confete e tremor)', () => {
     const g = renderGame();
     expect(captured.confetti?.burstKey).toBe(0);
     g.update({ lastResult: makeLastResult({ correct: true, combo: 3 }), resultSeq: 1 });
-    expect(playCorrectSound).toHaveBeenCalledWith(40, true, 3);
+    expect(playCorrectSound).toHaveBeenCalledWith(100, false, 3);
     expect(captured.confetti?.burstKey).toBe(0);
   });
 
   it('acerto com combo >= 4 dispara o confete', () => {
     const g = renderGame();
     g.update({ lastResult: makeLastResult({ correct: true, combo: 4 }), resultSeq: 1 });
-    expect(playCorrectSound).toHaveBeenCalledWith(40, true, 4);
+    expect(playCorrectSound).toHaveBeenCalledWith(100, false, 4);
     expect(captured.confetti?.burstKey).toBe(1);
     g.update({ lastResult: makeLastResult({ correct: true, combo: 5 }), resultSeq: 2 });
     expect(captured.confetti?.burstKey).toBe(2);
@@ -524,7 +542,7 @@ describe('OnlineGame - feedback do resultado (som, confete e tremor)', () => {
   it('erro toca o som de erro (com e sem movimento reduzido)', () => {
     const g = renderGame();
     g.update({ lastResult: makeLastResult({ correct: false, combo: 0 }), resultSeq: 1 });
-    expect(playWrongSound).toHaveBeenCalledWith(40, true);
+    expect(playWrongSound).toHaveBeenCalledWith(100, false);
     expect(playCorrectSound).not.toHaveBeenCalled();
 
     setReducedMotion(true);
@@ -704,7 +722,7 @@ describe('OnlineGame - revelacao', () => {
     act(() => {
       vi.advanceTimersByTime(1);
     });
-    expect(playRevealSound).toHaveBeenCalledWith(40, true);
+    expect(playRevealSound).toHaveBeenCalledWith(100, false);
   });
 
   it('cancela o som de revelacao se a fase muda antes de 120ms', () => {

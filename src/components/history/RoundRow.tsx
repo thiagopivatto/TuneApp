@@ -24,7 +24,7 @@ export default function RoundRow({ round }: { round: HistoryRound }) {
   const pct = timeUsedPercent(round.elapsedMs, round.limitMs);
 
   return (
-    <li className="rounded-3xl border-[3px] border-ink bg-paper text-ink shadow-pop-sm p-3 flex flex-col gap-2">
+    <li className="rounded-2xl border-[3px] border-ink bg-paper text-ink shadow-pop-sm p-2 flex flex-col gap-1.5">
       <div className="flex items-start gap-3">
         <span
           aria-hidden="true"
@@ -37,7 +37,7 @@ export default function RoundRow({ round }: { round: HistoryRound }) {
             src={round.cover}
             alt=""
             loading="lazy"
-            className="shrink-0 w-14 h-14 rounded-xl border-[3px] border-ink object-cover"
+            className="shrink-0 w-10 h-10 rounded-lg border-2 border-ink object-cover"
           />
         ) : (
           <span

@@ -1,6 +1,5 @@
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, useRef, useState } from 'react';
 import { Source } from '../../types/game';
-import { debounce } from '../../utils/debounce';
 import { useLanguage } from '../../context/LanguageContext';
 import LoadingSpinner from '../LoadingSpinner';
 import { Card, EmptyState } from '../ui';
@@ -17,47 +16,34 @@ interface Props {
   onSelect: (source: Source) => void;
 }
 
-const DEBOUNCE_MS = 350;
-
-/** Campo de busca com debounce + grade de resultados (so um tipo de fonte, definido por `search`). */
+/** Campo de busca imediata + grade de resultados (so um tipo de fonte, definido por `search`). */
 export default function SearchPanel({ search, placeholder, selected, onSelect }: Props) {
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Source[]>([]);
   const [status, setStatus] = useState<Status>('idle');
-  // Consulta mais recente: descarta respostas de buscas antigas que chegam atrasadas.
-  const latest = useRef('');
-
-  const runSearch = useMemo(
-    () =>
-      debounce(async (text: string) => {
-        setStatus('loading');
-        try {
-          const found = await search(text);
-          if (latest.current !== text) return;
-          setResults(found);
-          setStatus('ready');
-        } catch {
-          if (latest.current === text) setStatus('error');
-        }
-      }, DEBOUNCE_MS),
-    [search]
-  );
-
-  useEffect(() => () => runSearch.cancel(), [runSearch]);
+  const request = useRef(0);
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value;
     const text = value.trim();
     setQuery(value);
-    latest.current = text;
+    const id = ++request.current;
     if (!text) {
-      runSearch.cancel();
       setResults([]);
       setStatus('idle');
       return;
     }
-    runSearch(text);
+    setStatus((current) => (current === 'ready' ? 'ready' : 'loading'));
+    void search(text)
+      .then((found) => {
+        if (request.current !== id) return;
+        setResults(found);
+        setStatus('ready');
+      })
+      .catch(() => {
+        if (request.current === id) setStatus('error');
+      });
   };
 
   return (

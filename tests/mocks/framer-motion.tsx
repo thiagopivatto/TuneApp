@@ -62,6 +62,10 @@ export function AnimatePresence({ children }: { children?: React.ReactNode }) {
   return React.createElement(React.Fragment, null, children);
 }
 
+export function MotionConfig({ children }: { children?: React.ReactNode }) {
+  return React.createElement(React.Fragment, null, children);
+}
+
 export const useReducedMotion = () => motionState.reducedMotion;
 
 export const useAnimationControls = () => {

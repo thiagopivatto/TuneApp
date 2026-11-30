@@ -1,6 +1,8 @@
 import { Difficulty, GameMode, GameSettings, Question, Source, Track, TrackDetails } from '../types/game';
 import type { MusicTaste } from '../types/online';
 import { countLetters, normalizeText } from '../game/text';
+import { countryEnglish } from '../data/countries';
+import { originQueries } from '../data/origins';
 
 const DEEZER_PROXY_BASE = '/api/deezer';
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -198,9 +200,9 @@ function toArtistSources(list: DeezerListResponse<DeezerArtist>): Source[] {
 export async function relatedArtists(artistId: string): Promise<Source[]> {
   try {
     const related = await fetchDeezer<DeezerListResponse<DeezerArtist>>(
-      `/artist/${encodeURIComponent(artistId)}/related?limit=9`
+      `/artist/${encodeURIComponent(artistId)}/related?limit=5`
     );
-    return toArtistSources(related).slice(0, 9);
+    return toArtistSources(related).slice(0, 5);
   } catch {
     return [];
   }
@@ -292,20 +294,21 @@ export async function getTrendingPlaylists(): Promise<Source[]> {
   return toPlaylistSources(response);
 }
 
-export const DECADE_IDS = ['80', '90', '00', '10'] as const;
+export const DECADE_IDS = ['50', '60', '70', '80', '90', '00', '10', '20'] as const;
 export type DecadeId = (typeof DECADE_IDS)[number];
 
 const DECADE_QUERIES: Record<DecadeId, string[]> = {
+  '50': ['anos 50', '50s hits', '1950s'],
+  '60': ['anos 60', '60s hits', '1960s'],
+  '70': ['anos 70', '70s hits', '1970s'],
   '80': ['anos 80', '80s hits', '80s'],
   '90': ['anos 90', '90s hits', '90s'],
   '00': ['anos 2000', '2000s hits', '2000s'],
   '10': ['anos 2010', '2010s hits', '2010s'],
+  '20': ['anos 2020', '2020s hits', '2020s'],
 };
 
-async function resolveDecadePlaylist(decadeId: string): Promise<DeezerPlaylist> {
-  const queries = DECADE_QUERIES[decadeId as DecadeId];
-  if (!queries) throw new Error('UNKNOWN_DECADE');
-
+async function resolvePlaylistSearch(queries: string[]): Promise<DeezerPlaylist> {
   const results = await Promise.allSettled(
     queries.map((query) =>
       fetchDeezer<DeezerListResponse<DeezerPlaylist>>(
@@ -328,6 +331,12 @@ async function resolveDecadePlaylist(decadeId: string): Promise<DeezerPlaylist> 
   return top[Math.floor(Math.random() * top.length)];
 }
 
+async function resolveDecadePlaylist(decadeId: string): Promise<DeezerPlaylist> {
+  const queries = DECADE_QUERIES[decadeId as DecadeId];
+  if (!queries) throw new Error('UNKNOWN_DECADE');
+  return resolvePlaylistSearch(queries);
+}
+
 async function fetchRelatedTracks(artistId: string): Promise<Track[]> {
   const related = await fetchDeezer<DeezerListResponse<DeezerArtist>>(
     `/artist/${artistId}/related?limit=6`
@@ -344,10 +353,10 @@ export interface LoadedSource {
   image?: string;
 }
 
-const DNA_MAX_ARTISTS = 4;
-const DNA_MAX_GENRES = 3;
+const DNA_MAX_ARTISTS = 30;
+const DNA_MAX_GENRES = 10;
 
-/** Mix do DNA Musical: ate 4 artistas favoritos aleatorios + generos favoritos (sem favoritos: chart global). */
+/** Mix do DNA Musical: ate 30 artistas e 10 estilos favoritos (sem favoritos: chart global). */
 async function fetchDnaTracks(taste?: MusicTaste): Promise<Track[]> {
   const artists = shuffleArray(taste?.favoriteArtists ?? []).slice(0, DNA_MAX_ARTISTS);
   const genres = shuffleArray(taste?.favoriteGenres ?? []).slice(0, DNA_MAX_GENRES);
@@ -361,7 +370,57 @@ async function fetchDnaTracks(taste?: MusicTaste): Promise<Track[]> {
   return tracks.length > 0 ? tracks : fetchTracks('/chart/0/tracks?limit=100');
 }
 
+/* Cache de sessão das faixas já carregadas por fonte: abrir de novo o mesmo artista, gênero,
+ * playlist ou sala não refaz a rede. Surpresa e DNA não entram (a escolha muda a cada vez). */
+const SOURCE_CACHE_TTL_MS = 10 * 60 * 1000;
+const SOURCE_CACHE_MAX = 40;
+const sourceCache = new Map<string, { loaded: LoadedSource; timestamp: number }>();
+const sourceInflight = new Map<string, Promise<LoadedSource>>();
+
+function sourceCacheKey(source: Source, mode: GameMode): string | null {
+  if (source.type === 'dna' || source.type === 'random') return null;
+  // Só o modo artista junta artistas parecidos; os outros modos usam as mesmas faixas.
+  return `${source.type}:${source.id}:${source.type === 'artist' && mode === 'artist' ? 'artist' : 'any'}`;
+}
+
+function copyLoaded(loaded: LoadedSource): LoadedSource {
+  return { ...loaded, tracks: [...loaded.tracks] };
+}
+
+export function clearSourceCache(): void {
+  sourceCache.clear();
+  sourceInflight.clear();
+}
+
 export async function getTracksForSource(
+  source: Source,
+  mode: GameMode,
+  taste?: MusicTaste
+): Promise<LoadedSource> {
+  const key = sourceCacheKey(source, mode);
+  if (!key) return loadTracksForSource(source, mode, taste);
+
+  const hit = sourceCache.get(key);
+  if (hit && Date.now() - hit.timestamp < SOURCE_CACHE_TTL_MS) return copyLoaded(hit.loaded);
+
+  let pending = sourceInflight.get(key);
+  if (!pending) {
+    pending = loadTracksForSource(source, mode, taste)
+      .then((loaded) => {
+        if (sourceCache.size >= SOURCE_CACHE_MAX) {
+          const oldest = sourceCache.keys().next().value;
+          if (oldest !== undefined) sourceCache.delete(oldest);
+        }
+        sourceCache.set(key, { loaded, timestamp: Date.now() });
+        return loaded;
+      })
+      .finally(() => sourceInflight.delete(key));
+    sourceInflight.set(key, pending);
+  }
+  return copyLoaded(await pending);
+}
+
+async function loadTracksForSource(
   source: Source,
   mode: GameMode,
   taste?: MusicTaste
@@ -391,6 +450,25 @@ export async function getTracksForSource(
       };
 
     case 'genre':
+      if (source.id.startsWith('screen:') || source.id.startsWith('lang:')) {
+        const queries = originQueries(source.id);
+        if (!queries) throw new Error('UNKNOWN_SOURCE');
+        const playlist = await resolvePlaylistSearch(queries);
+        return {
+          tracks: await fetchTracks(`/playlist/${playlist.id}/tracks?limit=100`),
+          label: source.name,
+          image: playlist.picture_medium ?? source.image,
+        };
+      }
+      if (source.id.startsWith('geo:')) {
+        const english = countryEnglish(source.id) ?? source.name;
+        const playlist = await resolvePlaylistSearch([`${english} hits`, english]);
+        return {
+          tracks: await fetchTracks(`/playlist/${playlist.id}/tracks?limit=100`),
+          label: source.name,
+          image: playlist.picture_medium ?? source.image,
+        };
+      }
       return {
         tracks: /^\d+$/.test(source.id)
           ? await fetchTracks(`/chart/${source.id}/tracks?limit=100`)
@@ -452,7 +530,7 @@ function countDistinctArtists(tracks: Track[]): number {
   return new Set(tracks.map((t) => normalizeText(t.artist.name))).size;
 }
 
-function makeQuestion(track: Track, mode: GameMode, pool: Track[], id: string): Question {
+function makeQuestion(track: Track, mode: GameMode, pool: Track[], id: string, choices = 4): Question {
   if (mode === 'complete') {
     return { id, track, kind: 'complete', options: [], correctAnswer: track.title };
   }
@@ -465,10 +543,10 @@ function makeQuestion(track: Track, mode: GameMode, pool: Track[], id: string): 
       const value = String(candidate.year);
       if (options.includes(value)) continue;
       options.push(value);
-      if (options.length === 4) break;
+      if (options.length === choices) break;
     }
     for (const delta of [1, -1, 2, -2, 5, -5, 10, -10]) {
-      if (options.length === 4) break;
+      if (options.length === choices) break;
       const value = String(track.year + delta);
       if (!options.includes(value)) options.push(value);
     }
@@ -492,7 +570,7 @@ function makeQuestion(track: Track, mode: GameMode, pool: Track[], id: string): 
       if (seen.has(key)) continue;
       seen.add(key);
       distractors.push(candidate.artist.name);
-      if (distractors.length === 3) break;
+      if (distractors.length === choices - 1) break;
     }
 
     return {
@@ -505,7 +583,7 @@ function makeQuestion(track: Track, mode: GameMode, pool: Track[], id: string): 
   }
 
   const distractors = shuffleArray(pool.filter((t) => t.id !== track.id))
-    .slice(0, 3)
+    .slice(0, choices - 1)
     .map((t) => t.title);
 
   return {
@@ -546,12 +624,13 @@ export function buildQuestions(tracks: Track[], settings: GameSettings): BuiltQu
     throw new Error('NOT_ENOUGH_ARTISTS');
   }
 
+  const choices = settings.choices === 3 || settings.choices === 5 ? settings.choices : 4;
   const ordered = orderByDifficulty(pool, difficulty, target + MAX_SPARES);
   const picked = ordered.slice(0, target);
   const spareTracks = ordered.slice(target, target + MAX_SPARES);
 
   return {
-    questions: picked.map((track, i) => makeQuestion(track, mode, pool, String(i))),
-    spares: spareTracks.map((track, i) => makeQuestion(track, mode, pool, `s${i}`)),
+    questions: picked.map((track, i) => makeQuestion(track, mode, pool, String(i), choices)),
+    spares: spareTracks.map((track, i) => makeQuestion(track, mode, pool, `s${i}`, choices)),
   };
 }

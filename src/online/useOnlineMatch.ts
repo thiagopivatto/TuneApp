@@ -22,7 +22,7 @@ import {
 import { GameSummary } from '../game/summary';
 import { LastResult, PlayerState, RoundAnswer, RoundRecord } from '../game/gameReducer';
 import { reactionFor } from '../game/scoring';
-import { REVEAL_MS } from '../game/rules';
+import { COUNTDOWN_STEP_MS, REVEAL_MS } from '../game/rules';
 import { useAuth } from '../context/AuthContext';
 
 export type OnlinePhase = 'loading' | 'countdown' | 'question' | 'reveal' | 'finished';
@@ -123,10 +123,10 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
   useEffect(() => {
     if (phase !== 'countdown') return;
     if (countdown > 0) {
-      const id = setTimeout(() => setCountdown((c) => c - 1), 850);
+      const id = setTimeout(() => setCountdown((c) => c - 1), COUNTDOWN_STEP_MS);
       return () => clearTimeout(id);
     }
-    const id = setTimeout(() => setPhase('question'), 400);
+    const id = setTimeout(() => setPhase('question'), COUNTDOWN_STEP_MS);
     return () => clearTimeout(id);
   }, [phase, countdown]);
 

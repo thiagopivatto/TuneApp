@@ -98,24 +98,6 @@ export default function RulesModal({ isOpen = true, onClose }: Props) {
           {tab === 'extras' && (
             <div className="space-y-4">
               <div>
-                <h3 className={HEADING}>{t('powerUpsTitle')}</h3>
-                <ul className={LIST}>
-                  <li>
-                    <b>{t('puFifty')}</b> (Q): {t('puFiftyDesc')}
-                  </li>
-                  <li>
-                    <b>{t('puSkip')}</b> (W): {t('puSkipDesc')}
-                  </li>
-                  <li>
-                    <b>{t('puTime')}</b> (E): {t('puTimeDesc')}
-                  </li>
-                  <li>
-                    <b>{t('puDouble')}</b> (R): {t('puDoubleDesc')}
-                  </li>
-                </ul>
-                <p className="mt-1 text-xs font-semibold opacity-70">{t('powerUpsRule')}</p>
-              </div>
-              <div>
                 <h3 className={HEADING}>{t('multiTitle')}</h3>
                 <ul className={LIST}>
                   <li>

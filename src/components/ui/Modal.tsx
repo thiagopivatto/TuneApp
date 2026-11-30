@@ -44,7 +44,7 @@ export default function Modal({ open, onClose, title, children, size = 'md', clo
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-ink/70 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-scrim/70 sm:p-4"
           onClick={onClose}
         >
           <motion.div

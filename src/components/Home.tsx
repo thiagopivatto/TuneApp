@@ -4,12 +4,16 @@ import { OnlineQueueType, RegionId } from '../types/online';
 import { levelFromScore } from '../game/scoring';
 import { loadProgress } from '../storage/progress';
 import MainMenu, { HomeTab } from './home/MainMenu';
-import { MatchSettingsFields } from './home/SettingsModal';
 import MusicPicker from './home/MusicPicker';
 import OnlineMenu, { OnlineAction } from './home/OnlineMenu';
-import { CASUAL_PLAYER_OPTIONS, PREFS_KEY, StoredPrefs, loadPrefs } from './home/prefs';
+import SetupWizard from './home/SetupWizard';
+import { PREFS_KEY, StoredPrefs, loadPrefs } from './home/prefs';
 import RulesModal from './RulesModal';
 import Profile from './Profile';
+import StatsScreen from './stats/StatsScreen';
+import HomePulse from './home/HomePulse';
+import SettingsSheet from './home/SettingsSheet';
+import type { ActiveMatch } from '../services/social';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useVolume } from '../context/VolumeContext';
@@ -34,8 +38,7 @@ interface Props {
   isLoading: boolean;
   inspectUserId?: string | null;
   onClearInspectUser?: () => void;
-  onOpenHistory: () => void;
-  onOpenStats: () => void;
+  onResumeMatch?: (match: ActiveMatch) => void;
 }
 
 /** menu = inicio; setup-room = tipos e ajustes depois de criar; pick-room = musica ja na sala. */
@@ -47,8 +50,7 @@ export default function Home({
   isLoading,
   inspectUserId = null,
   onClearInspectUser,
-  onOpenHistory,
-  onOpenStats,
+  onResumeMatch,
 }: Props) {
   const { t } = useLanguage();
   const { isMuted, volume } = useVolume();
@@ -64,6 +66,8 @@ export default function Home({
   const [roomSource, setRoomSource] = useState<Source | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
+  const [showStats, setShowStats] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [setupKind, setSetupKind] = useState<'friends' | 'casual'>('friends');
   const [level, setLevel] = useState(() => levelFromScore(loadProgress().totalScore).level);
 
@@ -90,6 +94,7 @@ export default function Home({
 
   const openSolo = () => {
     playTransitionSound(volume, isMuted);
+    setShowStats(false);
     setTab('solo');
     setView('menu');
     update({ arena: 'local', multiplayer: 'solo' });
@@ -97,6 +102,7 @@ export default function Home({
 
   const openOnline = () => {
     playTransitionSound(volume, isMuted);
+    setShowStats(false);
     setTab('online');
     setView('menu');
     update({ arena: 'online' });
@@ -110,6 +116,11 @@ export default function Home({
       marathonMs: prefs.marathonSeconds * 1000,
       multiplayer: 'solo',
       playerNames: [auth.displayName || t('you')],
+      // Só entra o que muda o jogo: o padrão continua sendo a partida de sempre.
+      ...(prefs.powerUps ? { powerUps: true } : {}),
+      ...(prefs.hideCover ? { hideCover: true } : {}),
+      ...(prefs.choices !== 4 ? { choices: prefs.choices } : {}),
+      ...(prefs.snippetStart !== 'start' ? { snippetStart: prefs.snippetStart } : {}),
     });
   };
 
@@ -225,14 +236,20 @@ export default function Home({
           tab={tab}
           onSolo={openSolo}
           onOnline={openOnline}
-          onHistory={onOpenHistory}
-          onStats={onOpenStats}
+          onStats={() => {
+            setView('menu');
+            setShowStats(true);
+          }}
+          onSettings={() => setShowSettings(true)}
           onProfile={() => setShowProfile(true)}
-          onRules={() => setShowRules(true)}
-          settings={tab === 'online' ? undefined : <MatchSettingsFields prefs={prefs} onChange={update} fill />}
+          hideTabs={showStats}
         >
-          {tab === 'online' ? (
-            <OnlineMenu
+          {showStats ? (
+            <StatsScreen onBack={() => setShowStats(false)} />
+          ) : tab === 'online' ? (
+            <>
+              <HomePulse onResume={(match) => onResumeMatch?.(match)} />
+              <OnlineMenu
               embedded
               prefs={prefs}
               onPrefsChange={update}
@@ -242,18 +259,32 @@ export default function Home({
               onBack={() => openSolo()}
               onAction={startOnline}
               onJoinOpenRoom={joinOpenRoom}
+              onJoinFriendRoom={(code) =>
+                void onOnlineStart({
+                  kind: 'join_room',
+                  playlist: 'private',
+                  regions: prefs.regions,
+                  roomCode: code,
+                  mode: prefs.mode,
+                  difficulty: prefs.difficulty,
+                  questionsCount: prefs.questionsCount,
+                  preferredSource: null,
+                })
+              }
             />
+            </>
           ) : (
-            <MusicPicker
-              embedded
-              prefs={prefs}
-              onPrefsChange={update}
-              taste={auth.taste}
-              isLoading={isLoading}
-              onBack={() => undefined}
-              onConfirm={startGame}
-              onOpenProfile={() => setShowProfile(true)}
-            />
+            <>
+              <HomePulse onResume={(match) => onResumeMatch?.(match)} />
+              <SetupWizard
+                prefs={prefs}
+                onChange={update}
+                taste={auth.taste}
+                isLoading={isLoading}
+                onStart={startGame}
+                onOpenProfile={() => setShowProfile(true)}
+              />
+            </>
           )}
         </MainMenu>
       )}
@@ -263,48 +294,24 @@ export default function Home({
           level={level}
           tab="online"
           onSolo={openSolo}
-          onOnline={() => go('menu')}
-          onHistory={onOpenHistory}
-          onStats={onOpenStats}
+          onOnline={() => {
+            setShowStats(false);
+            go('menu');
+          }}
+          onStats={() => {
+            setView('menu');
+            setShowStats(true);
+          }}
+          onSettings={() => setShowSettings(true)}
           onProfile={() => setShowProfile(true)}
-          onRules={() => setShowRules(true)}
-          settings={
-            <div className="flex min-h-0 flex-1 flex-col gap-3">
-              <MatchSettingsFields prefs={prefs} onChange={update} fill />
-              <section>
-                <h3 className="font-display text-lg font-bold">{t('casualPlayers')}</h3>
-                <p className="mb-2 text-xs font-semibold leading-snug opacity-70">{t('casualPlayersHint')}</p>
-                <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('casualPlayers')}>
-                  {CASUAL_PLAYER_OPTIONS.map((count) => (
-                    <button
-                      key={count}
-                      type="button"
-                      role="radio"
-                      aria-checked={prefs.casualMaxPlayers === count}
-                      aria-label={t('casualPlayerOption', { n: count })}
-                      onClick={() => update({ casualMaxPlayers: count })}
-                      className={`h-10 min-w-10 rounded-xl border-[3px] border-ink px-2 text-sm font-bold ${
-                        prefs.casualMaxPlayers === count ? 'bg-candy-yellow' : 'bg-white'
-                      }`}
-                    >
-                      {count}
-                    </button>
-                  ))}
-                </div>
-              </section>
-            </div>
-          }
         >
-          <MusicPicker
-            embedded
+          <SetupWizard
             room
             prefs={prefs}
-            onPrefsChange={update}
+            onChange={update}
             taste={auth.taste}
             isLoading={isLoading}
-            initialSource={roomSource}
-            onBack={() => go('menu')}
-            onConfirm={confirmRoom}
+            onStart={confirmRoom}
             onOpenProfile={() => setShowProfile(true)}
           />
         </MainMenu>
@@ -328,6 +335,12 @@ export default function Home({
       )}
 
       <RulesModal isOpen={showRules} onClose={() => setShowRules(false)} />
+      <SettingsSheet
+        open={showSettings}
+        onClose={() => setShowSettings(false)}
+        onOpenProfile={() => setShowProfile(true)}
+        onRules={() => setShowRules(true)}
+      />
       <Profile
         isOpen={showProfile}
         inspectUserId={inspectUserId}

@@ -31,10 +31,12 @@ interface FieldsProps {
   hideNames?: boolean;
   /** Na home, o seletor de modo cresce ate a coluna ao lado. */
   fill?: boolean;
+  /** O passo a passo já escolheu o modo. */
+  hideMode?: boolean;
 }
 
 /** Modo, dificuldade, rodadas e, no duelo local, os nomes. Usado no modal e na sala. */
-export function MatchSettingsFields({ prefs, onChange, room = false, hideNames = false, fill = false }: FieldsProps) {
+export function MatchSettingsFields({ prefs, onChange, room = false, hideNames = false, fill = false, hideMode = false }: FieldsProps) {
   const { t } = useLanguage();
 
   const mode: GameMode = room ? (prefs.mode === 'artist' ? 'artist' : 'classic') : prefs.mode;
@@ -49,6 +51,7 @@ export function MatchSettingsFields({ prefs, onChange, room = false, hideNames =
 
   return (
     <div className={fill ? 'flex flex-col gap-2 xl:[@media(min-height:640px)]:h-full xl:[@media(min-height:640px)]:min-h-0' : 'flex flex-col gap-3'}>
+        {!hideMode && (
         <section className={fill ? 'flex flex-col xl:[@media(min-height:640px)]:min-h-0 xl:[@media(min-height:640px)]:flex-1' : undefined}>
           <h3 className="mb-1 shrink-0 font-display text-[clamp(0.95rem,2vh,1.125rem)] font-bold">{t('stepMode')}</h3>
           <ModePicker
@@ -59,6 +62,7 @@ export function MatchSettingsFields({ prefs, onChange, room = false, hideNames =
             onChange={(next) => onChange({ mode: next })}
           />
         </section>
+        )}
 
         <section>
           <h3 className="font-display text-lg font-bold mb-2">{t('difficulty')}</h3>

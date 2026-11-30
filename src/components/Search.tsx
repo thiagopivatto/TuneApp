@@ -2,7 +2,6 @@ import { useState, useEffect, useLayoutEffect, useRef, useMemo, useCallback } fr
 import { createPortal } from 'react-dom';
 import { Source } from '../types/game';
 import { searchCatalog } from '../services/music';
-import { debounce } from '../utils/debounce';
 import LoadingSpinner from './LoadingSpinner';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -92,53 +91,42 @@ export default function Search({ onSelect, includePlaylist = true }: Props) {
     };
   }, [open, updatePosition]);
 
-  const debouncedSearch = useMemo(
-    () =>
-      debounce(async (searchQuery: string) => {
-        const trimmed = searchQuery.trim();
-        // Defensivo: handleInputChange ja cancela e nao dispara a busca com texto vazio.
-        /* v8 ignore start -- @preserve */
-        if (!trimmed) {
-          setResults([]);
-          setHasSearched(false);
-          setError(null);
-          return;
-        }
-        /* v8 ignore stop -- @preserve */
+  const requestRef = useRef(0);
 
-        latestQueryRef.current = trimmed;
-        try {
-          setIsLoading(true);
-          setError(null);
-          const searchResults = await searchCatalog(trimmed, includePlaylist);
-          if (latestQueryRef.current === trimmed) {
-            setResults(searchResults);
-            setActiveIndex(-1);
-            setHasSearched(true);
-          }
-        } catch {
-          if (latestQueryRef.current === trimmed) {
-            setResults([]);
-            setError(t('searchError'));
-          }
-        } finally {
-          if (latestQueryRef.current === trimmed) {
-            setIsLoading(false);
-          }
-        }
-      }, 300),
-    [includePlaylist, t]
-  );
+  const runSearch = useCallback((searchQuery: string) => {
+    const trimmed = searchQuery.trim();
+    if (!trimmed) return;
+    const id = ++requestRef.current;
+    latestQueryRef.current = trimmed;
+    setIsLoading(true);
+    setError(null);
+    void searchCatalog(trimmed, includePlaylist)
+      .then((searchResults) => {
+        if (requestRef.current !== id) return;
+        setResults(searchResults);
+        setActiveIndex(-1);
+        setHasSearched(true);
+        setIsLoading(false);
+      })
+      .catch(() => {
+        if (requestRef.current !== id) return;
+        setResults([]);
+        setError(t('searchError'));
+        setIsLoading(false);
+      });
+  }, [includePlaylist, t]);
 
   useEffect(() => {
-    return () => debouncedSearch.cancel();
-  }, [debouncedSearch]);
+    return () => {
+      requestRef.current += 1;
+    };
+  }, [runSearch]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
     setSearchTerm(value);
     if (!value.trim()) {
-      debouncedSearch.cancel();
+      requestRef.current += 1;
       latestQueryRef.current = '';
       setResults([]);
       setHasSearched(false);
@@ -146,11 +134,11 @@ export default function Search({ onSelect, includePlaylist = true }: Props) {
       setIsLoading(false);
       return;
     }
-    debouncedSearch(value);
+    runSearch(value);
   };
 
   const handleItemSelect = (item: Source) => {
-    debouncedSearch.cancel();
+    requestRef.current += 1;
     onSelect(item);
     setSearchTerm(item.name);
     closeResults();

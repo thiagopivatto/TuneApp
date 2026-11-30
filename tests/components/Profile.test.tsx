@@ -258,6 +258,44 @@ describe('Profile - abertura, fechamento e teclado', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true');
   });
 
+  it('nao mostra Top artistas; emojis so aparecem ao tocar na foto; apelido so com o lapis', async () => {
+    const user = userEvent.setup();
+    renderProfile();
+    expect(screen.queryByText('Top artistas')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '🎷' })).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText('Nome de exibição')).not.toBeInTheDocument();
+
+    const icon = screen.getByRole('button', { name: 'Trocar ícone' });
+    expect(icon).toHaveAttribute('aria-expanded', 'false');
+    await user.click(icon);
+    expect(icon).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: '🎷' })).toBeInTheDocument();
+    await user.click(icon);
+    expect(screen.queryByRole('button', { name: '🎷' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Editar apelido' }));
+    expect(screen.getByPlaceholderText('Nome de exibição')).toHaveFocus();
+  });
+
+  it('a lista de temas mostra so o titulo (sem bolinhas de cor)', () => {
+    renderProfile();
+    const themes = screen.getByRole('radiogroup', { name: 'Tema do aplicativo' });
+    expect(themes.querySelectorAll('i')).toHaveLength(0);
+    expect(screen.queryByText(/Tema atual/)).not.toBeInTheDocument();
+  });
+
+  it('mostra a lista de temas do aplicativo e escolher um tema o aplica na hora', async () => {
+    const user = userEvent.setup();
+    renderProfile();
+    const themes = screen.getByRole('radiogroup', { name: 'Tema do aplicativo' });
+    expect(within(themes).getAllByRole('radio')).toHaveLength(31);
+    await user.click(within(themes).getByRole('radio', { name: 'Vinil Clássico' }));
+    expect(document.documentElement.dataset.theme).toBe('vinyl');
+    await user.click(within(themes).getByRole('radio', { name: 'Arcade (padrão)' }));
+    expect(document.documentElement.dataset.theme).toBe('arcade');
+    localStorage.removeItem('tuneapp.theme');
+  });
+
   it('Escape fecha; outras teclas nao; listener e removido ao desmontar', async () => {
     const user = userEvent.setup();
     const { onClose, unmount } = renderProfile();
@@ -294,7 +332,7 @@ describe('Profile - abertura, fechamento e teclado', () => {
     hoisted.sendFriendRequest.mockResolvedValue(undefined);
     const { rerenderProfile } = renderProfile();
     await openTab(user, 'Amigos');
-    await user.type(screen.getByPlaceholderText('@apelido ou código TUNE-XXXX'), 'bob');
+    await user.type(screen.getByPlaceholderText('@apelido'), 'bob');
     await user.click(screen.getByRole('button', { name: /Adicionar/ }));
     expect(await screen.findByText('Pedido de amizade enviado!')).toBeInTheDocument();
 
@@ -360,30 +398,12 @@ describe('Profile - cabecalho', () => {
     expect(screen.getAllByText('🎸').length).toBeGreaterThan(0);
   });
 
-  it('copiar codigo de amigo escreve na area de transferencia, mostra ✓ Copiado! e volta ao codigo apos 1,5s', async () => {
-    vi.useFakeTimers();
+  it('o perfil mostra o apelido e nao o codigo TUNE', () => {
     setAuth(authWithProfile());
     renderProfile();
-    const writeText = vi.fn(async () => undefined);
-    setClipboard({ writeText });
-
-    fireEvent.click(screen.getByRole('button', { name: 'TUNE-1234' }));
-    expect(writeText).toHaveBeenCalledWith('TUNE-1234');
-    expect(screen.getByRole('button', { name: '✓ Copiado!' })).toBeInTheDocument();
-
-    act(() => {
-      vi.advanceTimersByTime(1500);
-    });
-    expect(screen.getByRole('button', { name: 'TUNE-1234' })).toBeInTheDocument();
-  });
-
-  it('copiar codigo sem API de clipboard nao quebra e ainda mostra ✓', async () => {
-    const user = userEvent.setup();
-    setAuth(authWithProfile());
-    renderProfile();
-    setClipboard(undefined);
-    await user.click(screen.getByRole('button', { name: 'TUNE-1234' }));
-    expect(screen.getByRole('button', { name: '✓ Copiado!' })).toBeInTheDocument();
+    expect(screen.getByText('@tunefan')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'TUNE-1234' })).not.toBeInTheDocument();
+    expect(screen.queryByText('TUNE-1234')).not.toBeInTheDocument();
   });
 });
 
@@ -449,6 +469,8 @@ describe('Profile - Resumo/Identidade (perfil proprio)', () => {
     const user = userEvent.setup();
     const auth = setAuth(authWithProfile());
     renderProfile();
+    expect(screen.getByRole('button', { name: 'Editar apelido' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Editar apelido' }));
     expect(screen.getByPlaceholderText('Nome de exibição')).toHaveValue('Tune Fan');
     expect(screen.getByPlaceholderText('Bio curta (bandas preferidas, estilo...)')).toHaveValue('Amo musica');
 
@@ -469,13 +491,21 @@ describe('Profile - Resumo/Identidade (perfil proprio)', () => {
     const auth = setAuth(authWithProfile({ achievements: ['first_game', 'combo5', 'speedster'] }));
     renderProfile();
 
+    await user.click(screen.getByRole('button', { name: 'Editar apelido' }));
     const name = screen.getByPlaceholderText('Nome de exibição');
     await user.clear(name);
     await user.type(name, '  Novo Nome  ');
+    await user.keyboard('{Enter}');
+    // Ao confirmar, o campo some e o cabecalho ja mostra o novo apelido.
+    expect(screen.queryByPlaceholderText('Nome de exibição')).not.toBeInTheDocument();
+    expect(screen.getByText('Novo Nome')).toBeInTheDocument();
     const bio = screen.getByPlaceholderText('Bio curta (bandas preferidas, estilo...)');
     await user.clear(bio);
     await user.type(bio, 'nova bio');
+    await user.click(screen.getByRole('button', { name: 'Trocar ícone' }));
     await user.click(screen.getByRole('button', { name: '🎷' }));
+    // Escolher o emoji fecha a lista.
+    expect(screen.queryByRole('button', { name: '🎺' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'ssl_aurora' }));
     await user.selectOptions(screen.getByRole('combobox'), 'combo_master');
     await user.click(screen.getByRole('button', { name: 'Salvar Perfil' }));
@@ -494,6 +524,7 @@ describe('Profile - Resumo/Identidade (perfil proprio)', () => {
     const user = userEvent.setup();
     const auth = setAuth(authWithProfile());
     renderProfile();
+    await user.click(screen.getByRole('button', { name: 'Editar apelido' }));
     await user.clear(screen.getByPlaceholderText('Nome de exibição'));
     await user.click(screen.getByRole('button', { name: 'Salvar Perfil' }));
     expect(auth.updateProfile).toHaveBeenCalledWith(expect.objectContaining({ displayName: 'Tune Fan' }));
@@ -530,7 +561,7 @@ describe('Profile - Resumo/Identidade (perfil proprio)', () => {
     const { rerenderProfile } = renderProfile();
     setAuth(authWithProfile({ displayName: 'Nome Atualizado', bio: 'bio 2' }));
     rerenderProfile();
-    expect(screen.getByPlaceholderText('Nome de exibição')).toHaveValue('Nome Atualizado');
+    expect(screen.getByText('Nome Atualizado')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Bio curta (bandas preferidas, estilo...)')).toHaveValue('bio 2');
   });
 
@@ -552,6 +583,7 @@ describe('Profile - Resumo/Identidade (perfil proprio)', () => {
     const user = userEvent.setup();
     const auth = setAuth(makeGuestAuth({ displayName: 'Guest#7', avatarUrl: '🎧', region: 'NA' }));
     renderProfile();
+    await user.click(screen.getByRole('button', { name: 'Trocar ícone' }));
     await user.click(screen.getByRole('button', { name: '🎸' }));
     await user.click(screen.getByRole('button', { name: 'Salvar Perfil' }));
     expect(auth.updateProfile).toHaveBeenCalledWith({
@@ -623,7 +655,7 @@ describe('Profile - perfil publico de outro jogador (modo leitura)', () => {
     expect(screen.getByText('@outro')).toBeInTheDocument();
     expect(screen.getByText('Nível 12')).toBeInTheDocument();
     expect(screen.getByText('Mestre do Combo', { selector: 'span' })).toBeInTheDocument();
-    expect(screen.getByText('ASIA', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.queryByText('ASIA')).not.toBeInTheDocument();
     expect(stat('Partidas')).toBe('77');
     expect(stat('Vitórias')).toBe('33');
     expect(stat('Melhor combo')).toBe('15');
@@ -677,7 +709,7 @@ describe('Profile - perfil publico de outro jogador (modo leitura)', () => {
     setAuth(authWithProfile());
     renderProfile({ inspectUserId: 'u1' });
     expect(hoisted.fetchPublicProfile).not.toHaveBeenCalled();
-    expect(screen.getByPlaceholderText('Nome de exibição')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Editar apelido' })).toBeInTheDocument();
   });
 
   it('visitante (sem user) tambem pode inspecionar outro jogador', async () => {
@@ -842,25 +874,17 @@ describe('Profile - aba Ranked: Leaderboard', () => {
 
   it('trocar playlist e regiao refaz a busca com os novos filtros', async () => {
     const { user } = await openLeaderboard();
-    const [playlistSelect, regionSelect] = screen.getAllByRole('combobox');
+    const playlistSelect = screen.getByRole('combobox');
     expect(within(playlistSelect).getAllByRole('option')).toHaveLength(3);
-    expect(within(regionSelect).getAllByRole('option').map((o) => o.getAttribute('value'))).toEqual([
-      'GLOBAL',
-      'SA',
-      'NA',
-      'EU',
-      'ASIA',
-    ]);
+    expect(screen.queryByRole('combobox', { name: 'Região' })).toBeNull();
 
     await user.selectOptions(playlistSelect, 'arena_ffa');
     await waitFor(() => expect(hoisted.fetchLeaderboard).toHaveBeenLastCalledWith('arena_ffa', 'GLOBAL'));
-    await user.selectOptions(regionSelect, 'EU');
-    await waitFor(() => expect(hoisted.fetchLeaderboard).toHaveBeenLastCalledWith('arena_ffa', 'EU'));
   });
 
   it('voltar para Meus Ranks esconde os filtros', async () => {
     const { user } = await openLeaderboard();
-    expect(screen.getAllByRole('combobox')).toHaveLength(2);
+    expect(screen.getAllByRole('combobox')).toHaveLength(1);
     await user.click(screen.getByRole('button', { name: 'Meus Ranks' }));
     expect(screen.queryAllByRole('combobox')).toHaveLength(0);
   });
@@ -1187,7 +1211,7 @@ describe('Profile - aba Amigos', () => {
   it('carrega amigos do usuario e mostra aviso quando nao ha nenhum', async () => {
     await openFriends([]);
     await waitFor(() => expect(hoisted.fetchFriendsList).toHaveBeenCalledWith('u1'));
-    expect(screen.getByText('Nenhum amigo ainda. Compartilhe seu código TUNE!')).toBeInTheDocument();
+    expect(screen.getByText('Nenhum amigo ainda. Adicione pelo apelido.')).toBeInTheDocument();
   });
 
   it('sem usuario logado (estado inconsistente) nao busca amigos', async () => {
@@ -1291,10 +1315,10 @@ describe('Profile - aba Amigos', () => {
 
   it('adicionar amigo: envia o codigo, limpa o campo, avisa e recarrega a lista', async () => {
     const { user } = await openFriends([]);
-    await screen.findByText('Nenhum amigo ainda. Compartilhe seu código TUNE!');
+    await screen.findByText('Nenhum amigo ainda. Adicione pelo apelido.');
     hoisted.fetchFriendsList.mockResolvedValue([makeFriend({ profileId: 'new', status: 'pending_outgoing' })]);
 
-    const input = screen.getByPlaceholderText('@apelido ou código TUNE-XXXX');
+    const input = screen.getByPlaceholderText('@apelido');
     await user.type(input, 'TUNE-9999');
     await user.click(screen.getByRole('button', { name: '+ Adicionar' }));
 
@@ -1307,7 +1331,7 @@ describe('Profile - aba Amigos', () => {
   it('adicionar amigo com erro mostra "Jogador nao encontrado" e mantem o texto', async () => {
     hoisted.sendFriendRequest.mockRejectedValue(new Error('not found'));
     const { user } = await openFriends([]);
-    const input = screen.getByPlaceholderText('@apelido ou código TUNE-XXXX');
+    const input = screen.getByPlaceholderText('@apelido');
     await user.type(input, '@ninguem');
     await user.click(screen.getByRole('button', { name: '+ Adicionar' }));
     expect(await screen.findByText('Jogador não encontrado.')).toBeInTheDocument();
@@ -1317,7 +1341,7 @@ describe('Profile - aba Amigos', () => {
   it('adicionar amigo com campo vazio ou so espacos nao faz nada', async () => {
     const { user } = await openFriends([]);
     await user.click(screen.getByRole('button', { name: '+ Adicionar' }));
-    await user.type(screen.getByPlaceholderText('@apelido ou código TUNE-XXXX'), '   ');
+    await user.type(screen.getByPlaceholderText('@apelido'), '   ');
     await user.click(screen.getByRole('button', { name: '+ Adicionar' }));
     expect(hoisted.sendFriendRequest).not.toHaveBeenCalled();
   });
@@ -1326,7 +1350,7 @@ describe('Profile - aba Amigos', () => {
     const incoming = makeFriend({ profileId: 'inc', status: 'pending_incoming' });
     const { user, rerenderProfile } = await openFriends([incoming]);
     await screen.findByText('Amigo inc');
-    await user.type(screen.getByPlaceholderText('@apelido ou código TUNE-XXXX'), 'bob');
+    await user.type(screen.getByPlaceholderText('@apelido'), 'bob');
 
     setAuth(makeAuth({ isGuest: false, user: null }));
     rerenderProfile();

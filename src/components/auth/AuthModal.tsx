@@ -16,11 +16,9 @@ export default function AuthModal() {
     authModalReason,
     closeAuthModal,
     isConfigured,
-    guest,
     taste,
     signUpQuick,
     signInPassword,
-    continueAsGuest,
     updateTaste,
   } = useAuth();
   const { t } = useLanguage();
@@ -29,7 +27,6 @@ export default function AuthModal() {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [guestNick, setGuestNick] = useState(guest.displayName);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -41,17 +38,17 @@ export default function AuthModal() {
   useEffect(() => {
     if (!authModalOpen) return;
     setEmailTab(authModalTab);
-    setGuestNick(guest.displayName);
     setError(null);
     setNotice(null);
     setTasteStep('account');
     setPickedGenres([]);
     setPickedArtists([]);
-  }, [authModalOpen, authModalTab, guest.displayName]);
+  }, [authModalOpen, authModalTab]);
 
   const describeError = (err: unknown): string => {
     const code = err instanceof Error ? err.message : '';
     if (code === 'USERNAME_TAKEN') return t('authUsernameTaken');
+    if (code === 'USERNAME_NOT_FOUND') return t('authUsernameNotFound');
     if (code === 'INVALID_USERNAME') return t('authInvalidUsername');
     if (code === 'SUPABASE_NOT_CONFIGURED') return t('supabaseMissingHint');
     return code || t('authGenericError');
@@ -68,7 +65,7 @@ export default function AuthModal() {
         setTasteStep('styles');
         if (outcome.needsConfirmation) setNotice(t('authConfirmEmailSent'));
       } else {
-        await signInPassword({ email, password });
+        await signInPassword({ login: email, password });
       }
     } catch (err) {
       setError(describeError(err));
@@ -76,8 +73,6 @@ export default function AuthModal() {
       setBusy(false);
     }
   };
-
-  const guestName = guestNick.trim().length >= 2 ? guestNick.trim() : guest.displayName;
 
   const saveTaste = async () => {
     setSavingTaste(true);
@@ -173,15 +168,29 @@ export default function AuthModal() {
               </>
             )}
 
-            <input
-              required
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder={t('authEmailPlaceholder')}
-              aria-label={t('authEmailPlaceholder')}
-              className={INPUT}
-            />
+            {emailTab === 'signup' ? (
+              <input
+                required
+                type="email"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder={t('authEmailPlaceholder')}
+                aria-label={t('authEmailPlaceholder')}
+                className={INPUT}
+              />
+            ) : (
+              <input
+                required
+                type="text"
+                autoCapitalize="none"
+                autoCorrect="off"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder={t('authUsernamePlaceholder')}
+                aria-label={t('authUsernamePlaceholder')}
+                className={INPUT}
+              />
+            )}
             <input
               required
               type="password"
@@ -197,25 +206,6 @@ export default function AuthModal() {
               {busy ? '...' : emailTab === 'signup' ? t('authCreateAccountBtn') : t('authSignInBtn')}
             </Button>
           </form>
-        )}
-
-        {tasteStep === 'account' && (
-          <>
-            <label className="flex flex-col gap-1 text-xs font-bold uppercase tracking-wide">
-              {t('authGuestNickLabel')}
-              <input
-                minLength={2}
-                maxLength={20}
-                value={guestNick}
-                onChange={(event) => setGuestNick(event.target.value)}
-                placeholder={t('authGuestNickPlaceholder')}
-                className={`${INPUT} normal-case tracking-normal`}
-              />
-            </label>
-            <Button variant="light" size="sm" block onClick={() => continueAsGuest(guestNick)}>
-              {t('authPlayNowGuest', { name: guestName })}
-            </Button>
-          </>
         )}
 
         {notice && (

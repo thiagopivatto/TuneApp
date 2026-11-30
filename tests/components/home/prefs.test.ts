@@ -8,11 +8,16 @@ const DEFAULTS = {
   rankedMode: 'classic',
   regions: ['EU'],
   mode: 'classic',
-  difficulty: 'medium',
+  difficulty: 'easy',
   questionsCount: 10,
   marathonSeconds: 90,
   multiplayer: 'solo',
   names: ['', ''],
+  powerUps: false,
+  hideCover: false,
+  choices: 4,
+  snippetStart: 'chorus',
+  settingsV: 3,
 };
 
 describe('home/prefs', () => {
@@ -32,8 +37,26 @@ describe('home/prefs', () => {
   });
 
   it('mescla preferencias parciais com os padroes', () => {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ difficulty: 'easy' }));
-    expect(loadPrefs('EU')).toEqual({ ...DEFAULTS, difficulty: 'easy' });
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ difficulty: 'hard', settingsV: 3 }));
+    expect(loadPrefs('EU')).toEqual({ ...DEFAULTS, difficulty: 'hard' });
+  });
+
+  it('preferencias antigas adotam as pre-configuracoes novas uma vez e perdem pulo e ordem', () => {
+    localStorage.setItem(
+      PREFS_KEY,
+      JSON.stringify({ difficulty: 'hard', questionsCount: 15, choices: 3, powerUps: true, hideCover: true, snippetStart: 'start', allowSkip: true, order: 'popular', mode: 'artist' })
+    );
+    const loaded = loadPrefs('EU');
+    expect(loaded).toMatchObject({ difficulty: 'easy', questionsCount: 10, choices: 4, powerUps: false, hideCover: false, snippetStart: 'chorus', settingsV: 3, mode: 'artist' });
+    expect(loaded).not.toHaveProperty('allowSkip');
+    expect(loaded).not.toHaveProperty('order');
+  });
+
+  it('depois da versao nova as escolhas valem, inclusive 5 alternativas', () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ settingsV: 3, choices: 5, snippetStart: 'random', powerUps: true }));
+    expect(loadPrefs('EU')).toMatchObject({ choices: 5, snippetStart: 'random', powerUps: true });
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ settingsV: 3, choices: 9, snippetStart: 'middle' }));
+    expect(loadPrefs('EU')).toMatchObject({ choices: 4, snippetStart: 'chorus' });
   });
 
   it('modo complete salvo volta para classico', () => {

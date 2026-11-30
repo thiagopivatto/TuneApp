@@ -1,8 +1,7 @@
-import { ChangeEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { ChangeEvent, useEffect, useRef, useState } from 'react';
 import { Source } from '../../types/game';
 import { searchGenreCatalog } from '../../services/genres';
 import { searchArtists, searchPlaylists } from '../../services/music';
-import { debounce } from '../../utils/debounce';
 import { useLanguage } from '../../context/LanguageContext';
 import LoadingSpinner from '../LoadingSpinner';
 import { Card } from '../ui';
@@ -16,65 +15,91 @@ interface Props {
   onActive: (active: boolean) => void;
   /** No modo adivinhe o artista a busca não devolve artistas. */
   excludeArtists?: boolean;
+  /** Sobe quando uma fonte é escolhida, para limpar o campo. */
+  resetToken?: number;
+  /** Campo grande, para os layouts onde a busca é a estrela da tela. */
+  large?: boolean;
 }
 
-const DEBOUNCE_MS = 350;
-
-async function searchAll(query: string, excludeArtists: boolean): Promise<Source[]> {
-  const genres = searchGenreCatalog(query).slice(0, 6);
-  const [artists, playlists] = await Promise.allSettled([
-    excludeArtists ? Promise.resolve([]) : searchArtists(query),
-    searchPlaylists(query),
-  ]);
-  if (artists.status === 'rejected' && playlists.status === 'rejected' && genres.length === 0) {
-    throw new Error('SEARCH_FAILED');
-  }
-  return [
-    ...genres,
-    ...(artists.status === 'fulfilled' ? artists.value.slice(0, 8) : []),
-    ...(playlists.status === 'fulfilled' ? playlists.value.slice(0, 8) : []),
-  ];
-}
-
-/** Busca única da tela de tipo: artista, gênero e playlist, cada um com a pill do tipo. */
-export default function TypeSearch({ selected, onSelect, onActive, excludeArtists = false }: Props) {
+/** Busca única da tela de tipo: gêneros na hora e artistas/playlists assim que a rede responde. */
+export default function TypeSearch({
+  selected,
+  onSelect,
+  onActive,
+  excludeArtists = false,
+  resetToken = 0,
+  large = false,
+}: Props) {
   const { t } = useLanguage();
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<Source[]>([]);
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const latest = useRef('');
+  const request = useRef(0);
 
-  const runSearch = useMemo(
-    () =>
-      debounce(async (text: string) => {
-        setStatus('loading');
-        try {
-          const found = await searchAll(text, excludeArtists);
-          if (latest.current !== text) return;
-          setResults(found);
-          setStatus('ready');
-        } catch {
-          if (latest.current === text) setStatus('error');
-        }
-      }, DEBOUNCE_MS),
-    [excludeArtists]
-  );
-
-  useEffect(() => () => runSearch.cancel(), [runSearch, excludeArtists]);
+  useEffect(() => {
+    setQuery('');
+    setResults([]);
+    setStatus('idle');
+    request.current += 1;
+    onActive(false);
+    // Limpa só quando a escolha muda o token.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resetToken]);
 
   const handleChange = (event: ChangeEvent<HTMLInputElement>) => {
     const value = event.target.value;
     const text = value.trim();
     setQuery(value);
-    latest.current = text;
+    const id = ++request.current;
     onActive(text.length > 0);
     if (!text) {
-      runSearch.cancel();
       setResults([]);
       setStatus('idle');
       return;
     }
-    runSearch(text);
+
+    const genres = searchGenreCatalog(text).slice(0, 6);
+    let artists: Source[] = [];
+    let playlists: Source[] = [];
+    let pending = (excludeArtists ? 0 : 1) + 1;
+    let failed = 0;
+    const publish = () => {
+      if (request.current !== id) return;
+      const next = [...genres, ...artists, ...playlists];
+      setResults(next);
+      if (pending > 0) {
+        setStatus(next.length > 0 ? 'ready' : 'loading');
+        return;
+      }
+      const networkCalls = excludeArtists ? 1 : 2;
+      setStatus(failed === networkCalls && genres.length === 0 ? 'error' : 'ready');
+    };
+    publish();
+
+    if (!excludeArtists) {
+      void searchArtists(text)
+        .then((found) => {
+          artists = found.slice(0, 8);
+        })
+        .catch(() => {
+          failed += 1;
+        })
+        .finally(() => {
+          pending -= 1;
+          publish();
+        });
+    }
+    void searchPlaylists(text)
+      .then((found) => {
+        playlists = found.slice(0, 8);
+      })
+      .catch(() => {
+        failed += 1;
+      })
+      .finally(() => {
+        pending -= 1;
+        publish();
+      });
   };
 
   return (
@@ -86,9 +111,9 @@ export default function TypeSearch({ selected, onSelect, onActive, excludeArtist
         placeholder={t(excludeArtists ? 'pickSearchNoArtist' : 'pickSearchAll')}
         aria-label={t(excludeArtists ? 'pickSearchNoArtist' : 'pickSearchAll')}
         autoComplete="off"
-        className={INPUT_CLASS}
+        className={large ? `${INPUT_CLASS} !min-h-[3.5rem] !rounded-full !px-6 !text-lg` : INPUT_CLASS}
       />
-      {status === 'loading' && (
+      {status === 'loading' && results.length === 0 && (
         <div className="flex justify-center py-6" role="status">
           <LoadingSpinner size="medium" />
         </div>
@@ -103,7 +128,7 @@ export default function TypeSearch({ selected, onSelect, onActive, excludeArtist
           <p className="text-center font-bold">{t('noResults')}</p>
         </Card>
       )}
-      {status === 'ready' && results.length > 0 && (
+      {results.length > 0 && status !== 'error' && (
         <SourceGrid items={results} selected={selected} onSelect={onSelect} />
       )}
     </div>

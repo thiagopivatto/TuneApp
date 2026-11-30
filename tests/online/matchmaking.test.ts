@@ -36,6 +36,7 @@ import {
   seedOnlineMatchRounds,
   submitOnlineRoundAnswer,
   submitThemeVote,
+  updateLobbyMatch,
 } from '../../src/online/matchmaking';
 
 const SOURCE: Source = { id: '10', type: 'artist', name: 'Daft Punk', emoji: '🤖' };
@@ -264,6 +265,46 @@ describe('setPlayerReady', () => {
     fake.rpcHandlers.set_player_ready = { data: null, error: { message: 'limite' } };
     await setPlayerReady('m1', 'guest_1', true);
     expect(fake.queries.some((query) => query.table === 'match_players')).toBe(false);
+  });
+});
+
+describe('updateLobbyMatch', () => {
+  const params = {
+    matchId: 'm1',
+    actorKey: 'host',
+    mode: 'artist' as const,
+    difficulty: 'hard' as const,
+    questionsCount: 10,
+    source: SOURCE,
+  };
+
+  it('chama a funcao do banco com a partida, o autor e os novos ajustes', async () => {
+    fake.rpcHandlers.update_lobby_match = { data: null, error: null };
+    await updateLobbyMatch(params);
+    expect(fake.rpc).toHaveBeenCalledWith('update_lobby_match', {
+      p_match_id: 'm1',
+      p_actor_key: 'host',
+      p_mode: 'artist',
+      p_difficulty: 'hard',
+      p_questions_count: 10,
+      p_source: SOURCE,
+    });
+  });
+
+  it('nunca escreve direto nas tabelas (so pela funcao que confere o anfitriao)', async () => {
+    fake.rpcHandlers.update_lobby_match = { data: null, error: null };
+    await updateLobbyMatch(params);
+    expect(fake.queries.some((query) => query.table === 'matches' || query.table === 'match_players')).toBe(false);
+  });
+
+  it('repassa a recusa do servidor (ex.: quem nao e anfitriao)', async () => {
+    fake.rpcHandlers.update_lobby_match = { data: null, error: { message: 'NOT_HOST' } };
+    await expect(updateLobbyMatch(params)).rejects.toThrow('NOT_HOST');
+  });
+
+  it('sem Supabase configurado lanca SUPABASE_NOT_CONFIGURED', async () => {
+    supabaseHolder.client = null;
+    await expect(updateLobbyMatch(params)).rejects.toThrow('SUPABASE_NOT_CONFIGURED');
   });
 });
 
@@ -652,6 +693,23 @@ describe('seedOnlineMatchRounds', () => {
     expect(music.getTracksForSource).toHaveBeenCalledWith(SOURCE, 'classic', taste);
     expect(fake.functions.invoke).not.toHaveBeenCalled();
     expect(fake.rpc).toHaveBeenCalledWith('seed_match_rounds', expect.objectContaining({ p_match_id: 'm1' }));
+  });
+
+  it('sala de amigos aplica 3 ou 5 alternativas quando o anfitriao pede', async () => {
+    setupFallback();
+    await seedOnlineMatchRounds(makeMatch({ playlist: 'private' }), SOURCE, undefined, {
+      choices: 3,
+    });
+    expect(music.buildQuestions.mock.calls[0][1]).toMatchObject({ choices: 3 });
+    await seedOnlineMatchRounds(makeMatch({ playlist: 'private' }), SOURCE, undefined, { choices: 5 });
+    expect(music.buildQuestions.mock.calls[1][1]).toMatchObject({ choices: 5 });
+  });
+
+  it('sem ajustes extras as configuracoes de questoes continuam como antes (4 alternativas)', async () => {
+    setupFallback();
+    await seedOnlineMatchRounds(makeMatch({ playlist: 'private' }), SOURCE);
+    const settings = music.buildQuestions.mock.calls[0][1] as Record<string, unknown>;
+    expect(settings).not.toHaveProperty('choices');
   });
 
   it('modos que nao sao artist usam classic; survival usa o limite do classic', async () => {

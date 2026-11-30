@@ -1,4 +1,4 @@
-import { GameSettings, POWER_UP_TYPES, PowerUpType, Question } from '../types/game';
+import { GameSettings, PowerUpType, Question } from '../types/game';
 import { PERFECT_BONUS, ReactionKey, reactionFor, scoreAnswer } from './scoring';
 import {
   COUNTDOWN_START,
@@ -64,6 +64,7 @@ export interface GameState {
   index: number;
   roundKey: string;
   skipCount: number;
+  /** Pulos de música que ainda restam (0 ou 1, vindo do ajuste da partida). */
   roundLimitMs: number;
   /** Tempo que ainda resta na maratona. Nos outros modos fica em zero. */
   marathonLeftMs: number;
@@ -95,6 +96,7 @@ export type GameAction =
   | { type: 'TIMEOUT' }
   | { type: 'NEXT' }
   | { type: 'POWER_UP'; playerId: number; powerUp: PowerUpType; eliminate?: string[] }
+  /** O pulo de uma música por partida (ajuste "Pular uma música"). */
   | { type: 'SKIP_BROKEN' };
 
 function emptyPowerUps(count: number): Record<PowerUpType, number> {
@@ -107,7 +109,7 @@ export function createInitialState(
   spares: Question[]
 ): GameState {
   const marathonBudget = settings.mode === 'marathon' ? settings.marathonMs ?? MARATHON_MS : 0;
-  const powerUpCount = settings.multiplayer === 'duel' ? 0 : 1;
+  const powerUpCount = settings.powerUps ? 1 : 0;
   const players: PlayerState[] = settings.playerNames.map((name, id) => ({
     id,
     name,
@@ -154,11 +156,6 @@ function spendMarathon(state: GameState, elapsedMs: number): number {
 
 function updatePlayer(players: PlayerState[], id: number, next: PlayerState): PlayerState[] {
   return players.map((p) => (p.id === id ? next : p));
-}
-
-function grantPowerUp(powerUps: Record<PowerUpType, number>, tier: number): Record<PowerUpType, number> {
-  const type = POWER_UP_TYPES[tier % POWER_UP_TYPES.length];
-  return { ...powerUps, [type]: powerUps[type] + 1 };
 }
 
 function finishGame(state: GameState): GameState {
@@ -258,8 +255,6 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
       }
       if (state.settings.mode === 'survival' && action.correct) {
         if (streak % 10 === 0) lives += 1;
-        const totalCorrect = player.correct + 1;
-        if (totalCorrect % 5 === 0) powerUps = grantPowerUp(powerUps, totalCorrect / 5 - 1);
       }
 
       const updated: PlayerState = {
@@ -419,56 +414,45 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
     }
 
     case 'POWER_UP': {
-      if (state.phase !== 'question') return state;
-      if (state.settings.multiplayer === 'duel') return state;
-      if (state.answers.length > 0) return state;
-      if (state.settings.multiplayer === 'turns' && action.playerId !== state.activePlayer) return state;
-
+      // Só vale quando a partida local liga os power-ups; sem isso o estado nunca muda.
+      if (!state.settings.powerUps || state.phase !== 'question') return state;
       const player = state.players[action.playerId];
       if (!player || player.powerUps[action.powerUp] <= 0) return state;
+      if (state.settings.multiplayer === 'turns' && action.playerId !== state.activePlayer) return state;
+      if (state.answers.some((a) => a.playerId === action.playerId)) return state;
 
-      const question = state.questions[state.index];
+      const spent: PlayerState = {
+        ...player,
+        powerUps: { ...player.powerUps, [action.powerUp]: player.powerUps[action.powerUp] - 1 },
+      };
 
       switch (action.powerUp) {
         case 'fifty': {
-          if (question.kind === 'complete' || state.eliminated.length > 0) return state;
-          if (!action.eliminate || action.eliminate.length === 0) return state;
-          return {
-            ...state,
-            eliminated: action.eliminate,
-            players: updatePlayer(state.players, player.id, {
-              ...player,
-              powerUps: { ...player.powerUps, fifty: player.powerUps.fifty - 1 },
-            }),
-          };
+          const current = state.questions[state.index];
+          if (!current || current.kind === 'complete' || state.eliminated.length > 0) return state;
+          const wrong = (action.eliminate ?? []).filter(
+            (option) => option !== current.correctAnswer && current.options.includes(option)
+          );
+          const removed = Array.from(new Set(wrong)).slice(0, Math.min(2, current.options.length - 2));
+          if (removed.length === 0) return state;
+          return { ...state, players: updatePlayer(state.players, player.id, spent), eliminated: removed };
         }
-        case 'skip': {
-          if (state.spares.length === 0) return state;
+        case 'skip':
+          if (state.settings.mode === 'marathon' || state.spares.length === 0) return state;
           return replaceWithSpare(state, { playerId: player.id });
-        }
-        case 'time': {
+        case 'time':
           return {
             ...state,
+            players: updatePlayer(state.players, player.id, spent),
             bonusMs: state.bonusMs + TIME_BONUS_MS,
-            marathonLeftMs:
-              state.settings.mode === 'marathon' ? state.marathonLeftMs + TIME_BONUS_MS : state.marathonLeftMs,
-            players: updatePlayer(state.players, player.id, {
-              ...player,
-              powerUps: { ...player.powerUps, time: player.powerUps.time - 1 },
-            }),
           };
-        }
-        case 'double': {
+        case 'double':
           if (player.doubleNext) return state;
           return {
             ...state,
-            players: updatePlayer(state.players, player.id, {
-              ...player,
-              doubleNext: true,
-              powerUps: { ...player.powerUps, double: player.powerUps.double - 1 },
-            }),
+            players: updatePlayer(state.players, player.id, { ...spent, doubleNext: true }),
           };
-        }
+        /* v8 ignore next 2 -- @preserve */
         default:
           return state;
       }

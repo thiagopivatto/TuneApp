@@ -88,7 +88,7 @@ describe('createInitialState', () => {
         wrong: 0,
         answered: 0,
         lives: 0,
-        powerUps: { fifty: 1, skip: 1, time: 1, double: 1 },
+        powerUps: { fifty: 0, skip: 0, time: 0, double: 0 },
         doubleNext: false,
         fastestMs: null,
       },
@@ -101,7 +101,7 @@ describe('createInitialState', () => {
       [0, 'Alice'],
       [1, 'Bob'],
     ]);
-    expect(state.players[0].powerUps).toEqual({ fifty: 1, skip: 1, time: 1, double: 1 });
+    expect(state.players[0].powerUps).toEqual({ fifty: 0, skip: 0, time: 0, double: 0 });
   });
 
   it('duelo comeca sem power-ups', () => {
@@ -350,29 +350,22 @@ describe('ANSWER - modo survival', () => {
     expect(gameReducer(state, answer()).players[0].lives).toBe(SURVIVAL_LIVES);
   });
 
-  it.each<[number, PowerUpType]>([
-    [4, 'fifty'],
-    [9, 'skip'],
-    [14, 'time'],
-    [19, 'double'],
-    [24, 'fifty'],
-  ])('com %i acertos previos, o proximo acerto concede power-up %s', (previousCorrect, type) => {
+  it.each([4, 9, 14, 19, 24])('com %i acertos previos, o proximo acerto nao concede power-up', (previousCorrect) => {
     const state = withPlayer(started(survival()), 0, { correct: previousCorrect, combo: 0 });
     const next = gameReducer(state, answer());
-    const expected = { fifty: 1, skip: 1, time: 1, double: 1, [type]: 2 };
-    expect(next.players[0].powerUps).toEqual(expected);
+    expect(next.players[0].powerUps).toEqual({ fifty: 0, skip: 0, time: 0, double: 0 });
   });
 
   it('nao concede power-up quando o total de acertos nao e multiplo de 5', () => {
     const state = withPlayer(started(survival()), 0, { correct: 2 });
-    expect(gameReducer(state, answer()).players[0].powerUps).toEqual({ fifty: 1, skip: 1, time: 1, double: 1 });
+    expect(gameReducer(state, answer()).players[0].powerUps).toEqual({ fifty: 0, skip: 0, time: 0, double: 0 });
   });
 
   it('modos que nao sao survival nao alteram vidas nem concedem power-ups', () => {
     const state = withPlayer(started(solo()), 0, { correct: 4, combo: 9 });
     const next = gameReducer(state, answer());
     expect(next.players[0].lives).toBe(0);
-    expect(next.players[0].powerUps).toEqual({ fifty: 1, skip: 1, time: 1, double: 1 });
+    expect(next.players[0].powerUps).toEqual({ fifty: 0, skip: 0, time: 0, double: 0 });
   });
 });
 
@@ -724,7 +717,7 @@ describe('NEXT', () => {
   });
 });
 
-describe('POWER_UP - validacoes gerais', () => {
+describe('POWER_UP', () => {
   const powerUp = (powerUp: PowerUpType, playerId = 0, eliminate?: string[]): GameAction => ({
     type: 'POWER_UP',
     playerId,
@@ -732,137 +725,89 @@ describe('POWER_UP - validacoes gerais', () => {
     eliminate,
   });
 
-  it('ignora fora da fase de pergunta', () => {
-    const state = createInitialState(solo(), makeQuestions(1), makeQuestions(1, 'sp'));
-    expect(gameReducer(state, powerUp('time'))).toBe(state);
+  it('com a opcao desligada nao consome nem altera a partida', () => {
+    const state = withPlayer(started(solo()), 0, { powerUps: { fifty: 1, skip: 1, time: 1, double: 1 } });
+    (['fifty', 'skip', 'time', 'double'] as PowerUpType[]).forEach((type) => {
+      expect(gameReducer(state, powerUp(type, 0, ['Outra A']))).toBe(state);
+    });
+    const duelState = started(duel());
+    expect(gameReducer(duelState, powerUp('time'))).toBe(duelState);
   });
 
-  it('e proibido no duelo', () => {
-    const state = withPlayer(started(duel()), 0, { powerUps: { fifty: 1, skip: 1, time: 1, double: 1 } });
-    expect(gameReducer(state, powerUp('time'))).toBe(state);
-  });
+  describe('com a opcao ligada', () => {
+    const on = (overrides: Partial<GameSettings> = {}, spares = 1) =>
+      started(solo({ powerUps: true, ...overrides }), 3, spares);
 
-  it('e proibido depois de alguem ja ter respondido a rodada', () => {
-    const state = { ...started(solo()), answers: gameReducer(started(solo()), answer()).answers };
-    expect(gameReducer(state, powerUp('time'))).toBe(state);
-  });
+    it('cada power-up comeca com 1 e o padrao continua sem nenhum', () => {
+      expect(on().players[0].powerUps).toEqual({ fifty: 1, skip: 1, time: 1, double: 1 });
+      expect(started(solo()).players[0].powerUps).toEqual({ fifty: 0, skip: 0, time: 0, double: 0 });
+    });
 
-  it('em turnos so o jogador ativo pode usar', () => {
-    const state = started(turns());
-    expect(gameReducer(state, powerUp('time', 1))).toBe(state);
-    expect(gameReducer(state, powerUp('time', 0)).bonusMs).toBe(TIME_BONUS_MS);
-  });
-
-  it('ignora jogador inexistente', () => {
-    const state = started(solo());
-    expect(gameReducer(state, powerUp('time', 9))).toBe(state);
-  });
-
-  it('ignora quando o jogador nao tem mais o power-up', () => {
-    const state = withPlayer(started(solo()), 0, { powerUps: { fifty: 0, skip: 0, time: 0, double: 0 } });
-    (['fifty', 'skip', 'time', 'double'] as PowerUpType[]).forEach((type) =>
-      expect(gameReducer(state, powerUp(type, 0, ['a']))).toBe(state)
-    );
-  });
-
-  it('tipo de power-up desconhecido nao altera o estado', () => {
-    const state = started(solo());
-    const action = { type: 'POWER_UP', playerId: 0, powerUp: 'laser' } as unknown as GameAction;
-    expect(gameReducer(state, action)).toBe(state);
-  });
-
-  describe('fifty', () => {
-    it('elimina opcoes e consome o power-up', () => {
-      const state = started(solo());
-      const next = gameReducer(state, powerUp('fifty', 0, ['Outra A', 'Outra B']));
+    it('50/50 tira so alternativas erradas, no maximo 2, e gasta o item', () => {
+      const next = gameReducer(on(), powerUp('fifty', 0, ['Outra A', 'Title q0', 'Outra B', 'Outra C', 'inventada']));
       expect(next.eliminated).toEqual(['Outra A', 'Outra B']);
       expect(next.players[0].powerUps.fifty).toBe(0);
-      expect(next.players[0].powerUps.skip).toBe(1);
+      expect(gameReducer(next, powerUp('fifty', 0, ['Outra C']))).toBe(next);
     });
 
-    it('nao funciona em perguntas do tipo complete', () => {
-      const questions: Question[] = [makeQuestion('c0', 'complete')];
-      const state = gameReducer(createInitialState(solo({ mode: 'complete' }), questions, []), {
-        type: 'START_QUESTIONS',
-      });
-      expect(gameReducer(state, powerUp('fifty', 0, ['x']))).toBe(state);
-    });
-
-    it('so pode ser usado uma vez por pergunta', () => {
-      const used = { ...started(solo()), eliminated: ['Outra A'] };
-      expect(gameReducer(used, powerUp('fifty', 0, ['Outra B']))).toBe(used);
-    });
-
-    it('exige uma lista de opcoes a eliminar', () => {
-      const state = started(solo());
-      expect(gameReducer(state, powerUp('fifty'))).toBe(state);
+    it('50/50 sem alternativa errada valida nao faz nada', () => {
+      const state = on();
+      expect(gameReducer(state, powerUp('fifty', 0, ['Title q0']))).toBe(state);
       expect(gameReducer(state, powerUp('fifty', 0, []))).toBe(state);
     });
-  });
 
-  describe('skip', () => {
-    it('sem perguntas reserva nao faz nada', () => {
-      const state = started(solo(), 3, 0);
-      expect(gameReducer(state, powerUp('skip'))).toBe(state);
+    it('com 3 alternativas o 50/50 tira so uma', () => {
+      const state = on();
+      const three = {
+        ...state,
+        questions: state.questions.map((q, i) => (i === 0 ? { ...q, options: ['Title q0', 'Outra A', 'Outra B'] } : q)),
+      };
+      expect(gameReducer(three, powerUp('fifty', 0, ['Outra A', 'Outra B'])).eliminated).toEqual(['Outra A']);
     });
 
-    it('troca a pergunta atual por uma reserva mantendo o id e consome o power-up', () => {
-      const state = started(solo(), 3, 2);
-      const next = gameReducer(state, powerUp('skip'));
-
-      expect(next.questions[0]).toEqual({ ...makeQuestion('sp0'), id: 'q0' });
-      expect(next.questions[1].id).toBe('q1');
-      expect(next.spares.map((q) => q.id)).toEqual(['sp1']);
-      expect(next.skipCount).toBe(1);
-      expect(next.roundKey).toBe('0-s1');
-      expect(next.answers).toEqual([]);
-      expect(next.eliminated).toEqual([]);
-      expect(next.bonusMs).toBe(0);
+    it('pular troca por uma reserva e gasta o item; sem reserva nao faz nada', () => {
+      const next = gameReducer(on(), powerUp('skip'));
+      expect(next.questions[0].track.id).toBe('sp0');
       expect(next.players[0].powerUps.skip).toBe(0);
+      expect(next.roundKey).toBe('0-s1');
+      const none = on({}, 0);
+      expect(gameReducer(none, powerUp('skip'))).toBe(none);
     });
 
-    it('zera bonus de tempo e eliminacoes ao pular', () => {
-      const state = { ...started(solo(), 3, 1), bonusMs: 5000, eliminated: ['Outra A'] };
-      const next = gameReducer(state, powerUp('skip'));
-      expect(next.bonusMs).toBe(0);
-      expect(next.eliminated).toEqual([]);
+    it('tempo soma TIME_BONUS_MS e dobro marca a proxima resposta', () => {
+      const timed = gameReducer(on(), powerUp('time'));
+      expect(timed.bonusMs).toBe(TIME_BONUS_MS);
+      expect(timed.players[0].powerUps.time).toBe(0);
+      const doubled = gameReducer(on(), powerUp('double'));
+      expect(doubled.players[0].doubleNext).toBe(true);
+      expect(gameReducer(doubled, powerUp('double'))).toBe(doubled);
     });
 
-    it('pular em turnos substitui a pergunta do indice atual', () => {
-      const state = { ...started(turns(), 3, 1), index: 1, roundKey: '1', activePlayer: 1 };
-      const next = gameReducer(state, powerUp('skip', 1));
-      expect(next.questions[1].id).toBe('q1');
-      expect(next.questions[1].track.id).toBe('sp0');
-      expect(next.questions[0].track.id).toBe('q0');
-      expect(next.roundKey).toBe('1-s1');
-      expect(next.players[1].powerUps.skip).toBe(0);
-      expect(next.players[0].powerUps.skip).toBe(1);
-    });
-  });
+    it('nao usa fora da pergunta, sem saldo, depois de responder ou fora da vez', () => {
+      const counting = createInitialState(solo({ powerUps: true }), makeQuestions(2), []);
+      expect(gameReducer(counting, powerUp('time'))).toBe(counting);
 
-  describe('time', () => {
-    it('soma o bonus de tempo e consome o power-up (acumulavel)', () => {
-      let state = withPlayer(started(solo()), 0, { powerUps: { fifty: 1, skip: 1, time: 2, double: 1 } });
-      state = gameReducer(state, powerUp('time'));
-      state = gameReducer(state, powerUp('time'));
-      expect(state.bonusMs).toBe(2 * TIME_BONUS_MS);
-      expect(state.players[0].powerUps.time).toBe(0);
-    });
-  });
+      const empty = withPlayer(on(), 0, { powerUps: { fifty: 0, skip: 0, time: 0, double: 0 } });
+      expect(gameReducer(empty, powerUp('time'))).toBe(empty);
 
-  describe('double', () => {
-    it('ativa o double e consome o power-up', () => {
-      const next = gameReducer(started(solo()), powerUp('double'));
-      expect(next.players[0].doubleNext).toBe(true);
-      expect(next.players[0].powerUps.double).toBe(0);
+      const answered = gameReducer(on({ multiplayer: 'turns', playerNames: ['A', 'B'] }), answer());
+      expect(gameReducer(answered, powerUp('time'))).toBe(answered);
+
+      const turn = on({ multiplayer: 'turns', playerNames: ['A', 'B'] });
+      expect(gameReducer(turn, powerUp('time', 1))).toBe(turn);
     });
 
-    it('nao permite ativar duas vezes', () => {
-      const state = withPlayer(started(solo()), 0, {
-        doubleNext: true,
-        powerUps: { fifty: 1, skip: 1, time: 1, double: 1 },
-      });
-      expect(gameReducer(state, powerUp('double'))).toBe(state);
+    it('nao mexe na formula de pontos: a mesma resposta vale igual com e sem power-ups', () => {
+      const base = gameReducer(started(solo()), answer());
+      const withBar = gameReducer(on(), answer());
+      expect(withBar.players[0].score).toBe(base.players[0].score);
+    });
+
+    it('o bonus de tempo amplia o limite usado na pontuacao', () => {
+      const timed = gameReducer(on(), powerUp('time'));
+      const plain = gameReducer(on(), answer({ timeLeftMs: 10_000 }));
+      const bonus = gameReducer(timed, answer({ timeLeftMs: 10_000 }));
+      expect(bonus.players[0].score).toBeLessThanOrEqual(plain.players[0].score);
     });
   });
 });
@@ -881,7 +826,7 @@ describe('SKIP_BROKEN', () => {
     expect(next.spares).toEqual([]);
     expect(next.skipCount).toBe(1);
     expect(next.roundKey).toBe('0-s1');
-    expect(next.players[0].powerUps).toEqual({ fifty: 1, skip: 1, time: 1, double: 1 });
+    expect(next.players[0].powerUps).toEqual({ fifty: 0, skip: 0, time: 0, double: 0 });
   });
 
   it('pode pular varias vezes seguidas incrementando o roundKey', () => {

@@ -23,6 +23,10 @@ describe('modo leve', () => {
     expect(isLiteDevice()).toBe(false);
     Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } });
     expect(isLiteDevice()).toBe(true);
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: false, effectiveType: '2g' } });
+    expect(isLiteDevice()).toBe(true);
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: false, effectiveType: '4g' } });
+    expect(isLiteDevice()).toBe(false);
     Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: false } });
     const media = window.matchMedia;
     window.matchMedia = ((query: string) => ({

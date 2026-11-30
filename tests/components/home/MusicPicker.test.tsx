@@ -25,6 +25,12 @@ const basePrefs: StoredPrefs = {
   marathonSeconds: 90,
   multiplayer: 'solo',
   names: ['', ''],
+  powerUps: false,
+  hideCover: false,
+  allowSkip: false,
+  choices: 4,
+  snippetStart: 'start',
+  order: 'shuffle',
 };
 
 interface Options {
@@ -82,6 +88,27 @@ describe('MusicPicker', () => {
         expect(category(label)).toBeInTheDocument();
       }
       expect(screen.queryByRole('button', { name: pt.pickAdjust })).toBeNull();
+    });
+
+    it('Descobrir tem Trilhas (filmes, series, jogos) e Origem tem Idiomas ao lado de decadas e paises', async () => {
+      const { user, onConfirm } = setup({ prefs: {} });
+      expect(screen.getByText(pt.groupWorld)).toBeInTheDocument();
+      expect(pt.groupWorld).toBe('Origem');
+      expect(category(pt.tabDecades)).toBeInTheDocument();
+      expect(category(pt.tabCountries)).toBeInTheDocument();
+
+      await user.click(category(pt.tabSoundtracks));
+      for (const label of [pt.screenMovie, pt.screenSeries, pt.screenGame]) {
+        expect(screen.getByRole('button', { name: new RegExp(label) })).toBeInTheDocument();
+      }
+      await user.click(screen.getByRole('button', { name: new RegExp(pt.screenSeries) }));
+      await user.click(playButton());
+      expect(onConfirm).toHaveBeenCalledWith({ id: 'screen:series', type: 'genre', name: pt.screenSeries, emoji: '📺' });
+
+      await user.click(category(pt.tabLanguages));
+      await user.click(screen.getByRole('button', { name: /Português/ }));
+      await user.click(playButton());
+      expect(onConfirm).toHaveBeenLastCalledWith({ id: 'lang:pt', type: 'genre', name: 'Português', emoji: '🇧🇷' });
     });
 
     it('no modo artista nao da para escolher um artista', () => {

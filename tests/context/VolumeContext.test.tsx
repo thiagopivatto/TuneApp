@@ -17,95 +17,38 @@ beforeEach(() => {
   setVolumeMock.mockClear();
 });
 
-describe('VolumeProvider - valores iniciais', () => {
-  it('usa volume 100 e sem mudo quando nada foi salvo', () => {
+describe('VolumeProvider - volume do sistema', () => {
+  it('toca sempre no ganho cheio e sem mudo', () => {
     const { result } = setup();
     expect(result.current.volume).toBe(100);
     expect(result.current.isMuted).toBe(false);
-  });
-
-  it('le volume e mudo do localStorage', () => {
-    localStorage.setItem('volume', '35');
-    localStorage.setItem('isMuted', 'true');
-    const { result } = setup();
-    expect(result.current.volume).toBe(35);
-    expect(result.current.isMuted).toBe(true);
-  });
-
-  it.each([
-    ['0', 0],
-    ['100', 100],
-  ])('aceita os limites do intervalo (%s)', (saved, expected) => {
-    localStorage.setItem('volume', saved);
-    expect(setup().result.current.volume).toBe(expected);
-  });
-
-  it.each(['-1', '101', 'abc', '', 'NaN'])('valor salvo invalido "%s" volta ao padrao 100', (saved) => {
-    localStorage.setItem('volume', saved);
-    expect(setup().result.current.volume).toBe(100);
-  });
-
-  it('interpreta apenas a parte inteira do valor salvo', () => {
-    localStorage.setItem('volume', '42.9');
-    expect(setup().result.current.volume).toBe(42);
-  });
-
-  it('isMuted so e verdadeiro para a string "true"', () => {
-    localStorage.setItem('isMuted', 'false');
-    expect(setup().result.current.isMuted).toBe(false);
-    localStorage.setItem('isMuted', '1');
-    expect(setup().result.current.isMuted).toBe(false);
-  });
-});
-
-describe('VolumeProvider - persistencia e motor de audio', () => {
-  it('persiste os valores iniciais e sincroniza o audioEngine na montagem', () => {
-    setup();
-    expect(localStorage.getItem('volume')).toBe('100');
-    expect(localStorage.getItem('isMuted')).toBe('false');
     expect(setVolumeMock).toHaveBeenCalledWith(100, false);
   });
 
-  it('setVolume atualiza estado, localStorage e audioEngine', () => {
+  it('nao le nem reescreve o volume e o mudo ja salvos', () => {
+    localStorage.setItem('volume', '35');
+    localStorage.setItem('isMuted', 'true');
     const { result } = setup();
-    act(() => result.current.setVolume(25));
-    expect(result.current.volume).toBe(25);
-    expect(localStorage.getItem('volume')).toBe('25');
-    expect(setVolumeMock).toHaveBeenLastCalledWith(25, false);
-  });
-
-  it('setIsMuted alterna o mudo e informa o audioEngine', () => {
-    const { result } = setup();
-    act(() => result.current.setIsMuted(true));
-    expect(result.current.isMuted).toBe(true);
-    expect(localStorage.getItem('isMuted')).toBe('true');
-    expect(setVolumeMock).toHaveBeenLastCalledWith(100, true);
-
-    act(() => result.current.setIsMuted(false));
+    expect(result.current.volume).toBe(100);
     expect(result.current.isMuted).toBe(false);
-    expect(localStorage.getItem('isMuted')).toBe('false');
-    expect(setVolumeMock).toHaveBeenLastCalledWith(100, false);
+    expect(localStorage.getItem('volume')).toBe('35');
+    expect(localStorage.getItem('isMuted')).toBe('true');
+    expect(setVolumeMock).toHaveBeenCalledWith(100, false);
   });
 
-  it('mudar o volume mantem o estado de mudo', () => {
+  it('setVolume e setIsMuted gravam e aplicam o ganho', () => {
+    localStorage.setItem('volume', '70');
     const { result } = setup();
-    act(() => result.current.setIsMuted(true));
-    act(() => result.current.setVolume(10));
-    expect(setVolumeMock).toHaveBeenLastCalledWith(10, true);
-    expect(result.current.isMuted).toBe(true);
-  });
-
-  it('um novo provider recupera os valores persistidos', () => {
-    const first = setup();
+    expect(localStorage.getItem('volume')).toBe('70');
     act(() => {
-      first.result.current.setVolume(15);
-      first.result.current.setIsMuted(true);
+      result.current.setVolume(25);
+      result.current.setIsMuted(true);
     });
-    first.unmount();
-
-    const second = setup();
-    expect(second.result.current.volume).toBe(15);
-    expect(second.result.current.isMuted).toBe(true);
+    expect(result.current.volume).toBe(25);
+    expect(result.current.isMuted).toBe(true);
+    expect(localStorage.getItem('volume')).toBe('25');
+    expect(localStorage.getItem('isMuted')).toBe('true');
+    expect(setVolumeMock).toHaveBeenLastCalledWith(25, true);
   });
 });
 

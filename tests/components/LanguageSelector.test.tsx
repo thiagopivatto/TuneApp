@@ -8,40 +8,60 @@ function flag(name: RegExp | string): HTMLElement {
 }
 
 describe('LanguageSelector', () => {
-  it('mostra as tres bandeiras e marca o idioma salvo', () => {
+  it('mostra só a bandeira atual e abre as três ao clicar', async () => {
+    const user = userEvent.setup();
     localStorage.setItem('language', 'pt');
     renderWithProviders(<LanguageSelector />);
     const group = screen.getByRole('group', { name: 'Idioma' });
+    expect(group.querySelectorAll('svg')).toHaveLength(1);
+    expect(flag('Português')).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('button', { name: 'English' })).not.toBeInTheDocument();
+
+    await user.click(flag('Português'));
     expect(group.querySelectorAll('svg')).toHaveLength(3);
     expect(flag('Português')).toHaveAttribute('aria-pressed', 'true');
     expect(flag('English')).toHaveAttribute('aria-pressed', 'false');
     expect(flag('Español')).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
-  it('um clique troca o idioma, o localStorage e o lang do documento', async () => {
+  it('escolher uma bandeira troca o idioma e fecha', async () => {
     const user = userEvent.setup();
     renderWithProviders(<LanguageSelector />);
     expect(flag('English')).toHaveAttribute('aria-pressed', 'true');
 
+    await user.click(flag('English'));
     await user.click(flag('Español'));
-    expect(flag('Español')).toHaveAttribute('aria-pressed', 'true');
-    expect(flag('English')).toHaveAttribute('aria-pressed', 'false');
     expect(localStorage.getItem('language')).toBe('es');
     expect(document.documentElement.lang).toBe('es');
-    expect(screen.getByRole('group', { name: 'Idioma' })).toBeInTheDocument();
+    expect(screen.getByRole('group').querySelectorAll('svg')).toHaveLength(1);
+    expect(flag('Español')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('button', { name: 'English' })).not.toBeInTheDocument();
 
+    await user.click(flag('Español'));
     await user.click(flag('Português'));
     expect(flag('Português')).toHaveAttribute('aria-pressed', 'true');
     expect(localStorage.getItem('language')).toBe('pt');
     expect(document.documentElement.lang).toBe('pt');
   });
 
-  it('clicar no idioma ja selecionado mantem a escolha', async () => {
+  it('clicar no idioma ja selecionado mantem a escolha e fecha', async () => {
     const user = userEvent.setup();
     renderWithProviders(<LanguageSelector />);
     await user.click(flag('English'));
+    await user.click(flag('English'));
     expect(localStorage.getItem('language')).toBe('en');
     expect(flag('English')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('group').querySelectorAll('svg')).toHaveLength(1);
+  });
+
+  it('clicar fora fecha as bandeiras', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('language', 'pt');
+    renderWithProviders(<LanguageSelector />);
+    await user.click(flag('Português'));
+    expect(screen.getByRole('button', { name: 'English' })).toBeInTheDocument();
+    await user.click(document.body);
+    expect(screen.queryByRole('button', { name: 'English' })).not.toBeInTheDocument();
+    expect(localStorage.getItem('language')).toBe('pt');
   });
 });

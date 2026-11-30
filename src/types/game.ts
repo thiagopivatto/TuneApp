@@ -1,5 +1,5 @@
 export type GameMode = 'classic' | 'artist' | 'complete' | 'snippets' | 'survival' | 'year' | 'marathon';
-export const GAME_MODES: GameMode[] = ['classic', 'artist', 'snippets', 'survival', 'year', 'marathon'];
+export const GAME_MODES: GameMode[] = ['classic', 'artist', 'year', 'survival', 'snippets', 'marathon'];
 
 export type Difficulty = 'easy' | 'medium' | 'hard';
 export const DIFFICULTIES: Difficulty[] = ['easy', 'medium', 'hard'];
@@ -68,4 +68,16 @@ export interface GameSettings {
   marathonMs?: number;
   multiplayer: Multiplayer;
   playerNames: string[];
+  /** Barra de power-ups (Q W E R). Só na partida local; fora daqui nada muda. */
+  powerUps?: boolean;
+  /** Esconde a capa do álbum durante a pergunta. */
+  hideCover?: boolean;
+  /** Um pulo de música por partida, além dos power-ups. */
+  /** Alternativas por pergunta (3 ou 4). O padrão é 4. */
+  choices?: 3 | 4 | 5;
+  /** Onde a prévia começa a tocar. O padrão é o início. */
+  snippetStart?: SnippetStart;
+  /** Ordem das músicas. O padrão é embaralhada. */
 }
+
+export type SnippetStart = 'start' | 'chorus' | 'random';

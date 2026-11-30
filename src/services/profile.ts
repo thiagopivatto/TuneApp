@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { saveNotice } from './social';
 import { Source } from '../types/game';
 import {
   FriendEntry,
@@ -17,23 +18,31 @@ import { levelFromScore } from '../game/scoring';
 
 const LOCAL_TASTE_KEY = 'tuneapp.taste.v1';
 
+export const AVATAR_GROUPS = {
+  music: [
+    '🎧', '🎸', '🎹', '🥁', '🎷', '🎺', '🎤', '🎻', '🪕', '🪗',
+    '🎵', '🎶', '🎼', '📻', '📀', '💿', '🎙️', '📯', '🪘', '🎚️',
+    '🎛️', '🔔', '🔕', '🪇', '🪈', '🪉', '🎟️', '🎫', '🎬', '📽️',
+    '🎭', '🎪', '🎠', '🎡',
+  ],
+  animals: [
+    '🦊', '🐺', '🐱', '🐶', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷',
+    '🐸', '🐵', '🐔', '🐧', '🐦', '🐤', '🦆', '🦅', '🦉', '🦇',
+    '🦄', '🐴', '🐝', '🐛', '🦋', '🐌', '🐞', '🐜', '🐢', '🐍',
+    '🐙', '🦑', '🦐',
+  ],
+  faces: [
+    '😀', '😎', '🤩', '😍', '🥳', '😜', '😇', '🤓', '😴', '🤠',
+    '👻', '🤖', '👽', '😺', '😸', '😹', '😻', '😼', '😽', '🙀',
+    '😈', '💀', '🤡', '👹', '👺', '😤', '😡', '🥶', '🥵', '🤯',
+    '🤗', '🫡', '🥸',
+  ],
+} as const;
+
 export const AVATAR_PRESETS = [
-  '🎧',
-  '🎸',
-  '🎹',
-  '🥁',
-  '🎷',
-  '🎺',
-  '🎤',
-  '🎻',
-  '⚡',
-  '🔥',
-  '💎',
-  '👑',
-  '🚀',
-  '🦊',
-  '🐺',
-  '🤖',
+  ...AVATAR_GROUPS.music,
+  ...AVATAR_GROUPS.animals,
+  ...AVATAR_GROUPS.faces,
 ];
 
 export const BANNER_PRESETS: { id: string; gradient: string }[] = [
@@ -153,6 +162,8 @@ function mapProfileRow(row: Record<string, unknown>): UserProfile {
     bestCombo: Number(row.best_combo ?? 0),
     achievements: Array.isArray(row.achievements) ? (row.achievements as string[]) : [],
     createdAt: String(row.created_at ?? new Date().toISOString()),
+    isAdmin: row.is_admin === true,
+    banned: row.banned === true,
   };
 }
 
@@ -547,6 +558,7 @@ export async function fetchFriendsList(userId: string): Promise<FriendEntry[]> {
       presence: 'offline',
       tier: bestRank.get(otherId)?.tier ?? 0,
       division: bestRank.get(otherId)?.division ?? 0,
+      mmr: bestRank.get(otherId)?.mmr ?? 0,
     });
   }
   return out;
@@ -557,10 +569,7 @@ export async function sendFriendRequest(userId: string, query: string): Promise<
   const clean = query.trim().replace(/^@/, '');
   if (!clean) throw new Error('USER_NOT_FOUND');
 
-  const isCode = clean.toUpperCase().startsWith('TUNE-');
-  const { data: target } = isCode
-    ? await supabase.from('profiles').select('id').ilike('friend_code', clean).maybeSingle()
-    : await supabase.from('profiles').select('id').ilike('username', clean).maybeSingle();
+  const { data: target } = await supabase.from('profiles').select('id').ilike('username', clean).maybeSingle();
 
   if (!target?.id || String(target.id) === userId) {
     throw new Error('USER_NOT_FOUND');
@@ -583,6 +592,7 @@ export async function sendFriendRequest(userId: string, query: string): Promise<
     status: 'pending',
   });
   if (error) throw new Error(error.message);
+  void saveNotice(targetId, 'friend_request', { fromUserId: userId });
 }
 
 export async function respondToFriendRequest(friendshipId: string, accept: boolean): Promise<void> {

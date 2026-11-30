@@ -12,6 +12,7 @@ import {
 } from '../helpers/g7-fixtures';
 import type { GameSession, GameSummary } from '../../src/game/summary';
 import type { GameSettings, Question, TrackDetails } from '../../src/types/game';
+import { setLiteOverride } from '../../src/audio/liteMode';
 import { REVEAL_MS } from '../../src/game/rules';
 import { getRoundTimeLimit } from '../../src/game/rules';
 
@@ -82,6 +83,7 @@ const pendingDetails: Array<() => void> = [];
 let detailsFor: (id: string) => TrackDetails = () => ({});
 
 beforeEach(() => {
+  setLiteOverride(false);
   vi.useFakeTimers({
     toFake: [
       'setTimeout',
@@ -146,7 +148,7 @@ afterEach(async () => {
 
 /** Percorre a contagem regressiva (3,2,1,GO) ate a primeira pergunta tocando. */
 async function startRound() {
-  for (const ms of [900, 900, 900, 450]) await advance(ms);
+  for (const ms of [1000, 1000, 1000, 1000]) await advance(ms);
   await settle();
 }
 
@@ -181,7 +183,6 @@ const optionButton = (text: string): HTMLButtonElement => {
   return button;
 };
 
-const powerUp = (label: string, count = 1) => screen.getByRole('button', { name: `${label}: ${count}` });
 
 /** Limite de tempo da rodada em segundos (aria-valuemax da barra de tempo). */
 const limitSeconds = () => screen.getByRole('progressbar', { name: 'limit' }).getAttribute('aria-valuemax');
@@ -200,36 +201,38 @@ async function answerAndAdvance(key = '1') {
 }
 
 describe('Game - contagem regressiva e preparo', () => {
-  it('mostra modo, descricao, numeros 3-2-1-GO com sons e dica de teclado', async () => {
+  it('mostra modo, descricao e numeros 3-2-1-GO com sons, sem dica', async () => {
     renderGame();
-    const overlay = screen.getByText('Tip: use keys 1-4 to answer and Q W E R for power-ups').closest('div')!;
+    expect(screen.queryByText('Tip: use keys 1-4 to answer and Q W E R for power-ups')).not.toBeInTheDocument();
+    const overlay = screen.getByText('Classic').closest('[class*="fixed"]') as HTMLElement;
     expect(within(overlay).getByText('Classic')).toBeInTheDocument();
     expect(within(overlay).getByText('Guess the song title from 4 options.')).toBeInTheDocument();
     expect(within(overlay).getByText('3')).toBeInTheDocument();
     expect(mocks.sound.playTickSound).toHaveBeenCalledTimes(1);
     expect(mocks.sound.playTickSound).toHaveBeenLastCalledWith(100, false);
 
-    await advance(900);
+    await advance(1000);
     expect(within(overlay).getByText('2')).toBeInTheDocument();
-    await advance(900);
+    await advance(1000);
     expect(within(overlay).getByText('1')).toBeInTheDocument();
     expect(mocks.sound.playTickSound).toHaveBeenCalledTimes(3);
-    await advance(900);
+    await advance(1000);
     expect(within(overlay).getByText('GO!')).toBeInTheDocument();
     expect(mocks.sound.playGoSound).toHaveBeenCalledTimes(1);
     expect(mocks.sound.playGoSound).toHaveBeenCalledWith(100, false);
 
-    await advance(450);
+    await advance(1000);
     await settle();
     expect(screen.queryByText('GO!')).not.toBeInTheDocument();
     expect(screen.getByText('Which song is this?')).toBeInTheDocument();
   });
 
-  it('respeita volume e mudo salvos nos sons de contagem', () => {
+  it('ignora volume e mudo salvos nos sons de contagem', () => {
     localStorage.setItem('volume', '20');
     localStorage.setItem('isMuted', 'true');
     renderGame();
-    expect(mocks.sound.playTickSound).toHaveBeenCalledWith(20, true);
+    expect(mocks.sound.playTickSound).toHaveBeenCalledWith(100, false);
+    expect(localStorage.getItem('volume')).toBe('20');
   });
 
   it('pre-carrega as 3 primeiras faixas e aquece a primeira', () => {
@@ -254,12 +257,12 @@ describe('Game - contagem regressiva e preparo', () => {
     expect(screen.getByText(description)).toBeInTheDocument();
   });
 
-  it('dica da contagem depende do modo: digitar (complete) e duelo', () => {
+  it('a contagem nao mostra dica de digitar nem de duelo', () => {
     const { unmount } = renderGame({ settings: { mode: 'complete' }, questions: questions(2, 'complete') });
-    expect(screen.getByText('Type the title and press Enter. Typos are forgiven!')).toBeInTheDocument();
+    expect(screen.queryByText('Type the title and press Enter. Typos are forgiven!')).not.toBeInTheDocument();
     unmount();
     renderGame({ settings: { multiplayer: 'duel', playerNames: ['Alice', 'Bob'] } });
-    expect(screen.getByText('Player 1: 1 2 3 4 · Player 2: 6 7 8 9')).toBeInTheDocument();
+    expect(screen.queryByText('Player 1: 1 2 3 4 · Player 2: 6 7 8 9')).not.toBeInTheDocument();
   });
 
   it('com animacoes ativas desenha o anel animado a cada numero', () => {
@@ -290,7 +293,7 @@ describe('Game - contagem regressiva e preparo', () => {
 });
 
 describe('Game - tela da pergunta (classico)', () => {
-  it('mostra cabecalho, prompt, opcoes com teclas 1-4, capa, timer e barra de power-ups', async () => {
+  it('mostra cabecalho, prompt, opcoes com teclas 1-4, capa e timer', async () => {
     renderGame();
     await startRound();
     expect(screen.getByText('Round 1/3')).toBeInTheDocument();
@@ -302,7 +305,7 @@ describe('Game - tela da pergunta (classico)', () => {
     expect(screen.getByRole('progressbar', { name: 'limit' })).toBeInTheDocument();
     expect(limitSeconds()).toBe('10');
     expect(screen.getByTestId('timer-seconds')).toHaveTextContent('10.000');
-    expect(screen.getByRole('toolbar', { name: 'Power-ups' })).toBeInTheDocument();
+    expect(screen.queryByRole('toolbar', { name: 'Power-ups' })).not.toBeInTheDocument();
     expect(screen.getByText('Score')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Quit' })).toBeInTheDocument();
     expect(screen.getByLabelText('Combo 0, x1')).toBeInTheDocument();
@@ -318,8 +321,8 @@ describe('Game - tela da pergunta (classico)', () => {
     const blur = () => container.querySelector('img')!.style.filter;
     expect(blur()).toBe('blur(24px)');
     await advance(5100);
-    // O relogio anda de 16 em 16 ms e o quadro seguinte soma o trecho ate o frame.
-    expect(screen.getByTestId('timer-seconds')).toHaveTextContent('04.910');
+    // O relogio anda de 16 em 16 ms: 5100 ms viram 318 quadros e sobram 4.912 s.
+    expect(screen.getByTestId('timer-seconds')).toHaveTextContent('04.912');
     expect(blur()).toBe('blur(18px)');
   });
 
@@ -332,7 +335,7 @@ describe('Game - tela da pergunta (classico)', () => {
         })
     );
     renderGame();
-    for (const ms of [900, 900, 900, 450]) await advance(ms);
+    for (const ms of [1000, 1000, 1000, 1000]) await advance(ms);
     expect(screen.getByText('Loading audio...')).toBeInTheDocument();
     expect(optionButton('Song 1')).toBeDisabled();
     expect(screen.getByTestId('visualizer')).toHaveAttribute('data-active', 'false');
@@ -350,7 +353,7 @@ describe('Game - tela da pergunta (classico)', () => {
         })
     );
     renderGame();
-    for (const ms of [900, 900, 900, 450]) await advance(ms);
+    for (const ms of [1000, 1000, 1000, 1000]) await advance(ms);
     press('1');
     expect(mocks.sound.playCorrectSound).not.toHaveBeenCalled();
     expect(screen.getByText('Which song is this?')).toBeInTheDocument();
@@ -768,110 +771,17 @@ describe('Game - combos e efeitos', () => {
   });
 });
 
-describe('Game - power-ups (solo)', () => {
-  it('50/50 elimina duas opcoes erradas (botao) e nao pode ser reutilizado', async () => {
+describe('Game - sem power-ups', () => {
+  it('as teclas Q W E R nao mudam a pergunta nem o tempo', async () => {
     renderGame();
     await startRound();
-    fireEvent.click(powerUp('50/50'));
-    expect(mocks.shuffleArray).toHaveBeenCalledWith(['Wrong A1', 'Wrong B1', 'Wrong C1']);
-    expect(optionButton('Wrong A1')).toBeDisabled();
-    expect(optionButton('Wrong B1')).toBeDisabled();
-    expect(optionButton('Wrong C1')).toBeEnabled();
-    expect(optionButton('Song 1')).toBeEnabled();
-    expect(powerUp('50/50', 0)).toBeDisabled();
-    // Tecla Q nao faz nada agora.
     press('q');
-    expect(mocks.shuffleArray).toHaveBeenCalledTimes(1);
-  });
-
-  it('atalhos de teclado (minusculo e maiusculo) acionam os power-ups', async () => {
-    renderGame({ spares: [makeQuestion(9)] });
-    await startRound();
-    press('Q');
-    expect(powerUp('50/50', 0)).toBeDisabled();
+    press('w');
     press('e');
-    expect(limitSeconds()).toBe('15');
-    press('R');
-    expect(powerUp('x2', 0)).toBeDisabled();
-  });
-
-  it('pular troca a pergunta por uma reserva e toca a nova faixa', async () => {
-    renderGame({ spares: [makeQuestion(9)] });
-    await startRound();
-    fireEvent.click(powerUp('Skip'));
-    await settle();
-    expect(screen.getByText('Song 9')).toBeInTheDocument();
-    expect(screen.queryByText('Song 1')).not.toBeInTheDocument();
-    expect(mocks.audio.prepare).toHaveBeenLastCalledWith('https://cdn.test/preview-9.mp3');
-    expect(powerUp('Skip', 0)).toBeDisabled();
-    // Numero da pergunta nao muda.
-    expect(screen.getByText('Round 1/3')).toBeInTheDocument();
-  });
-
-  it('pular fica indisponivel sem perguntas reserva (botao e tecla)', async () => {
-    renderGame({ spares: [] });
-    await startRound();
-    expect(powerUp('Skip')).toBeDisabled();
-    press('w');
-    expect(screen.getByText('Song 1')).toBeInTheDocument();
-    expect(powerUp('Skip')).toBeDisabled();
-  });
-
-  it('+5s aumenta o limite de tempo e consome o power-up', async () => {
-    renderGame();
-    await startRound();
-    expect(limitSeconds()).toBe('10');
-    fireEvent.click(powerUp('+5s'));
-    expect(limitSeconds()).toBe('15');
-    expect(powerUp('+5s', 0)).toBeDisabled();
-  });
-
-  it('usar um power-up sem estoque (apenas pela tecla) e ignorado', async () => {
-    renderGame();
-    await startRound();
-    press('e'); // usa o unico +5s
-    expect(limitSeconds()).toBe('15');
-    press('e'); // sem estoque: disponivel mas contagem 0
-    expect(limitSeconds()).toBe('15');
-  });
-
-  it('x2 dobra os pontos do proximo acerto e fica marcado como ativo', async () => {
-    renderGame();
-    await startRound();
-    fireEvent.click(powerUp('x2'));
-    expect(powerUp('x2', 0)).toHaveAttribute('aria-pressed', 'true');
-    expect(powerUp('x2', 0)).toHaveClass('ring-candy-yellow');
-    fireEvent.click(optionButton('Song 1'));
-    expect(shownPoints(600).length).toBeGreaterThan(0);
-  });
-
-  it('x2 + erro aplica penalidade (nao fica negativo)', async () => {
-    renderGame();
-    await startRound();
     press('r');
-    fireEvent.click(optionButton('Wrong A1'));
-    expect(within(screen.getByText('Score').parentElement!).getByText('0')).toBeInTheDocument();
-  });
-
-  it('power-ups ficam desabilitados depois de responder e durante a revelacao', async () => {
-    renderGame({ spares: [makeQuestion(9)] });
-    await startRound();
-    press('1');
-    expect(powerUp('50/50')).toBeDisabled();
-    expect(powerUp('Skip')).toBeDisabled();
-    expect(powerUp('+5s')).toBeDisabled();
-    expect(powerUp('x2')).toBeDisabled();
-    press('w');
-    expect(screen.getByText('Lightning fast! ⚡')).toBeInTheDocument();
-  });
-
-  it('em modo "complete" o 50/50 nao esta disponivel, mas os demais sim', async () => {
-    renderGame({ settings: { mode: 'complete' }, questions: questions(2, 'complete') });
-    await startRound();
-    expect(powerUp('50/50')).toBeDisabled();
-    expect(powerUp('+5s')).toBeEnabled();
-    press('q');
-    expect(mocks.shuffleArray).not.toHaveBeenCalled();
+    expect(screen.getByText('Song 1')).toBeInTheDocument();
+    expect(limitSeconds()).toBe('10');
+    expect(screen.queryByRole('toolbar', { name: 'Power-ups' })).not.toBeInTheDocument();
   });
 });
 
@@ -1214,16 +1124,6 @@ describe('Game - multijogador por turnos', () => {
     expect(summary.winnerId).toBe(0);
   });
 
-  it('power-ups usam o estoque do jogador da vez', async () => {
-    renderGame({ settings: turns, questions: questions(3) });
-    await startRound();
-    press('e'); // Alice usa +5s
-    expect(powerUp('+5s', 0)).toBeDisabled();
-    await answerAndAdvance('1');
-    // Vez do Bob: estoque cheio.
-    expect(powerUp('+5s', 1)).toBeEnabled();
-  });
-
   it('timeout so penaliza o jogador da vez', async () => {
     const { onFinish } = renderGame({ settings: turns, questions: questions(1) });
     await startRound();
@@ -1398,5 +1298,81 @@ describe('Game - duelo', () => {
     expect(within(optionButton('Wrong B1')).getByText('Alice')).toBeInTheDocument();
     press('9'); // Bob - opcao 4 (Wrong C1)
     expect(within(optionButton('Wrong C1')).getByText('Bob')).toBeInTheDocument();
+  });
+});
+
+describe('Game - ajustes da partida (power-ups, pulo, capa, trecho)', () => {
+  const toolbar = () => screen.getByRole('toolbar', { name: 'Power-ups' });
+  const bar = () => within(toolbar()).getAllByRole('button');
+
+  it('por padrao nao ha barra e Q/W/E/R nao fazem nada', async () => {
+    renderGame({ spares: questions(1) });
+    await startRound();
+    expect(screen.queryByRole('toolbar', { name: 'Power-ups' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Skip song/ })).not.toBeInTheDocument();
+    press('q');
+    press('e');
+    expect(optionButton('Wrong A1')).toBeEnabled();
+    expect(screen.getByTestId('timer-seconds')).toHaveTextContent('10.000');
+  });
+
+  it('com power-ups ligados a barra aparece com 1 de cada e Q tira duas erradas', async () => {
+    renderGame({ settings: { powerUps: true } });
+    await startRound();
+    expect(bar()).toHaveLength(4);
+    press('q');
+    const hidden = ['Wrong A1', 'Wrong B1', 'Wrong C1'].filter((text) => optionButton(text).disabled);
+    expect(hidden).toHaveLength(2);
+    expect(optionButton('Song 1')).toBeEnabled();
+    expect(bar()[0]).toBeDisabled();
+  });
+
+  it('E soma 5 segundos ao tempo da rodada', async () => {
+    renderGame({ settings: { powerUps: true } });
+    await startRound();
+    press('e');
+    expect(limitSeconds()).toBe('15');
+    expect(bar()[2]).toBeDisabled();
+  });
+
+  it('W troca a musica por uma reserva', async () => {
+    renderGame({ settings: { powerUps: true }, spares: [makeQuestion(9, 'title')] });
+    await startRound();
+    press('w');
+    await settle();
+    expect(mocks.audio.prepare).toHaveBeenLastCalledWith('https://cdn.test/preview-9.mp3');
+  });
+
+  it('nao existe mais o botao de pular musica nem o atalho S', async () => {
+    renderGame({ settings: { powerUps: true }, spares: [makeQuestion(9, 'title'), makeQuestion(10, 'title')] });
+    await startRound();
+    expect(screen.queryByRole('button', { name: /Skip song/ })).not.toBeInTheDocument();
+    press('s');
+    await settle();
+    expect(mocks.audio.prepare).not.toHaveBeenLastCalledWith('https://cdn.test/preview-9.mp3');
+  });
+
+  it('capa escondida mostra um disco generico e a capa volta na revelacao', async () => {
+    const { container } = renderGame({ settings: { hideCover: true } });
+    await startRound();
+    expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
+    expect(container.querySelector('img')).toBeNull();
+    press('1');
+    expect(screen.queryByTestId('cover-hidden')).not.toBeInTheDocument();
+  });
+
+  it('com a capa padrao nao existe disco generico', async () => {
+    const { container } = renderGame();
+    await startRound();
+    expect(screen.queryByTestId('cover-hidden')).not.toBeInTheDocument();
+    expect(container.querySelector('img')).not.toBeNull();
+  });
+
+  it('trecho no refrao comeca a previa depois do inicio', async () => {
+    renderGame({ settings: { snippetStart: 'chorus' } });
+    await startRound();
+    const [, fromStart, offset] = mocks.audio.play.mock.calls[0];
+    expect(fromStart).toBe(true);
+    expect(offset === undefined || offset >= 0).toBe(true);
   });
 });

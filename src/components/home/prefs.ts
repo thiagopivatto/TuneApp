@@ -1,4 +1,4 @@
-import { Difficulty, GameMode, Multiplayer } from '../../types/game';
+import { Difficulty, GameMode, Multiplayer, SnippetStart } from '../../types/game';
 import { OnlineQueueType, RegionId } from '../../types/online';
 import { multiplayerAllowed } from '../../game/rules';
 
@@ -21,7 +21,19 @@ export interface StoredPrefs {
   marathonSeconds: MarathonSeconds;
   multiplayer: Multiplayer;
   names: [string, string];
+  /** Ajustes da partida. O padrão deixa o jogo como sempre foi. */
+  powerUps: boolean;
+  hideCover: boolean;
+  choices: 3 | 4 | 5;
+  snippetStart: SnippetStart;
+  /** Versão dos ajustes salvos: ao subir, as pré-configurações novas voltam a valer uma vez. */
+  settingsV: number;
 }
+
+export const SNIPPET_STARTS: SnippetStart[] = ['chorus', 'start', 'random'];
+export const CHOICE_OPTIONS = [3, 4, 5] as const;
+/** Pré-configurações: Fácil, 10 questões, 4 alternativas, power-ups desligados e trecho no refrão. */
+export const SETTINGS_VERSION = 3;
 
 export const PREFS_KEY = 'tuneapp.prefs.v2';
 export const QUESTION_OPTIONS = [5, 10, 15];
@@ -59,16 +71,34 @@ export function loadPrefs(defaultRegion: RegionId): StoredPrefs {
     rankedMode: 'classic',
     regions: [defaultRegion],
     mode: 'classic',
-    difficulty: 'medium',
+    difficulty: 'easy',
     questionsCount: 10,
     marathonSeconds: 90,
     multiplayer: 'solo',
     names: ['', ''],
+    powerUps: false,
+    hideCover: false,
+    choices: 4,
+    snippetStart: 'chorus',
+    settingsV: SETTINGS_VERSION,
   };
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     if (!raw) return fallback;
-    const parsed = { ...fallback, ...(JSON.parse(raw) as Partial<StoredPrefs>) };
+    const saved = JSON.parse(raw) as Partial<StoredPrefs> & { allowSkip?: unknown; order?: unknown };
+    const parsed = { ...fallback, ...saved };
+    delete (parsed as { allowSkip?: unknown }).allowSkip;
+    delete (parsed as { order?: unknown }).order;
+    if (saved.settingsV !== SETTINGS_VERSION) {
+      // Primeira vez com as pré-configurações novas: elas passam a ficar selecionadas.
+      parsed.difficulty = fallback.difficulty;
+      parsed.questionsCount = fallback.questionsCount;
+      parsed.choices = fallback.choices;
+      parsed.powerUps = fallback.powerUps;
+      parsed.snippetStart = fallback.snippetStart;
+      parsed.hideCover = fallback.hideCover;
+      parsed.settingsV = SETTINGS_VERSION;
+    }
     if (parsed.mode === 'complete') parsed.mode = 'classic';
     if (!multiplayerAllowed(parsed.mode, parsed.multiplayer)) parsed.mode = 'classic';
     if (!Array.isArray(parsed.regions) || parsed.regions.length === 0) parsed.regions = [defaultRegion];
@@ -76,6 +106,10 @@ export function loadPrefs(defaultRegion: RegionId): StoredPrefs {
     parsed.onlineTab = onlineTabOf(parsed.onlineTab, parsed.onlineQueue);
     parsed.rankedMode = rankedModeOf(parsed.rankedMode);
     parsed.casualMaxPlayers = casualPlayersOf(parsed.casualMaxPlayers);
+    parsed.powerUps = parsed.powerUps === true;
+    parsed.hideCover = parsed.hideCover === true;
+    parsed.choices = parsed.choices === 3 || parsed.choices === 5 ? parsed.choices : 4;
+    if (!SNIPPET_STARTS.includes(parsed.snippetStart)) parsed.snippetStart = 'chorus';
     return parsed;
   } catch {
     return fallback;

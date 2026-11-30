@@ -14,6 +14,7 @@ import Confetti from './game/Confetti';
 import RankEmblem from './rank/RankEmblem';
 import RankProgressBanner from './rank/RankProgressBanner';
 import { Avatar, Button, Card, Chip, StatTile } from './ui';
+import Mark from './brand/Mark';
 import type { TranslationKey } from '../i18n/translations';
 
 interface Props {
@@ -26,6 +27,8 @@ interface Props {
   onInspectProfile?: (userId: string) => void;
   /** Quando informado, mostra o botao que abre o historico detalhado da partida. */
   onViewDetails?: () => void;
+  /** Revanche online: a fonte votada reabre a mesma sala. */
+  onRematch?: (source: Source) => void;
 }
 
 /** Avatares dos jogadores locais (versus no mesmo aparelho). */
@@ -39,6 +42,7 @@ export default function GameOver({
   onBackToHome,
   onInspectProfile,
   onViewDetails,
+  onRematch,
 }: Props) {
   const { t } = useLanguage();
   const { volume, isMuted } = useVolume();
@@ -88,6 +92,8 @@ export default function GameOver({
   }, [summary]);
 
   const [similar, setSimilar] = useState<Source[]>([]);
+  const [voting, setVoting] = useState(false);
+  const [picked, setPicked] = useState(0);
   useEffect(() => {
     const counts = new Map<string, { id: string; n: number }>();
     for (const round of summary.history) {
@@ -127,21 +133,25 @@ export default function GameOver({
       : t('gameOver');
 
   const statCols = avgSeconds !== null ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3';
+  const visibleSimilar = similar.slice(0, 5);
 
   return (
-    <div className="h-full">
+    <div className="h-full overflow-hidden">
       <Confetti burstKey={confettiKey} amount={multi ? 160 : 130} />
 
-      <div className="h-full max-w-5xl mx-auto flex flex-col gap-3 px-3 py-3 sm:px-5">
+      <div className="mx-auto flex h-full max-w-5xl flex-col gap-2 overflow-hidden px-3 py-2 sm:px-5">
         <motion.div
           initial={reduceMotion ? false : { opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           className="shrink-0 text-center"
         >
-          <div aria-hidden="true" className="text-3xl leading-none mb-1">
-            {celebrate ? '🏆' : '🎵'}
+          <div className="mb-1 flex items-center justify-center gap-2">
+            <Mark size="sm" light />
+            <span aria-hidden="true" className="text-2xl leading-none">
+              {celebrate ? '🏆' : '🎵'}
+            </span>
           </div>
-          <h1 className="font-display text-3xl sm:text-4xl font-bold leading-tight text-white text-outline">
+          <h1 className="font-display text-2xl font-bold leading-tight text-white text-outline sm:text-3xl">
             {headerTitle}
           </h1>
           <p className="text-sm font-bold text-white/90 truncate">
@@ -176,15 +186,15 @@ export default function GameOver({
         )}
 
         {/* Painel unico rolavel: no celular tudo empilhado; no desktop duas colunas independentes. */}
-        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 scroll-y lg:overflow-hidden">
-          <div className="shrink-0 lg:shrink lg:w-5/12 flex flex-col gap-3 lg:min-h-0 lg:scroll-y lg:pr-1">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 max-lg:scroll-y lg:flex-row lg:overflow-hidden">
+          <div className="flex shrink-0 flex-col gap-2 lg:w-5/12 lg:min-h-0">
             {onlineMeta ? (
               <>
                 {onlineMeta.isRanked && onlineSelf && (
                   <RankProgressBanner player={onlineSelf} matchesPlayedAfter={onlineMeta.matchesPlayedAfter} />
                 )}
 
-                <ul className="flex flex-col gap-2">
+                <ul className={`grid gap-2 ${onlineMeta.players.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
                   {onlineMeta.players.slice(0, 6).map((p) => {
                     const isChamp = p.placement === 1;
                     const isMe = p.actorKey === onlineMeta.selfActorKey;
@@ -220,6 +230,14 @@ export default function GameOver({
                             <div className="text-xs font-semibold opacity-70">
                               {p.correct}/{summary.totalQuestions} · 🔥 {p.bestCombo}
                             </div>
+                            {p.fastestMs !== null && (
+                              <div className="text-xs font-semibold tabular-nums">{(p.fastestMs / 1000).toFixed(1)}s</div>
+                            )}
+                            {onlineMeta.players.length > 2 && p.placement !== null && p.placement <= 3 && (
+                              <div className="text-sm" aria-hidden="true">
+                                {['🥇', '🥈', '🥉'][p.placement - 1]}
+                              </div>
+                            )}
                           </div>
                           {onlineMeta.isRanked && <RankEmblem tier={p.tierAfter ?? p.tierBefore} size="xs" />}
                           <span className="font-display text-xl font-bold tabular-nums">{p.score}</span>
@@ -320,54 +338,55 @@ export default function GameOver({
             )}
           </div>
 
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
           {/* Musicas da partida */}
-          <Card tone="white" flush className="shrink-0 lg:shrink lg:flex-1 lg:min-h-0 flex flex-col overflow-hidden">
-            <h2 className="shrink-0 px-3 py-2 font-display text-lg font-bold bg-grape-100 border-b-[3px] border-ink">
+          <Card tone="white" flush className="flex shrink-0 flex-col overflow-hidden">
+            <h2 className="shrink-0 border-b-[3px] border-ink bg-grape-100 px-3 py-1 font-display text-base font-bold">
               {t('songsPlayed')}
             </h2>
-            <ul className="max-h-[45vh] min-h-0 flex-1 scroll-y divide-y-2 divide-grape-100 lg:max-h-none">
+            <ul className="grid grid-cols-1 gap-1 p-1.5 sm:grid-cols-2">
               {summary.history.map((round, index) => {
                 const track = round.question.track;
                 const info = summary.details[track.id];
                 const album = info?.albumTitle ?? track.album.title;
                 return (
-                  <li key={`${round.question.id}-${index}`} className="flex items-center gap-2.5 px-3 py-2">
+                  <li key={`${round.question.id}-${index}`} className="flex min-w-0 items-center gap-1.5 rounded-xl bg-grape-50 px-1.5 py-1">
                     <img
                       src={track.album.cover}
                       alt=""
-                      className="w-11 h-11 shrink-0 rounded-xl border-2 border-ink object-cover bg-grape-100"
+                      className="h-9 w-9 shrink-0 rounded-md border border-ink object-cover bg-grape-100 sm:h-7 sm:w-7"
                       loading="lazy"
                     />
-                    <div className="min-w-0 flex-1 leading-tight">
-                      <div className="text-sm font-bold truncate">{track.title}</div>
-                      <div className="text-xs font-semibold opacity-70 truncate">{track.artist.name}</div>
-                      <div className="text-xs opacity-60 truncate">
+                    <span className="min-w-0 flex-1 leading-tight">
+                      <span className="block truncate text-xs font-bold">{track.title}</span>
+                      <span className="block truncate text-xs font-semibold opacity-70">{track.artist.name}</span>
+                      <span className="block truncate text-xs opacity-60">
                         {album}
                         {info?.year ? ` · ${info.year}` : ''}
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 flex-col items-end gap-1 text-xs leading-tight">
-                      {round.answers.slice(0, 2).map((answer) => {
-                        const player = summary.players[answer.playerId];
-                        return (
-                          <span key={answer.playerId} className="inline-flex items-center gap-1">
-                            {multi && player && <span className="font-semibold opacity-70">{player.name}:</span>}
-                            {answer.correct ? (
-                              <Chip tone="green">
-                                ✓ {t('overHit')} +{answer.points}
-                              </Chip>
-                            ) : answer.timedOut ? (
-                              <Chip tone="orange">⏰ {t('timeUp')}</Chip>
-                            ) : (
-                              <Chip tone="pink">✗ {t('missed')}</Chip>
-                            )}
-                            {!answer.timedOut && (
-                              <span className="font-semibold opacity-60">{formatMsShort(answer.elapsedMs)}s</span>
-                            )}
-                          </span>
-                        );
-                      })}
-                    </div>
+                      </span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-1">
+                        {round.answers.slice(0, 2).map((answer) => {
+                          const player = summary.players[answer.playerId];
+                          return (
+                            <span key={answer.playerId} className="inline-flex flex-wrap items-center gap-1 text-xs">
+                              {multi && player && <span className="font-semibold opacity-70">{player.name}:</span>}
+                              {answer.correct ? (
+                                <Chip tone="green">
+                                  ✓ {t('overHit')} +{answer.points}
+                                </Chip>
+                              ) : answer.timedOut ? (
+                                <Chip tone="orange">⏰ {t('timeUp')}</Chip>
+                              ) : (
+                                <Chip tone="pink">✗ {t('missed')}</Chip>
+                              )}
+                              {!answer.timedOut && (
+                                <span className="font-semibold opacity-60">{formatMsShort(answer.elapsedMs)}s</span>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </span>
+                    </span>
                   </li>
                 );
               })}
@@ -375,41 +394,73 @@ export default function GameOver({
           </Card>
 
           {similar.length > 0 && onPlaySource && (
-            <div className="flex shrink-0 flex-col gap-1.5">
-              <p className="text-xs font-bold text-white">{t('overSimilar')}</p>
-              <div className="flex gap-2 overflow-x-auto pb-1">
-                {similar.map((source) => (
-                  <button
-                    key={source.id}
-                    type="button"
-                    onClick={() => onPlaySource(source)}
-                    className="flex w-24 shrink-0 flex-col gap-1 rounded-2xl border-[3px] border-ink bg-white p-1 text-ink shadow-pop-sm"
-                  >
-                    <span className="relative mx-auto h-14 w-14 overflow-hidden rounded-xl border-2 border-ink bg-grape-100">
-                      {source.image ? (
-                        <img src={source.image} alt="" className="h-full w-full object-cover" />
-                      ) : (
-                        <span aria-hidden="true" className="flex h-full items-center justify-center text-2xl">
-                          {source.emoji ?? '🎤'}
-                        </span>
-                      )}
+            <div className="grid w-full grid-cols-2 items-center gap-1.5 sm:flex sm:flex-wrap">
+              <p className="col-span-2 shrink-0 text-xs font-bold text-white">{t('overSimilar')}</p>
+              {visibleSimilar.map((source) => (
+                <button
+                  key={source.id}
+                  type="button"
+                  onClick={() => onPlaySource(source)}
+                  className="flex w-full min-w-0 items-center gap-1 rounded-full border-2 border-ink bg-white py-0.5 pl-0.5 pr-2 text-xs font-bold text-ink sm:w-auto sm:max-w-[9rem]"
+                >
+                  {source.image ? (
+                    <img
+                      src={source.image}
+                      alt=""
+                      className="h-6 w-6 shrink-0 rounded-full object-cover"
+                    />
+                  ) : (
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-grape-100 text-xs">
+                      {source.emoji ?? '🎤'}
                     </span>
-                    <span className="line-clamp-2 text-center text-[0.7rem] font-bold leading-tight">{source.name}</span>
-                  </button>
-                ))}
-              </div>
+                  )}
+                  <span className="min-w-0 truncate">{source.name}</span>
+                </button>
+              ))}
             </div>
           )}
+          </div>
         </div>
 
         <div className="grid shrink-0 grid-cols-2 gap-2 rounded-2xl bg-grape-900/95 p-2">
+          {onlineMeta && onRematch && (
+            <Button variant="pink" size="md" className="col-span-2" onClick={() => setVoting((open) => !open)}>
+              {t('rematch')}
+            </Button>
+          )}
+          {voting && onRematch && (
+            <div className="col-span-2 grid grid-cols-2 gap-2">
+              <p className="col-span-2 text-xs font-bold text-white">{t('rematchPick')}</p>
+              {[
+                { source: summary.session.source, label: t('rematchCurrent') },
+                { source: { id: 'room', type: 'chart' as const, name: t('rematchRoom'), emoji: '📀' }, label: t('rematchRoom') },
+                { source: { id: 'pop', type: 'genre' as const, name: 'Pop', emoji: '🎤' }, label: t('rematchGenre') },
+                { source: { id: '0', type: 'chart' as const, name: t('rematchTrending'), emoji: '🔥' }, label: t('rematchTrending') },
+              ].map((option, index) => (
+                <button
+                  key={option.label}
+                  type="button"
+                  aria-pressed={picked === index}
+                  onClick={() => {
+                    setPicked(index);
+                    onRematch(option.source);
+                  }}
+                  className={`rounded-2xl border-[3px] border-ink px-2 py-2 text-sm font-bold text-ink ${
+                    picked === index ? 'bg-candy-yellow' : 'bg-white'
+                  }`}
+                >
+                  {option.label}
+                </button>
+              ))}
+            </div>
+          )}
           <Button
             variant="primary"
             size="lg"
             onClick={onPlayAgain}
             className={onViewDetails ? 'col-span-2' : ''}
           >
-            {onlineMeta ? t('findNextMatch') : t('playAgain')}
+            {onlineMeta ? t('backToLobby') : t('playAgain')}
           </Button>
           {onViewDetails && (
             <Button variant="blue" size="md" onClick={onViewDetails} className="text-sm leading-tight">

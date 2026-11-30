@@ -257,6 +257,8 @@ describe('fetchUserProfileBundle / fetchPublicProfile', () => {
       bestCombo: 7,
       achievements: ['a', 'b'],
       createdAt: '2024-02-02T00:00:00.000Z',
+      isAdmin: false,
+      banned: false,
     });
     expect(bundle.ratings.duel_1v1).toEqual({
       userId: 'u1',
@@ -879,11 +881,11 @@ describe('sendFriendRequest', () => {
     });
   });
 
-  it('detecta codigo de amigo TUNE-... (case-insensitive) e busca por friend_code', async () => {
+  it('busca o apelido mesmo quando o texto parece um codigo antigo', async () => {
     fake.enqueue('profiles', { data: { id: 'p2' } });
     await sendFriendRequest('u1', 'tune-1234');
     const [profCall] = fake.callsFor('profiles');
-    expect(fake.opArgs(profCall, 'ilike')).toEqual(['friend_code', 'tune-1234']);
+    expect(fake.opArgs(profCall, 'ilike')).toEqual(['username', 'tune-1234']);
     expect(fake.callsFor('friendships')).toHaveLength(2);
   });
 

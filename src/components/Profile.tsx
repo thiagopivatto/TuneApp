@@ -1,5 +1,7 @@
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import { useLanguage } from '../context/LanguageContext';
+import AvatarGroups from './profile/AvatarGroups';
+import ThemePicker from '../themes/ThemePicker';
 import { useAuth } from '../context/AuthContext';
 import { Source } from '../types/game';
 import {
@@ -8,7 +10,6 @@ import {
   PlayerRating,
   PresenceState,
   RANKED_PLAYLISTS,
-  REGIONS,
   RankedPlaylist,
   RegionId,
   UserProfile,
@@ -24,7 +25,6 @@ import {
 import { levelFromScore } from '../game/scoring';
 import { Progress, loadProgress, resetProgress } from '../storage/progress';
 import {
-  AVATAR_PRESETS,
   BANNER_PRESETS,
   LeaderboardRow,
   TITLE_IDS,
@@ -34,7 +34,6 @@ import {
   createEmptyTaste,
   fetchFriendsList,
   fetchLeaderboard,
-  artistNote,
   fetchPublicProfile,
   respondToFriendRequest,
   sendFriendRequest,
@@ -137,7 +136,6 @@ export default function Profile({
   const [rankedSub, setRankedSub] = useState<'cards' | 'leaderboard'>('cards');
   const [musicSub, setMusicSub] = useState<'favorites' | 'platforms' | 'learned'>('favorites');
   const [lbPlaylist, setLbPlaylist] = useState<RankedPlaylist>('duel_1v1');
-  const [lbRegion, setLbRegion] = useState<RegionId | 'GLOBAL'>('GLOBAL');
 
   const [localProgress, setLocalProgress] = useState<Progress>(() => loadProgress());
   const [otherProfile, setOtherProfile] = useState<UserProfile | null>(null);
@@ -154,8 +152,8 @@ export default function Profile({
   const [editTitle, setEditTitle] = useState('rookie_listener');
   const [editRegion, setEditRegion] = useState<RegionId>('SA');
   const [savingProfile, setSavingProfile] = useState(false);
-  const [copiedCode, setCopiedCode] = useState(false);
-
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const [editingName, setEditingName] = useState(false);
   // Leaderboard & Amigos & Generos
   const [leaderboard, setLeaderboard] = useState<LeaderboardRow[]>([]);
   const [friends, setFriends] = useState<FriendEntry[]>([]);
@@ -172,6 +170,8 @@ export default function Profile({
     setLocalProgress(loadProgress());
     setTab(activeRoomCode ? 'friends' : 'identity');
     setFriendMsg(null);
+    setAvatarOpen(false);
+    setEditingName(false);
   }, [isOpen, activeRoomCode]);
 
   useEffect(() => {
@@ -195,8 +195,8 @@ export default function Profile({
 
   useEffect(() => {
     if (!isOpen || tab !== 'ranked' || rankedSub !== 'leaderboard') return;
-    void fetchLeaderboard(lbPlaylist, lbRegion).then(setLeaderboard);
-  }, [isOpen, tab, rankedSub, lbPlaylist, lbRegion]);
+    void fetchLeaderboard(lbPlaylist, 'GLOBAL').then(setLeaderboard);
+  }, [isOpen, tab, rankedSub, lbPlaylist]);
 
   useEffect(() => {
     if (!isOpen || tab !== 'friends' || !auth.user) return;
@@ -328,7 +328,8 @@ export default function Profile({
   const activeAvatar = shownProfile?.avatarUrl ?? editAvatar;
   const activeName = shownProfile?.displayName ?? auth.displayName;
   const activeTitle = shownProfile?.titleId ?? editTitle;
-  const activeRegion = shownProfile?.region ?? editRegion;
+  /** No proprio perfil o cabecalho ja mostra o apelido que esta sendo editado. */
+  const shownName = isInspectingOther ? activeName : editName.trim() || activeName;
 
   const footer = (
     <div className="flex flex-wrap items-center gap-2">
@@ -338,7 +339,15 @@ export default function Profile({
         </Button>
       )}
       {!isInspectingOther && auth.isAuthenticated && (
-        <Button variant="light" size="sm" onClick={() => void auth.signOut()} className="min-h-[44px]">
+        <Button
+          variant="light"
+          size="sm"
+          onClick={() => {
+            void auth.signOut();
+            onClose();
+          }}
+          className="min-h-[44px]"
+        >
           {t('signOutBtn')}
         </Button>
       )}
@@ -353,41 +362,73 @@ export default function Profile({
       <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-hidden">
         {/* Cabecalho: avatar, nome, titulo, nivel/XP e rank */}
         <Card tone="white" flush className="shrink-0 overflow-hidden shadow-pop-sm">
-          <div className={`h-3 bg-gradient-to-r ${bannerGradient(activeBanner)}`} />
-          <div className="p-3 flex flex-col gap-2">
-            <div className="flex items-center gap-3">
-              <Avatar value={activeAvatar} size="lg" />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline gap-x-2 flex-wrap">
-                  <span className="font-display text-xl font-bold leading-tight truncate">{activeName}</span>
-                  {shownProfile && <span className="text-sm font-semibold opacity-60 truncate">@{shownProfile.username}</span>}
-                </div>
-                <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                  <Chip tone="yellow">{t(`title_${activeTitle}` as TranslationKey)}</Chip>
-                  <Chip tone="blue">
-                    {t('level')} {shownProfile?.level ?? levelInfo.level}
-                  </Chip>
-                  <Chip tone="grape">{activeRegion}</Chip>
-                  {!shownProfile && !isInspectingOther && <Chip tone="orange">{t('guestBadge')}</Chip>}
-                  {shownProfile && !isInspectingOther && (
-                    <button
-                      type="button"
-                      title={t('profFriendCode')}
-                      onClick={() => {
-                        void navigator.clipboard?.writeText(shownProfile.friendCode);
-                        setCopiedCode(true);
-                        setTimeout(() => setCopiedCode(false), 1500);
-                      }}
-                      className="inline-flex items-center min-h-[28px] px-2.5 rounded-full border-2 border-ink bg-grape-50 text-xs font-extrabold tracking-wide hover:bg-grape-100"
-                    >
-                      {copiedCode ? `✓ ${t('profCopied')}` : shownProfile.friendCode}
-                    </button>
-                  )}
-                </div>
+          <div className={`relative flex h-24 items-end gap-3 bg-gradient-to-r p-3 text-white ${bannerGradient(activeBanner)}`}>
+            {isInspectingOther ? (
+              <Avatar value={activeAvatar} size="lg" className="ring-2 ring-white" />
+            ) : (
+              <button
+                type="button"
+                aria-label={t('profEditIcon')}
+                aria-expanded={avatarOpen}
+                onClick={() => {
+                  setTab('identity');
+                  setAvatarOpen((open) => !open);
+                }}
+                className="relative shrink-0 rounded-full focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80"
+              >
+                <Avatar value={editAvatar} size="lg" className="ring-2 ring-white" />
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border-2 border-ink bg-white text-xs text-ink"
+                >
+                  ✏️
+                </span>
+              </button>
+            )}
+            <div className="min-w-0 flex-1 pb-0.5">
+              <div className="flex items-center gap-x-2 flex-wrap">
+                {!isInspectingOther && editingName ? (
+                  <input
+                    value={editName}
+                    maxLength={22}
+                    autoFocus
+                    onChange={(e) => setEditName(e.target.value)}
+                    onBlur={() => setEditingName(false)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') e.currentTarget.blur();
+                    }}
+                    placeholder={t('displayNamePlaceholder')}
+                    aria-label={t('displayNamePlaceholder')}
+                    className="h-9 min-w-0 max-w-[14rem] flex-1 rounded-xl border-[3px] border-ink bg-white px-2 font-display text-lg font-bold text-ink focus:outline-none focus:ring-4 focus:ring-white/70"
+                  />
+                ) : (
+                  <>
+                    <span className="font-display text-xl font-bold leading-tight truncate text-outline">{shownName}</span>
+                    {!isInspectingOther && (
+                      <button
+                        type="button"
+                        aria-label={t('profEditName')}
+                        onClick={() => setEditingName(true)}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-white text-xs text-ink"
+                      >
+                        <span aria-hidden="true">✏️</span>
+                      </button>
+                    )}
+                  </>
+                )}
+                {shownProfile && <span className="text-sm font-semibold truncate">@{shownProfile.username}</span>}
               </div>
-              {bestTier > 0 && <RankEmblem tier={bestTier} size="md" />}
+              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                <Chip tone="yellow">{t(`title_${activeTitle}` as TranslationKey)}</Chip>
+                <Chip tone="blue">
+                  {t('level')} {shownProfile?.level ?? levelInfo.level}
+                </Chip>
+                {!shownProfile && !isInspectingOther && <Chip tone="orange">{t('guestBadge')}</Chip>}
+              </div>
             </div>
-
+            {bestTier > 0 && <RankEmblem tier={bestTier} size="md" />}
+          </div>
+          <div className="p-2">
             <Bar pct={levelInfo.progress * 100}>
               {t('profXp', { n: levelInfo.currentXp, total: levelInfo.nextLevelXp })}
             </Bar>
@@ -412,7 +453,7 @@ export default function Profile({
               role="tab"
               aria-selected={tab === item.id}
               onClick={() => setTab(item.id)}
-              className={`shrink-0 min-h-[44px] px-4 rounded-full border-[3px] border-ink font-display text-base font-semibold inline-flex items-center gap-1.5 ${
+              className={`shrink-0 min-h-9 px-3 rounded-full border-[3px] border-ink font-display text-sm font-semibold inline-flex items-center gap-1.5 ${
                 tab === item.id ? 'bg-grape-600 text-white shadow-pop-sm' : 'bg-white text-ink hover:bg-grape-50'
               }`}
             >
@@ -425,9 +466,22 @@ export default function Profile({
         <div role="tabpanel" className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-1">
           {tab === 'identity' && (
             <>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-              <StatTile icon="🎮" label={t('gamesPlayed')} value={gamesPlayed} />
+              {!isInspectingOther && avatarOpen && (
+                <Card tone="white" className="!p-3 shadow-pop-sm">
+                  <AvatarGroups
+                    value={editAvatar}
+                    onChange={(avatar) => {
+                      setEditAvatar(avatar);
+                      setAvatarOpen(false);
+                    }}
+                  />
+                </Card>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <StatTile compact icon="🎮" label={t('gamesPlayed')} value={gamesPlayed} />
                 <StatTile
+                  compact
                   icon={shownProfile ? '🏆' : '🎯'}
                   label={shownProfile ? t('winsLabel') : t('accuracy')}
                   value={
@@ -436,42 +490,14 @@ export default function Profile({
                       : `${localProgress.totalAnswered > 0 ? Math.round((localProgress.totalCorrect / localProgress.totalAnswered) * 100) : 0}%`
                   }
                 />
-                <StatTile icon="🔥" label={t('bestCombo')} value={bestCombo} />
+                <StatTile compact icon="🔥" label={t('bestCombo')} value={bestCombo} />
                 <StatTile
+                  compact
                   icon="⚡"
                   label={t('fastestAnswer')}
                   value={fastestMs === null ? '—' : `${(fastestMs / 1000).toFixed(3)}s`}
                 />
               </div>
-
-              {(() => {
-                const top = shownTaste.learnedAffinities
-                  .filter((item) => item.type === 'artist')
-                  .map((item) => ({ ...item, note: artistNote(item.plays, item.correct) }))
-                  .sort((a, b) => b.note - a.note || b.plays - a.plays)
-                  .slice(0, 6);
-                if (top.length === 0) return null;
-                return (
-                  <Card tone="white" className="!p-3">
-                    <h3 className="mb-2 font-display text-lg font-bold">{t('topArtists')}</h3>
-                    <ul className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                      {top.map((item) => (
-                        <li key={item.key} className="flex min-h-12 items-center gap-2 rounded-2xl border-[3px] border-ink bg-grape-50 px-2">
-                          {item.image ? (
-                            <img src={item.image} alt="" className="h-9 w-9 shrink-0 rounded-xl object-cover" />
-                          ) : (
-                            <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center text-xl">
-                              🎤
-                            </span>
-                          )}
-                          <span className="min-w-0 flex-1 truncate text-sm font-bold">{item.name}</span>
-                          <span className="shrink-0 text-sm font-bold tabular-nums">{t('artistNoteLabel', { n: item.note })}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </Card>
-                );
-              })()}
 
               {isInspectingOther ? (
                 <Card tone="white" className="!p-3 flex flex-col gap-3 shadow-pop-sm">
@@ -517,47 +543,20 @@ export default function Profile({
                     </div>
                   )}
 
-                  <div className="flex flex-col gap-1.5">
-                    <input
-                      value={editName}
-                      maxLength={22}
-                      onChange={(e) => setEditName(e.target.value)}
-                      placeholder={t('displayNamePlaceholder')}
-                      aria-label={t('displayNamePlaceholder')}
-                      className={INPUT_CLASS}
-                    />
-                    {!auth.isGuest && (
-                      <input
-                        value={editBio}
-                        maxLength={100}
-                        onChange={(e) => setEditBio(e.target.value)}
-                        placeholder={t('bioPlaceholder')}
-                        aria-label={t('bioPlaceholder')}
-                        className={INPUT_CLASS}
-                      />
-                    )}
-                  </div>
-
                   <h3 className="font-display text-lg font-bold">{t('profEdit')}</h3>
 
-                  <div className="flex flex-col gap-1.5">
-                    <SectionLabel>{t('profAvatar')}</SectionLabel>
-                    <div className="grid grid-cols-6 gap-2">
-                      {AVATAR_PRESETS.slice(0, 12).map((icon) => (
-                        <button
-                          key={icon}
-                          type="button"
-                          aria-pressed={editAvatar === icon}
-                          onClick={() => setEditAvatar(icon)}
-                          className={`min-h-[44px] aspect-square rounded-2xl border-[3px] border-ink text-2xl flex items-center justify-center ${
-                            editAvatar === icon ? 'bg-candy-yellow shadow-pop-sm' : 'bg-white hover:bg-grape-50'
-                          }`}
-                        >
-                          {icon}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                  {!auth.isGuest && (
+                    <input
+                      value={editBio}
+                      maxLength={100}
+                      onChange={(e) => setEditBio(e.target.value)}
+                      placeholder={t('bioPlaceholder')}
+                      aria-label={t('bioPlaceholder')}
+                      className={INPUT_CLASS}
+                    />
+                  )}
+
+                  <ThemePicker />
 
                   {!auth.isGuest && (
                     <>
@@ -570,7 +569,10 @@ export default function Profile({
                               type="button"
                               aria-label={b.id}
                               aria-pressed={editBanner === b.id}
-                              onClick={() => setEditBanner(b.id)}
+                              onClick={() => {
+                                setEditBanner(b.id);
+                                if (!auth.isGuest) void auth.updateProfile({ bannerId: b.id });
+                              }}
                               className={`min-h-[44px] rounded-2xl border-[3px] border-ink bg-gradient-to-r ${b.gradient} ${
                                 editBanner === b.id ? 'ring-4 ring-grape-500' : 'opacity-70'
                               }`}
@@ -627,33 +629,18 @@ export default function Profile({
               </div>
 
               {rankedSub === 'leaderboard' && (
-                <div className="grid grid-cols-2 gap-2">
-                  <select
-                    value={lbPlaylist}
-                    aria-label="Playlist"
-                    onChange={(e) => setLbPlaylist(e.target.value as RankedPlaylist)}
-                    className={INPUT_CLASS}
-                  >
-                    {RANKED_PLAYLISTS.map((pl) => (
-                      <option key={pl} value={pl}>
-                        {t(`playlist_${pl}` as TranslationKey)}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    value={lbRegion}
-                    aria-label={t('profRegion')}
-                    onChange={(e) => setLbRegion(e.target.value as RegionId | 'GLOBAL')}
-                    className={INPUT_CLASS}
-                  >
-                    <option value="GLOBAL">Global</option>
-                    {REGIONS.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <select
+                  value={lbPlaylist}
+                  aria-label="Playlist"
+                  onChange={(e) => setLbPlaylist(e.target.value as RankedPlaylist)}
+                  className={INPUT_CLASS}
+                >
+                  {RANKED_PLAYLISTS.map((pl) => (
+                    <option key={pl} value={pl}>
+                      {t(`playlist_${pl}` as TranslationKey)}
+                    </option>
+                  ))}
+                </select>
               )}
 
               {rankedSub === 'cards' ? (

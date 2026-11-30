@@ -171,6 +171,27 @@ export async function setPlayerReady(matchId: string, actorKey: string, ready: b
   await supabase.from('match_players').update({ ready }).eq('match_id', matchId).eq('actor_key', actorKey);
 }
 
+/** O anfitrião muda a partida com o lobby aberto. O código e os jogadores continuam; todos confirmam de novo. */
+export async function updateLobbyMatch(params: {
+  matchId: string;
+  actorKey: string;
+  mode: GameMode;
+  difficulty: Difficulty;
+  questionsCount: number;
+  source: Source | null;
+}): Promise<void> {
+  if (!supabase) throw new Error('SUPABASE_NOT_CONFIGURED');
+  const { error } = await supabase.rpc('update_lobby_match', {
+    p_match_id: params.matchId,
+    p_actor_key: params.actorKey,
+    p_mode: params.mode,
+    p_difficulty: params.difficulty,
+    p_questions_count: params.questionsCount,
+    p_source: params.source,
+  });
+  if (error) throw new Error(error.message);
+}
+
 export async function joinRoom(params: {
   code: string;
   actorKey: string;
@@ -262,12 +283,18 @@ export function pickWinningTheme(match: OnlineMatch): Source {
  * A Edge Function nao busca artistas parecidos nem decada/DNA, entao uma resposta "ok"
  * dela gravaria a fonte errada e o cliente nunca tentaria de novo.
  */
+/** Ajustes do anfitrião que valem online: quantas alternativas cada pergunta tem. */
+export interface OnlineSeedOptions {
+  choices?: 3 | 4 | 5;
+}
+
 async function seedRoundsFromCatalog(
   match: OnlineMatch,
   winningSource: Source,
   safeMode: GameMode,
   limitMs: number,
   taste?: MusicTaste,
+  options: OnlineSeedOptions = {},
 ): Promise<void> {
   const client = supabase;
   if (!client) throw new Error('SUPABASE_NOT_CONFIGURED');
@@ -281,6 +308,7 @@ async function seedRoundsFromCatalog(
     questionsCount: match.mode === 'marathon' ? 60 : match.questionsCount,
     multiplayer: 'solo',
     playerNames: ['Host'],
+    ...(options.choices === 3 || options.choices === 5 ? { choices: options.choices } : {}),
   });
 
   const roundsPayload = await Promise.all(
@@ -315,6 +343,7 @@ export async function seedOnlineMatchRounds(
   match: OnlineMatch,
   winningSource: Source,
   taste?: MusicTaste,
+  options: OnlineSeedOptions = {},
 ): Promise<void> {
   const client = supabase;
   if (!client) throw new Error('SUPABASE_NOT_CONFIGURED');
@@ -324,7 +353,7 @@ export async function seedOnlineMatchRounds(
 
   if (!match.isRanked) {
     try {
-      await seedRoundsFromCatalog(match, winningSource, safeMode, limitMs, taste);
+      await seedRoundsFromCatalog(match, winningSource, safeMode, limitMs, taste, options);
       return;
     } catch {
       // O navegador nao conseguiu montar as faixas; a funcao na nuvem tenta em seguida.
@@ -345,7 +374,7 @@ export async function seedOnlineMatchRounds(
     return;
   }
 
-  await seedRoundsFromCatalog(match, winningSource, safeMode, limitMs, taste);
+  await seedRoundsFromCatalog(match, winningSource, safeMode, limitMs, taste, options);
 }
 
 export async function submitOnlineRoundAnswer(params: {

@@ -25,6 +25,14 @@ const m = vi.hoisted(() => ({
   unlockAudio: vi.fn(),
   stopAll: vi.fn(),
   setVolume: vi.fn(),
+  rpc: vi.fn(),
+  client: { current: null as unknown },
+}));
+vi.mock('../src/lib/supabase', () => ({
+  get supabase() {
+    return m.client.current;
+  },
+  isSupabaseConfigured: false,
 }));
 
 vi.mock('../src/components/Home', async () => ({ default: (await import('./helpers/g6-appStubs')).HomeStub }));
@@ -145,7 +153,9 @@ async function finishSolo(summary = makeSummary()) {
 beforeEach(() => {
   localStorage.setItem('language', 'pt');
   resetAppProbe();
-  for (const fn of Object.values(m)) fn.mockReset();
+  m.client.current = null;
+  m.rpc.mockReset();
+  for (const fn of Object.values(m)) if (typeof fn === 'function') (fn as ReturnType<typeof vi.fn>).mockReset();
   m.getTracksForSource.mockResolvedValue({ tracks: [{ id: 't1' }], label: 'Banda', image: 'img.png' });
   m.buildQuestions.mockReturnValue({ questions: ['q1', 'q2'], spares: ['s1'] });
   m.buildTasteCandidates.mockReturnValue([]);
@@ -440,6 +450,9 @@ describe('App: online (fila, sala, lobby)', () => {
       difficulty: 'hard',
       questionsCount: 7,
       tasteCandidates: [],
+      playlist: 'private',
+      maxPlayers: undefined,
+      listed: undefined,
     });
     expect(appProbe.props.OnlineLobby).toMatchObject({
       mode: 'room',
@@ -552,6 +565,58 @@ describe('App: online (fila, sala, lobby)', () => {
     await call('GameOver', 'onPlayAgain');
     expect(appProbe.props.OnlineLobby).toMatchObject({ mode: 'queue', queuePlaylist: 'casual', initialMatchId: null });
     expect(m.joinRoom).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('App: voltar para o lobby (mesma sala)', () => {
+  const ONLINE = { matchId: 'room-1', playlist: 'private' };
+
+  async function finishOnline() {
+    setAuth({ actorKey: 'u:me' });
+    render(<App />);
+    await call('Home', 'onOnlineStart', CREATE_REQ);
+    await call('OnlineLobby', 'onMatchPlaying', 'room-1');
+    await call('OnlineGame', 'onFinish', makeSummary({ online: ONLINE }));
+    expectScreen('stub-GameOver');
+  }
+
+  it('reabre a MESMA partida (mesmo id) no lobby com a musica atual, sem entrar na fila nem criar sala', async () => {
+    m.rpc.mockResolvedValue({ error: null });
+    m.client.current = { rpc: m.rpc };
+    await finishOnline();
+    m.createRoom.mockClear();
+
+    await call('GameOver', 'onPlayAgain');
+
+    expect(m.rpc).toHaveBeenCalledWith('rematch_match', {
+      p_match_id: 'room-1',
+      p_actor_key: 'u:me',
+      p_source: SOURCE,
+    });
+    expect(appProbe.props.OnlineLobby).toMatchObject({
+      mode: 'room',
+      initialMatchId: 'room-1',
+      preferredSource: SOURCE,
+    });
+    expect(m.createRoom).not.toHaveBeenCalled();
+    expect(m.joinRoom).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('stub-GameOver')).not.toBeInTheDocument();
+  });
+
+  it('o voto de revanche tambem reabre a mesma sala', async () => {
+    m.rpc.mockResolvedValue({ error: null });
+    m.client.current = { rpc: m.rpc };
+    await finishOnline();
+    await call('GameOver', 'onRematch', SOURCE);
+    expect(appProbe.props.OnlineLobby).toMatchObject({ mode: 'room', initialMatchId: 'room-1' });
+  });
+
+  it('se o servidor recusar, cai no fluxo antigo da fila em vez de ficar travado', async () => {
+    m.rpc.mockResolvedValue({ error: { message: 'NOT_IN_MATCH' } });
+    m.client.current = { rpc: m.rpc };
+    await finishOnline();
+    await call('GameOver', 'onPlayAgain');
+    expect(appProbe.props.OnlineLobby).not.toMatchObject({ initialMatchId: 'room-1' });
   });
 });
 
@@ -727,35 +792,16 @@ describe('App: historico de partidas', () => {
     expect(m.saveHistoryEntryCloud).not.toHaveBeenCalled();
   });
 
-  it('Home abre o historico e o botao voltar retorna a Home', async () => {
-    setAuth();
-    render(<App />);
-    await call('Home', 'onOpenHistory');
-    expectScreen('stub-History');
-    expect(appProbe.props.History).toMatchObject({ initialEntryId: null });
-    await call('History', 'onBack');
-    expectScreen('stub-Home');
-  });
-
-  it('GameOver abre os detalhes da partida recem jogada e voltar retorna ao GameOver', async () => {
+  it('GameOver abre os detalhes dentro das estatisticas e voltar retorna ao placar', async () => {
     setAuth();
     render(<App />);
     await startSoloGame();
     await finishSolo();
     await call('GameOver', 'onViewDetails');
-    expectScreen('stub-History');
-    expect(appProbe.props.History).toMatchObject({ initialEntryId: 'h1' });
-    await call('History', 'onBack');
-    expectScreen('stub-GameOver');
-  });
-
-  it('Home abre as estatisticas e voltar retorna a Home', async () => {
-    setAuth();
-    render(<App />);
-    await call('Home', 'onOpenStats');
     expectScreen('stub-Stats');
+    expect(appProbe.props.Stats).toMatchObject({ initialEntryId: 'h1', closeDetailToParent: true });
     await call('Stats', 'onBack');
-    expectScreen('stub-Home');
+    expectScreen('stub-GameOver');
   });
 });
 

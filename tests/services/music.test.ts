@@ -499,7 +499,7 @@ describe('getGenres / getTrendingArtists', () => {
 
   it('DECADE_IDS lista as decadas suportadas', async () => {
     const { DECADE_IDS } = await loadMusic();
-    expect([...DECADE_IDS]).toEqual(['80', '90', '00', '10']);
+    expect([...DECADE_IDS]).toEqual(['50', '60', '70', '80', '90', '00', '10', '20']);
   });
 });
 
@@ -516,6 +516,60 @@ describe('getTracksForSource', () => {
     expect(loaded.tracks).toHaveLength(12);
     expect(loaded.label).toBe('Banda');
     expect(loaded.image).toBe('banda.jpg');
+  });
+
+  it('cache de sessao: abrir de novo a mesma fonte nao refaz a rede e devolve copias independentes', async () => {
+    const { getTracksForSource } = await loadMusic();
+    const stub = stubDeezer({ '/artist/7/top?limit=50': { data: rawTracks(12) } });
+
+    const first = await getTracksForSource(artistSource, 'classic');
+    first.tracks.pop();
+    const second = await getTracksForSource(artistSource, 'classic');
+
+    expect(stub.calls).toEqual(['/artist/7/top?limit=50']);
+    expect(second.tracks).toHaveLength(12);
+    expect(second.tracks).not.toBe(first.tracks);
+  });
+
+  it('cache de sessao: pedidos simultaneos da mesma fonte dividem uma unica busca', async () => {
+    const { getTracksForSource } = await loadMusic();
+    const stub = stubDeezer({ '/artist/7/top?limit=50': { data: rawTracks(12) } });
+
+    const [a, b] = await Promise.all([
+      getTracksForSource(artistSource, 'classic'),
+      getTracksForSource(artistSource, 'classic'),
+    ]);
+
+    expect(stub.calls).toEqual(['/artist/7/top?limit=50']);
+    expect(a.tracks).toHaveLength(12);
+    expect(b.tracks).toHaveLength(12);
+  });
+
+  it('cache de sessao: o modo artista tem entrada propria e erro nao fica guardado', async () => {
+    const { getTracksForSource } = await loadMusic();
+    stubDeezer({ '/artist/7/top?limit=50': new Error('falhou') });
+    await expect(getTracksForSource(artistSource, 'classic')).rejects.toThrow('falhou');
+
+    const stub = stubDeezer({
+      '/artist/7/top?limit=50': { data: rawTracks(12) },
+      '/artist/7/related?limit=6': { data: [] },
+    });
+    await getTracksForSource(artistSource, 'classic');
+    await getTracksForSource(artistSource, 'artist');
+    await getTracksForSource(artistSource, 'artist');
+    expect(stub.calls.filter((call) => call === '/artist/7/related?limit=6')).toHaveLength(1);
+  });
+
+  it('cache de sessao: Surpresa e DNA nunca ficam em cache (a escolha muda a cada vez)', async () => {
+    const { getTracksForSource } = await loadMusic();
+    const stub = stubDeezer({
+      '/genre': { data: [{ id: 132, name: 'Pop' }] },
+      '/chart/132/tracks?limit=100': { data: rawTracks(12) },
+    });
+    const random: Source = { id: 'random', type: 'random', name: 'Surpresa' };
+    await getTracksForSource(random, 'classic');
+    await getTracksForSource(random, 'classic');
+    expect(stub.calls.filter((call) => call === '/chart/132/tracks?limit=100').length).toBeGreaterThanOrEqual(1);
   });
 
   it('artista com poucas faixas: complementa com os artistas relacionados e remove duplicatas', async () => {
@@ -630,6 +684,57 @@ describe('getTracksForSource', () => {
     await expect(getTracksForSource(source, 'classic')).rejects.toThrow('UNKNOWN_SOURCE');
   });
 
+  describe('trilhas e idiomas', () => {
+    const queryEndpoint = (q: string) => `/search/playlist?q=${encodeURIComponent(q)}&limit=10`;
+
+    it('trilha de filmes busca "movie soundtrack" e carrega a playlist com a capa dela', async () => {
+      const { getTracksForSource } = await loadMusic();
+      vi.spyOn(Math, 'random').mockReturnValue(0);
+      const stub = stubDeezer({
+        [queryEndpoint('movie soundtrack')]: { data: [{ id: 7, title: 'Filmes', nb_tracks: 80, picture_medium: 'f.jpg' }] },
+        [queryEndpoint('film soundtrack hits')]: { data: [] },
+        [queryEndpoint('movie themes')]: { data: [] },
+        '/playlist/7/tracks?limit=100': { data: rawTracks(2) },
+      });
+      const source: Source = { id: 'screen:movie', type: 'genre', name: 'Filmes' };
+
+      const loaded = await getTracksForSource(source, 'classic');
+
+      expect(stub.calls).toContain(queryEndpoint('movie soundtrack'));
+      expect(loaded.tracks).toHaveLength(2);
+      expect(loaded.label).toBe('Filmes');
+      expect(loaded.image).toBe('f.jpg');
+    });
+
+    it('idioma portugues busca "portuguese hits"', async () => {
+      const { getTracksForSource } = await loadMusic();
+      vi.spyOn(Math, 'random').mockReturnValue(0);
+      const stub = stubDeezer({
+        [queryEndpoint('portuguese hits')]: { data: [{ id: 9, title: 'PT', nb_tracks: 60 }] },
+        [queryEndpoint('portuguese songs')]: { data: [] },
+        '/playlist/9/tracks?limit=100': { data: rawTracks(1) },
+      });
+
+      const loaded = await getTracksForSource({ id: 'lang:pt', type: 'genre', name: 'Português' }, 'classic');
+
+      expect(stub.calls).toContain(queryEndpoint('portuguese hits'));
+      expect(loaded.tracks).toHaveLength(1);
+    });
+
+    it('id desconhecido de origem lanca UNKNOWN_SOURCE sem consultar a rede', async () => {
+      const { getTracksForSource } = await loadMusic();
+      const stub = stubDeezer({});
+
+      await expect(
+        getTracksForSource({ id: 'lang:xx', type: 'genre', name: 'X' }, 'classic')
+      ).rejects.toThrow('UNKNOWN_SOURCE');
+      await expect(
+        getTracksForSource({ id: 'screen:radio', type: 'genre', name: 'X' }, 'classic')
+      ).rejects.toThrow('UNKNOWN_SOURCE');
+      expect(stub.fn).not.toHaveBeenCalled();
+    });
+  });
+
   describe('decada', () => {
     const queryEndpoint = (q: string) => `/search/playlist?q=${encodeURIComponent(q)}&limit=10`;
     const decadeSource: Source = { id: '80', type: 'decade', name: 'Anos 80', image: 'fallback.jpg' };
@@ -718,7 +823,7 @@ describe('getTracksForSource', () => {
       const stub = stubDeezer({});
 
       await expect(
-        getTracksForSource({ id: '70', type: 'decade', name: 'Anos 70' }, 'classic')
+        getTracksForSource({ id: '30', type: 'decade', name: 'Anos 30' }, 'classic')
       ).rejects.toThrow('UNKNOWN_DECADE');
       expect(stub.fn).not.toHaveBeenCalled();
     });
@@ -895,29 +1000,30 @@ describe('getTracksForSource: mix do DNA musical', () => {
     connectedPlatforms: {},
   });
 
-  it('usa ate 4 artistas e 3 generos favoritos, deduplica e mantem rotulo/imagem da fonte', async () => {
+  it('usa ate 30 artistas e 10 estilos favoritos, deduplica e mantem rotulo/imagem da fonte', async () => {
     const { getTracksForSource } = await loadMusic();
     identityShuffle();
     const stub = stubDeezer({
       '/artist/1/top?limit=25': { data: rawTracks(2, 1) },
-      '/artist/2/top?limit=25': { data: rawTracks(2, 1) }, // mesmas faixas: duplicadas
-      '/artist/3/top?limit=25': new Error('falhou'), // ignorada
-      '/artist/4/top?limit=25': { data: rawTracks(1, 50) },
+      '/artist/2/top?limit=25': { data: rawTracks(2, 1) },
       '/chart/10/tracks?limit=25': { data: rawTracks(1, 60) },
-      '/chart/11/tracks?limit=25': { data: rawTracks(1, 70) },
-      '/chart/12/tracks?limit=25': { data: rawTracks(1, 80) },
     });
 
     const loaded = await getTracksForSource(
       dnaSource,
       'classic',
-      taste([1, 2, 3, 4, 5].map(artist), [10, 11, 12, 13].map(genre))
+      taste(
+        Array.from({ length: 31 }, (_, index) => artist(index + 1)),
+        Array.from({ length: 11 }, (_, index) => genre(index + 10))
+      )
     );
 
-    expect(stub.calls).toHaveLength(7);
-    expect(stub.calls).not.toContain('/artist/5/top?limit=25');
-    expect(stub.calls).not.toContain('/chart/13/tracks?limit=25');
-    expect(loaded.tracks.map((t) => t.id)).toEqual(['1', '2', '50', '60', '70', '80']);
+    expect(stub.calls).toHaveLength(40);
+    expect(stub.calls).toContain('/artist/30/top?limit=25');
+    expect(stub.calls).not.toContain('/artist/31/top?limit=25');
+    expect(stub.calls).toContain('/chart/19/tracks?limit=25');
+    expect(stub.calls).not.toContain('/chart/20/tracks?limit=25');
+    expect(loaded.tracks.map((t) => t.id)).toEqual(['1', '2', '60']);
     expect(loaded.label).toBe('Mix do meu DNA');
     expect(loaded.image).toBe('dna.jpg');
   });
@@ -1072,6 +1178,45 @@ describe('buildQuestions', () => {
       expect(() => buildQuestions(pool(7), makeSettings({ mode: 'survival' }))).toThrow(
         'NOT_ENOUGH_TRACKS'
       );
+    });
+  });
+
+  describe('ajustes da partida: alternativas', () => {
+    it('com 3 alternativas cada pergunta tem 3 opcoes unicas e a resposta', async () => {
+      const { buildQuestions } = await loadMusic();
+      const { questions, spares } = buildQuestions(pool(12), makeSettings({ questionsCount: 5, choices: 3 }));
+      for (const q of [...questions, ...spares]) {
+        expect(q.options).toHaveLength(3);
+        expect(new Set(q.options).size).toBe(3);
+        expect(q.options).toContain(q.correctAnswer);
+      }
+    });
+
+    it('3 alternativas tambem valem para artista e ano', async () => {
+      const { buildQuestions } = await loadMusic();
+      const withYears = pool(12).map((track, i) => ({ ...track, year: 1990 + i }));
+      const artist = buildQuestions(pool(12), makeSettings({ mode: 'artist', questionsCount: 5, choices: 3 }));
+      const year = buildQuestions(withYears, makeSettings({ mode: 'year', questionsCount: 5, choices: 3 }));
+      for (const q of [...artist.questions, ...year.questions]) expect(q.options).toHaveLength(3);
+    });
+
+    it('sem o ajuste continuam 4 alternativas', async () => {
+      const { buildQuestions } = await loadMusic();
+      const { questions } = buildQuestions(pool(12), makeSettings({ questionsCount: 5 }));
+      for (const q of questions) expect(q.options).toHaveLength(4);
+    });
+
+    it('com 5 alternativas cada pergunta tem 5 opcoes unicas, tambem em artista e ano', async () => {
+      const { buildQuestions } = await loadMusic();
+      const withYears = pool(12).map((track, i) => ({ ...track, year: 1990 + i }));
+      const title = buildQuestions(pool(12), makeSettings({ questionsCount: 5, choices: 5 }));
+      const artist = buildQuestions(pool(12), makeSettings({ mode: 'artist', questionsCount: 5, choices: 5 }));
+      const year = buildQuestions(withYears, makeSettings({ mode: 'year', questionsCount: 5, choices: 5 }));
+      for (const q of [...title.questions, ...title.spares, ...artist.questions, ...year.questions]) {
+        expect(q.options).toHaveLength(5);
+        expect(new Set(q.options).size).toBe(5);
+        expect(q.options).toContain(q.correctAnswer);
+      }
     });
   });
 

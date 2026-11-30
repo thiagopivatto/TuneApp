@@ -3,8 +3,11 @@ import commonText from './extra/common';
 import gameText from './extra/game';
 import historyText from './extra/history';
 import homeText from './extra/home';
+import matchText from './extra/match';
 import onlineText from './extra/online';
 import profileText from './extra/profile';
+import socialText from './extra/social';
+import themeText from './extra/themes';
 
 export type Language = 'en' | 'pt' | 'es';
 
@@ -54,10 +57,14 @@ const baseEn = {
   tabTrending: 'Trending',
   tabRandom: 'Surprise me',
   tabRecent: 'Recent',
+  decade_50: '50s hits',
+  decade_60: '60s hits',
+  decade_70: '70s hits',
   decade_80: '80s hits',
   decade_90: '90s hits',
   decade_00: '2000s hits',
   decade_10: '2010s hits',
+  decade_20: '2020s hits',
   topHits: 'Top Hits',
   topHitsDesc: 'The biggest songs right now',
   surprise: 'Surprise me!',
@@ -305,11 +312,11 @@ const baseEn = {
   title_grand_champion: 'S1 Grand Champion',
   title_supersonic_legend: 'S1 Supersonic Legend',
   friendsNeedAccount: 'Sign in to add friends, see who is online and send 1-click room invites.',
-  friendAddPlaceholder: '@username or TUNE-XXXX code',
+  friendAddPlaceholder: '@username',
   addFriendBtn: 'Add',
   friendRequestSent: 'Friend request sent!',
   friendUserNotFound: 'Player not found.',
-  noFriendsYet: 'No friends added yet. Share your TUNE code!',
+  noFriendsYet: 'No friends yet. Add someone by their username.',
   pendingShort: 'Pending',
   inviteBtn: 'Invite',
   joinRoomBtn: 'Join Room',
@@ -368,10 +375,6 @@ const baseEn = {
   votesShort: 'votes',
   startOnlineMatchBtn: 'Start Match Now',
   waitingHostStart: 'Waiting for the room host to start...',
-  qcGoodLuck: 'Good luck!',
-  qcNiceTaste: 'Great music taste!',
-  qcReady: 'Ready!',
-  qcLetsGo: 'Here we go!',
   teamBlue: 'Blue Team',
   teamOrange: 'Orange Team',
   waitingOtherPlayers: 'Answer locked! Waiting for other players...',
@@ -424,10 +427,14 @@ const basePt: BaseDictionary = {
   tabTrending: 'Em alta',
   tabRandom: 'Surpreenda-me',
   tabRecent: 'Recentes',
+  decade_50: 'Hits dos anos 50',
+  decade_60: 'Hits dos anos 60',
+  decade_70: 'Hits dos anos 70',
   decade_80: 'Hits dos anos 80',
   decade_90: 'Hits dos anos 90',
   decade_00: 'Hits dos anos 2000',
   decade_10: 'Hits dos anos 2010',
+  decade_20: 'Hits dos anos 2020',
   topHits: 'Top Hits',
   topHitsDesc: 'As músicas mais tocadas agora',
   surprise: 'Surpreenda-me!',
@@ -675,11 +682,11 @@ const basePt: BaseDictionary = {
   title_grand_champion: 'Grande Campeão T1',
   title_supersonic_legend: 'Lenda Supersônica T1',
   friendsNeedAccount: 'Entre em um perfil para adicionar amigos, ver quem está online e enviar convites com 1 clique.',
-  friendAddPlaceholder: '@apelido ou código TUNE-XXXX',
+  friendAddPlaceholder: '@apelido',
   addFriendBtn: 'Adicionar',
   friendRequestSent: 'Pedido de amizade enviado!',
   friendUserNotFound: 'Jogador não encontrado.',
-  noFriendsYet: 'Nenhum amigo ainda. Compartilhe seu código TUNE!',
+  noFriendsYet: 'Nenhum amigo ainda. Adicione pelo apelido.',
   pendingShort: 'Pendente',
   inviteBtn: 'Convidar',
   joinRoomBtn: 'Entrar',
@@ -738,10 +745,6 @@ const basePt: BaseDictionary = {
   votesShort: 'votos',
   startOnlineMatchBtn: 'Iniciar Partida Agora',
   waitingHostStart: 'Aguardando o criador da sala iniciar...',
-  qcGoodLuck: 'Boa sorte!',
-  qcNiceTaste: 'Que gosto musical!',
-  qcReady: 'Pronto!',
-  qcLetsGo: 'Bora!',
   teamBlue: 'Time Azul',
   teamOrange: 'Time Laranja',
   waitingOtherPlayers: 'Resposta registrada! Aguardando os outros jogadores...',
@@ -791,10 +794,14 @@ const baseEs: BaseDictionary = {
   tabTrending: 'Tendencias',
   tabRandom: 'Sorpréndeme',
   tabRecent: 'Recientes',
+  decade_50: 'Éxitos de los 50',
+  decade_60: 'Éxitos de los 60',
+  decade_70: 'Éxitos de los 70',
   decade_80: 'Éxitos de los 80',
   decade_90: 'Éxitos de los 90',
   decade_00: 'Éxitos de los 2000',
   decade_10: 'Éxitos de los 2010',
+  decade_20: 'Éxitos de los 2020',
   topHits: 'Top Hits',
   topHitsDesc: 'Las canciones más escuchadas ahora',
   surprise: '¡Sorpréndeme!',
@@ -1042,11 +1049,11 @@ const baseEs: BaseDictionary = {
   title_grand_champion: 'Gran Campeón T1',
   title_supersonic_legend: 'Leyenda Supersónica T1',
   friendsNeedAccount: 'Inicia sesión para añadir amigos, ver quién está en línea e invitar con 1 clic.',
-  friendAddPlaceholder: '@usuario o código TUNE-XXXX',
+  friendAddPlaceholder: '@usuario',
   addFriendBtn: 'Añadir',
   friendRequestSent: '¡Solicitud enviada!',
   friendUserNotFound: 'Jugador no encontrado.',
-  noFriendsYet: 'Aún no tienes amigos. ¡Comparte tu código TUNE!',
+  noFriendsYet: 'Aún no tienes amigos. Agrega por el apodo.',
   pendingShort: 'Pendiente',
   inviteBtn: 'Invitar',
   joinRoomBtn: 'Unirse',
@@ -1105,10 +1112,6 @@ const baseEs: BaseDictionary = {
   votesShort: 'votos',
   startOnlineMatchBtn: 'Iniciar Partida Ahora',
   waitingHostStart: 'Esperando al anfitrión de la sala...',
-  qcGoodLuck: '¡Buena suerte!',
-  qcNiceTaste: '¡Qué buen gusto!',
-  qcReady: '¡Listo!',
-  qcLetsGo: '¡Vamos!',
   teamBlue: 'Equipo Azul',
   teamOrange: 'Equipo Naranja',
   waitingOtherPlayers: '¡Respuesta enviada! Esperando a los demás jugadores...',
@@ -1128,8 +1131,11 @@ const en = {
   ...gameText.en,
   ...historyText.en,
   ...homeText.en,
+  ...matchText.en,
   ...onlineText.en,
   ...profileText.en,
+  ...socialText.en,
+  ...themeText.en,
 };
 
 export type TranslationKey = keyof typeof en;
@@ -1142,8 +1148,11 @@ const pt: Dictionary = {
   ...gameText.pt,
   ...historyText.pt,
   ...homeText.pt,
+  ...matchText.pt,
   ...onlineText.pt,
   ...profileText.pt,
+  ...socialText.pt,
+  ...themeText.pt,
 };
 
 const es: Dictionary = {
@@ -1153,8 +1162,11 @@ const es: Dictionary = {
   ...gameText.es,
   ...historyText.es,
   ...homeText.es,
+  ...matchText.es,
   ...onlineText.es,
   ...profileText.es,
+  ...socialText.es,
+  ...themeText.es,
 };
 
 export const translations: Record<Language, Dictionary> = { en, pt, es };
