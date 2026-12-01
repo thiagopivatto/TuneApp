@@ -1,9 +1,11 @@
 import { Difficulty, GameMode } from '../types/game';
 import { SNIPPET_STAGES } from './rules';
 
-/** Multiplicador por sequencia de acertos (indice = acertos seguidos, incluindo o atual). */
-export const COMBO_MULTIPLIERS = [1, 1, 1.5, 2, 3, 4, 5];
-export const MAX_COMBO_STREAK = COMBO_MULTIPLIERS.length - 1;
+/**
+ * Sequencia de acertos em que a reacao "imparavel" aparece. A sequencia e so estatistica
+ * (conquistas e efeitos): NAO multiplica pontos, para ninguem abrir uma vantagem impossivel de alcancar.
+ */
+export const MAX_COMBO_STREAK = 6;
 export const PERFECT_BONUS = 500;
 
 const DIFFICULTY_FACTOR: Record<Difficulty, number> = {
@@ -12,28 +14,23 @@ const DIFFICULTY_FACTOR: Record<Difficulty, number> = {
   hard: 1.4,
 };
 
-export function comboMultiplier(streak: number): number {
-  const index = Math.max(0, Math.min(streak, MAX_COMBO_STREAK));
-  return COMBO_MULTIPLIERS[index];
-}
-
 export interface ScoreInput {
   timeLeftMs: number;
   timeLimitMs: number;
   mode: GameMode;
   difficulty: Difficulty;
   stageIndex: number;
-  /** Quantidade de acertos seguidos, contando o acerto atual. */
-  streak: number;
   doubled: boolean;
   attemptsUsed: number;
 }
 
 export interface ScoreResult {
   points: number;
+  /** Fica em 1: o multiplicador por sequencia foi removido. Mantido para o historico antigo. */
   multiplier: number;
 }
 
+/** Pontos = velocidade da resposta x dificuldade x fator do modo (x power-ups). Errar nao pontua. */
 export function scoreAnswer(input: ScoreInput): ScoreResult {
   const limit = input.timeLimitMs > 0 ? input.timeLimitMs : 1;
   const ratio = Math.max(0, Math.min(1, input.timeLeftMs / limit));
@@ -46,14 +43,13 @@ export function scoreAnswer(input: ScoreInput): ScoreResult {
   }
 
   const attemptsFactor = Math.max(0.25, 1 - 0.25 * input.attemptsUsed);
-  const multiplier = comboMultiplier(input.streak);
   const doubleFactor = input.doubled ? 2 : 1;
 
   const points = Math.round(
-    speedPoints * modeFactor * DIFFICULTY_FACTOR[input.difficulty] * attemptsFactor * multiplier * doubleFactor
+    speedPoints * modeFactor * DIFFICULTY_FACTOR[input.difficulty] * attemptsFactor * doubleFactor
   );
 
-  return { points, multiplier };
+  return { points, multiplier: 1 };
 }
 
 export type ReactionKey =

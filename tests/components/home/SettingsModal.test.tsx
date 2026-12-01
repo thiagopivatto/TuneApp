@@ -20,6 +20,12 @@ const basePrefs: StoredPrefs = {
   marathonSeconds: 90,
   multiplayer: 'solo',
   names: ['', ''],
+  rankedPlaylist: 'duel_1v1',
+  powerUps: false,
+  hideCover: false,
+  choices: 4,
+  snippetStart: 'chorus',
+  settingsV: 3,
 };
 
 function setup(prefs: Partial<StoredPrefs> = {}, extra: { room?: boolean; open?: boolean } = {}) {

@@ -1,5 +1,5 @@
 import { Difficulty, GameMode, Multiplayer, SnippetStart } from '../../types/game';
-import { OnlineQueueType, RegionId } from '../../types/online';
+import { OnlineQueueType, RANKED_PLAYLISTS, RankedPlaylist, RegionId, RoomSettings } from '../../types/online';
 import { multiplayerAllowed } from '../../game/rules';
 
 export type OnlineTab = 'casual' | 'ranked' | 'friends';
@@ -13,6 +13,8 @@ export interface StoredPrefs {
   onlineTab: OnlineTab;
   casualMaxPlayers: number;
   rankedMode: RankedMode;
+  /** Fila ranqueada usada na busca e ao criar sala ranqueada. */
+  rankedPlaylist: RankedPlaylist;
   regions: RegionId[];
   mode: GameMode;
   difficulty: Difficulty;
@@ -62,6 +64,16 @@ function marathonSecondsOf(value: unknown): MarathonSeconds {
   return MARATHON_SECOND_OPTIONS.includes(value as MarathonSeconds) ? (value as MarathonSeconds) : 90;
 }
 
+/** Ajustes do modo solo que a sala online também respeita (só entra o que muda o padrão). */
+export function roomSettingsFromPrefs(prefs: StoredPrefs): RoomSettings {
+  return {
+    ...(prefs.choices !== 4 ? { choices: prefs.choices } : {}),
+    ...(prefs.hideCover ? { hideCover: true } : {}),
+    ...(prefs.snippetStart !== 'start' ? { snippetStart: prefs.snippetStart } : {}),
+    ...(prefs.mode === 'marathon' ? { marathonSeconds: prefs.marathonSeconds } : {}),
+  };
+}
+
 export function loadPrefs(defaultRegion: RegionId): StoredPrefs {
   const fallback: StoredPrefs = {
     arena: 'local',
@@ -69,6 +81,7 @@ export function loadPrefs(defaultRegion: RegionId): StoredPrefs {
     onlineTab: 'ranked',
     casualMaxPlayers: 4,
     rankedMode: 'classic',
+    rankedPlaylist: 'duel_1v1',
     regions: [defaultRegion],
     mode: 'classic',
     difficulty: 'easy',
@@ -105,6 +118,7 @@ export function loadPrefs(defaultRegion: RegionId): StoredPrefs {
     parsed.marathonSeconds = marathonSecondsOf(parsed.marathonSeconds);
     parsed.onlineTab = onlineTabOf(parsed.onlineTab, parsed.onlineQueue);
     parsed.rankedMode = rankedModeOf(parsed.rankedMode);
+    if (!RANKED_PLAYLISTS.includes(parsed.rankedPlaylist)) parsed.rankedPlaylist = 'duel_1v1';
     parsed.casualMaxPlayers = casualPlayersOf(parsed.casualMaxPlayers);
     parsed.powerUps = parsed.powerUps === true;
     parsed.hideCover = parsed.hideCover === true;

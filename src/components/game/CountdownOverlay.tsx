@@ -19,7 +19,8 @@ export default function CountdownOverlay({ title, subtitle, count, goLabel, hint
 
   return (
     <motion.div
-      initial={{ opacity: 0 }}
+      // Nasce opaco: com fade-in a tela da partida (já montada por baixo) aparecia por alguns ms.
+      initial={false}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       className="fixed inset-0 z-30 flex flex-col items-center justify-center bg-grape-800 px-6 text-center"

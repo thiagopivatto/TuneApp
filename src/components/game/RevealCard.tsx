@@ -23,9 +23,6 @@ interface Props {
   roundKey: string;
   /** Local: Enter/Espaco pulam a espera (mostra a dica da tecla). */
   skippable?: boolean;
-  /** Curtida ja registrada para esta faixa. */
-  trackVote?: 'like' | 'dislike' | null;
-  onTrackVote?: (vote: 'like' | 'dislike') => void;
 }
 
 /**
@@ -44,8 +41,6 @@ export default function RevealCard({
   durationMs,
   roundKey,
   skippable = false,
-  trackVote = null,
-  onTrackVote,
 }: Props) {
   const { t } = useLanguage();
   const reduceMotion = useReducedMotion();
@@ -82,7 +77,7 @@ export default function RevealCard({
       transition={{ duration: 0.2 }}
       className="h-full"
     >
-      <Card tone="white" flush className="h-full min-w-0 px-3 py-2 flex flex-col justify-center gap-1">
+      <Card tone="white" flush className="h-full min-w-0 px-3 py-1.5 flex flex-col justify-center gap-1">
         <div className="flex items-center gap-2 min-w-0">
           {!duel && result && (
             <span
@@ -95,18 +90,22 @@ export default function RevealCard({
           )}
 
           <div className="flex-1 min-w-0 leading-tight">
-            <div className="font-display text-lg font-bold truncate" title={`${track.title} - ${track.artist.name}`}>
+            {/* Quebra em até 2 linhas em vez de cortar: título, artista e álbum nunca ficam pela metade. */}
+            <div
+              className="font-display text-base font-bold leading-tight line-clamp-2 break-words sm:text-lg"
+              title={`${track.title} - ${track.artist.name}`}
+            >
               {track.title}
             </div>
             <div className="text-sm font-bold text-grape-800 truncate">{track.artist.name}</div>
-            <div className="text-sm font-semibold text-grape-700 truncate">
+            <div className="text-xs font-semibold text-grape-700 truncate sm:text-sm">
               {albumTitle}
               {year ? ` · ${year}` : ''}
             </div>
           </div>
 
           {multi ? (
-            <ul className="shrink min-w-0 max-w-[45%] max-h-[2.75rem] overflow-hidden flex flex-wrap justify-end gap-1">
+            <ul className="shrink min-w-0 max-w-[45%] max-h-[3.5rem] overflow-y-auto flex flex-wrap justify-end gap-1">
               {answers.map((answer) => (
                 <li key={answer.playerId} className="min-w-0">
                   <Chip tone={answer.playerId % 2 === 0 ? 'pink' : 'blue'} className="max-w-full">
@@ -126,13 +125,7 @@ export default function RevealCard({
                     +{result.points}
                   </span>
                 )}
-                {(result.combo >= 2 || result.multiplier > 1) && (
-                  <span className="text-xs font-bold tabular-nums">
-                    {result.combo >= 2 && `🔥 ${result.combo}`}
-                    {result.combo >= 2 && result.multiplier > 1 && ' · '}
-                    {result.multiplier > 1 && `x${result.multiplier}`}
-                  </span>
-                )}
+                {result.combo >= 2 && <span className="text-xs font-bold tabular-nums">🔥 {result.combo}</span>}
               </div>
             )
           )}
@@ -151,32 +144,6 @@ export default function RevealCard({
             <kbd aria-hidden="true" className="px-1.5 rounded-md border-2 border-ink bg-white text-ink max-sm:hidden">
               ↵
             </kbd>
-          )}
-          {onTrackVote && (
-            <span className="flex shrink-0 gap-1">
-              <button
-                type="button"
-                aria-label={t('gameLike')}
-                aria-pressed={trackVote === 'like'}
-                onClick={() => onTrackVote('like')}
-                className={`h-7 min-w-7 rounded-full border-2 border-ink px-1.5 text-sm leading-none ${
-                  trackVote === 'like' ? 'bg-candy-green' : 'bg-white'
-                }`}
-              >
-                <span aria-hidden="true">👍</span>
-              </button>
-              <button
-                type="button"
-                aria-label={t('gameDislike')}
-                aria-pressed={trackVote === 'dislike'}
-                onClick={() => onTrackVote('dislike')}
-                className={`h-7 min-w-7 rounded-full border-2 border-ink px-1.5 text-sm leading-none ${
-                  trackVote === 'dislike' ? 'bg-candy-red text-white' : 'bg-white'
-                }`}
-              >
-                <span aria-hidden="true">👎</span>
-              </button>
-            </span>
           )}
         </div>
       </Card>

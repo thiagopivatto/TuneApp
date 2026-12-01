@@ -31,6 +31,8 @@ import {
   finalizeOnlineMatch,
   joinRoom,
   leaveQueue,
+  leaveRoom,
+  parseRoomSettings,
   setPlayerReady,
   pickWinningTheme,
   seedOnlineMatchRounds,
@@ -60,6 +62,7 @@ function makeMatch(overrides: Partial<OnlineMatch> = {}): OnlineMatch {
     selectedSource: null,
     currentRound: 0,
     roundStartedAt: null,
+    settings: {},
     ...overrides,
   };
 }
@@ -205,7 +208,34 @@ describe('createRoom', () => {
       p_max_players: 6,
       p_listed: false,
       p_playlist: 'private',
+      p_is_ranked: false,
+      p_settings: {},
     });
+  });
+
+  it('sala ranqueada envia a fila ranqueada, p_is_ranked e os ajustes da sala', async () => {
+    fake.rpcHandlers.create_private_room = { data: 'RANK1', error: null };
+    await expect(
+      createRoom({ ...params, playlist: 'duel_1v1', isRanked: true, settings: { choices: 5, hideCover: true } })
+    ).resolves.toBe('RANK1');
+    expect(fake.rpc).toHaveBeenCalledWith(
+      'create_private_room',
+      expect.objectContaining({
+        p_playlist: 'duel_1v1',
+        p_is_ranked: true,
+        p_settings: { choices: 5, hideCover: true },
+      })
+    );
+  });
+
+  it('sala ranqueada nao cai na funcao antiga: avisa que o banco precisa da migration', async () => {
+    fake.rpcHandlers.create_private_room = {
+      data: null,
+      error: { message: 'Could not find the function public.create_private_room' },
+    };
+    await expect(createRoom({ ...params, playlist: 'duel_1v1', isRanked: true })).rejects.toThrow(
+      'RANKED_ROOM_UNAVAILABLE'
+    );
   });
 
   it('propaga a mensagem do erro retornado', async () => {
@@ -288,7 +318,16 @@ describe('updateLobbyMatch', () => {
       p_difficulty: 'hard',
       p_questions_count: 10,
       p_source: SOURCE,
+      p_settings: {},
     });
+  });
+
+  it('envia os ajustes da sala quando informados', async () => {
+    await updateLobbyMatch({ ...params, settings: { choices: 3, snippetStart: 'random' } });
+    expect(fake.rpc).toHaveBeenCalledWith(
+      'update_lobby_match',
+      expect.objectContaining({ p_settings: { choices: 3, snippetStart: 'random' } })
+    );
   });
 
   it('nunca escreve direto nas tabelas (so pela funcao que confere o anfitriao)', async () => {
@@ -382,6 +421,7 @@ describe('fetchMatchBundle', () => {
       selectedSource: null,
       currentRound: 0,
       roundStartedAt: null,
+      settings: {},
     });
     expect(bundle.players).toEqual([
       {
@@ -511,6 +551,7 @@ describe('fetchMatchBundle', () => {
       selectedSource: SOURCE,
       currentRound: 3,
       roundStartedAt: '2026-01-01T00:00:00Z',
+      settings: {},
     });
     expect(bundle.players[0]).toEqual({
       actorKey: 'user:1',
@@ -670,10 +711,37 @@ describe('seedOnlineMatchRounds', () => {
     await seedOnlineMatchRounds(makeMatch({ mode: 'artist', difficulty: 'hard', isRanked: true }), SOURCE);
 
     expect(fake.functions.invoke).toHaveBeenCalledWith('match-create', {
-      body: { matchId: 'm1', source: SOURCE, questionsCount: 5, mode: 'artist', limitMs: 10000 },
+      body: {
+        matchId: 'm1',
+        source: SOURCE,
+        questionsCount: 5,
+        mode: 'artist',
+        limitMs: 10000,
+        difficulty: 'hard',
+        choices: 4,
+      },
     });
     expect(music.getTracksForSource).not.toHaveBeenCalled();
     expect(fake.rpc).not.toHaveBeenCalled();
+  });
+
+  it('ranqueada nunca monta as rodadas no cliente: erro da Edge Function aborta', async () => {
+    fake.functions.invoke.mockResolvedValue({ data: null, error: { message: 'edge fora do ar' } });
+    await expect(seedOnlineMatchRounds(makeMatch({ isRanked: true }), SOURCE)).rejects.toThrow('edge fora do ar');
+    expect(music.getTracksForSource).not.toHaveBeenCalled();
+    expect(fake.rpc).not.toHaveBeenCalled();
+
+    fake.functions.invoke.mockResolvedValue({ data: { ok: false, error: 'RANKED_SOURCE' }, error: null });
+    await expect(seedOnlineMatchRounds(makeMatch({ isRanked: true }), SOURCE)).rejects.toThrow('RANKED_SOURCE');
+
+    fake.functions.invoke.mockResolvedValue({ data: null, error: null });
+    await expect(seedOnlineMatchRounds(makeMatch({ isRanked: true }), SOURCE)).rejects.toThrow('RANKED_SEED_FAILED');
+  });
+
+  it('a Edge Function recebe as alternativas pedidas pela sala', async () => {
+    fake.functions.invoke.mockResolvedValue({ data: { ok: true }, error: null });
+    await seedOnlineMatchRounds(makeMatch({ isRanked: true }), SOURCE, undefined, { choices: 5 });
+    expect(fake.functions.invoke.mock.calls[0][1]).toMatchObject({ body: { choices: 5 } });
   });
 
   it('casual e amigos montam as faixas no cliente, mesmo se a Edge Function responderia ok', async () => {
@@ -741,6 +809,7 @@ describe('seedOnlineMatchRounds', () => {
     });
     expect(fake.rpc).toHaveBeenCalledWith('seed_match_rounds', {
       p_match_id: 'm1',
+      p_actor_key: null,
       p_selected_source: { ...SOURCE, name: 'Rotulo Final' },
       p_rounds: [
         {
@@ -882,5 +951,34 @@ describe('finalizeOnlineMatch', () => {
   it('propaga erro do RPC', async () => {
     fake.rpcHandlers.finish_online_match = { data: null, error: { message: 'falhou' } };
     await expect(finalizeOnlineMatch('m1')).rejects.toThrow('falhou');
+  });
+});
+
+/* ------------------------------------------------------------------------ */
+describe('leaveRoom', () => {
+  it('chama leave_room com a partida e o autor', async () => {
+    await leaveRoom('m1', 'user:1');
+    expect(fake.rpc).toHaveBeenCalledWith('leave_room', { p_match_id: 'm1', p_actor_key: 'user:1' });
+  });
+
+  it('sem Supabase configurado nao faz nada', async () => {
+    supabaseHolder.client = null;
+    await expect(leaveRoom('m1', 'user:1')).resolves.toBeUndefined();
+  });
+});
+
+describe('parseRoomSettings', () => {
+  it('descarta valores invalidos e aceita so o esperado', () => {
+    expect(parseRoomSettings(null)).toEqual({});
+    expect(parseRoomSettings('x')).toEqual({});
+    expect(parseRoomSettings({ choices: 4, hideCover: false, snippetStart: 'start', marathonSeconds: 5 })).toEqual({});
+    expect(parseRoomSettings({ choices: 9, snippetStart: 'middle', marathonSeconds: 'abc' })).toEqual({});
+  });
+
+  it('le alternativas, capa, trecho e tempo da maratona', () => {
+    expect(
+      parseRoomSettings({ choices: 5, hideCover: true, snippetStart: 'random', marathonSeconds: 120.4 })
+    ).toEqual({ choices: 5, hideCover: true, snippetStart: 'random', marathonSeconds: 120 });
+    expect(parseRoomSettings({ choices: 3, snippetStart: 'chorus' })).toEqual({ choices: 3, snippetStart: 'chorus' });
   });
 });

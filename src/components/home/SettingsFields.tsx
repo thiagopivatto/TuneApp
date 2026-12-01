@@ -41,7 +41,7 @@ export function PillRow<T extends string | number | boolean>({
               aria-label={option.ariaName}
               onClick={() => onPick(option.value)}
               className={`flex h-8 shrink-0 items-center justify-center rounded-full border-[3px] border-ink px-1 text-center text-[11px] font-bold leading-tight text-ink sm:h-9 sm:text-xs ${
-                stacked ? 'min-w-[2.6rem] flex-1 sm:h-8' : 'w-[4.4rem] sm:w-[5.25rem]'
+                stacked ? 'min-w-[2.6rem] flex-1 sm:h-8' : 'w-[3.8rem] sm:w-[5.25rem]'
               } ${active ? 'bg-candy-yellow' : 'bg-white'}`}
             >
               {option.name}

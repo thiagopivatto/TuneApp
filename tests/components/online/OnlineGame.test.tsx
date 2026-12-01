@@ -693,22 +693,22 @@ describe('OnlineGame - revelacao', () => {
     ]);
   });
 
-  it('pontos flutuantes: so aparecem na revelacao de um acerto, com o multiplicador', () => {
+  it('pontos flutuantes: so aparecem na revelacao de um acerto (sem multiplicador)', () => {
     const g = renderGame({ resultSeq: 4 });
-    expect(captured.floatingPoints).toEqual({ resultId: 4, points: 0, multiplier: 1 });
+    expect(captured.floatingPoints).toEqual({ resultId: 4, points: 0 });
 
     g.update({
       phase: 'reveal',
       reveal: reveal(),
-      lastResult: makeLastResult({ correct: true, points: 150, multiplier: 1.5 }),
+      lastResult: makeLastResult({ correct: true, points: 150, multiplier: 1 }),
     });
-    expect(captured.floatingPoints).toEqual({ resultId: 4, points: 150, multiplier: 1.5 });
+    expect(captured.floatingPoints).toEqual({ resultId: 4, points: 150 });
 
     g.update({ lastResult: makeLastResult({ correct: false, points: 0, multiplier: 1 }) });
     expect(captured.floatingPoints?.points).toBe(0);
 
     g.update({ lastResult: null });
-    expect(captured.floatingPoints).toEqual({ resultId: 4, points: 0, multiplier: 1 });
+    expect(captured.floatingPoints).toEqual({ resultId: 4, points: 0 });
   });
 
   it('toca o som de revelacao 120ms depois de entrar na fase', () => {

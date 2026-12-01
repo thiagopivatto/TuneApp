@@ -159,24 +159,25 @@ describe('AnswerOptions', () => {
   });
 
   describe('revelacao', () => {
-    it('desabilita todas, marca a correta em verde com check e esmaece as demais', () => {
+    it('desabilita todas, destaca a correta com anel duplo, selo de check e pulso, e apaga as demais', () => {
       const { button } = renderOptions({ revealed: true });
       OPTIONS.forEach((option) => expect(button(option)).toBeDisabled());
       expect(button('Bravo')).toHaveTextContent('✓');
-      expect(button('Bravo')).toHaveClass('bg-candy-green', 'ring-4');
-      expect(button('Alpha')).toHaveClass('opacity-40');
+      expect(button('Bravo')).toHaveClass('bg-candy-blue', 'ring-4', 'ring-ink', 'ring-offset-4');
+      expect(button('Bravo').querySelector('[data-testid="correct-pulse"]')).toBeInTheDocument();
+      expect(button('Alpha')).toHaveClass('opacity-60', 'bg-grape-100');
       expect(button('Alpha')).not.toHaveTextContent('✓');
       expect(button('Alpha')).not.toHaveTextContent('✗');
     });
 
-    it('marca o palpite errado com X em vermelho', () => {
+    it('marca o palpite errado com X, tracejado e riscado (sem depender de cor)', () => {
       const { button } = renderOptions({
         revealed: true,
         picks: [{ playerId: 0, answer: 'Charlie' }],
       });
       expect(button('Charlie')).toHaveTextContent('✗');
-      expect(button('Charlie')).toHaveClass('bg-candy-red');
-      expect(button('Alpha')).toHaveClass('opacity-40');
+      expect(button('Charlie')).toHaveClass('bg-white', 'border-dashed', 'line-through');
+      expect(button('Alpha')).toHaveClass('opacity-60');
     });
 
     it('palpite correto nao recebe marca de erro', () => {

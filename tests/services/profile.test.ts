@@ -31,6 +31,7 @@ import {
   respondToFriendRequest,
   saveCloudMusicTaste,
   saveLocalTaste,
+  searchProfiles,
   sendFriendRequest,
   updateCloudProfile,
 } from '../../src/services/profile';
@@ -932,5 +933,56 @@ describe('respondToFriendRequest', () => {
     const [call] = fake.callsFor('friendships');
     expect(call.ops.map((o) => o.method)).toEqual(['delete', 'eq']);
     expect(fake.opArgs(call, 'eq')).toEqual(['id', 'f1']);
+  });
+});
+
+describe('searchProfiles', () => {
+  it('sem supabase devolve lista vazia', async () => {
+    useNoSupabase();
+    await expect(searchProfiles('u1', 'ana')).resolves.toEqual([]);
+  });
+
+  it.each(['', 'a', ' @a ', '%_'])('texto curto ou so de curingas (%j) nao consulta o servidor', async (q) => {
+    await expect(searchProfiles('u1', q)).resolves.toEqual([]);
+    expect(fake.client.from).not.toHaveBeenCalled();
+  });
+
+  it('busca por nome ou usuario, exclui voce e limita a 8', async () => {
+    fake.enqueue('profiles', {
+      data: [
+        { id: 'p2', username: 'ana', display_name: 'Ana Maria', avatar_url: '🦊' },
+        { id: 'p3', username: null, display_name: null, avatar_url: null },
+      ],
+    });
+    const hits = await searchProfiles('u1', ' @Ana ');
+    const [call] = fake.callsFor('profiles');
+    expect(fake.opArgs(call, 'or')).toEqual(['username.ilike.%Ana%,display_name.ilike.%Ana%']);
+    expect(fake.opArgs(call, 'neq')).toEqual(['id', 'u1']);
+    expect(fake.opArgs(call, 'limit')).toEqual([8]);
+    expect(hits).toEqual([
+      { id: 'p2', username: 'ana', displayName: 'Ana Maria', avatarUrl: '🦊' },
+      { id: 'p3', username: '', displayName: 'Player', avatarUrl: '🎧' },
+    ]);
+  });
+
+  it('usa o apelido como nome quando falta o nome de exibicao', async () => {
+    fake.enqueue('profiles', { data: [{ id: 'p4', username: 'zed', display_name: null, avatar_url: '🎧' }] });
+    const [hit] = await searchProfiles('u1', 'zed');
+    expect(hit.displayName).toBe('zed');
+  });
+
+  it('remove caracteres que alterariam o filtro (virgula, parenteses, aspas) e corta em 30', async () => {
+    fake.enqueue('profiles', { data: [] });
+    await searchProfiles('u1', `a,b(c)*"x'%_${'z'.repeat(40)}`);
+    const [call] = fake.callsFor('profiles');
+    const filter = fake.opArgs(call, 'or')?.[0] as string;
+    const term = filter.split(',')[0].replace('username.ilike.%', '').replace(/%$/, '');
+    expect(term).toHaveLength(30);
+    expect(term).not.toMatch(/[,()*"'%_]/);
+  });
+
+  it('resposta que nao e lista vira vazia', async () => {
+    fake.enqueue('profiles', { data: null });
+    await expect(searchProfiles('u1', 'ana')).resolves.toEqual([]);
   });
 });

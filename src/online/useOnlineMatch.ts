@@ -3,7 +3,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import { audioEngine } from '../audio/audioEngine';
 import { tracksToWarm } from '../audio/liteMode';
-import { Question, TrackDetails } from '../types/game';
+import { Question, SnippetStart, TrackDetails } from '../types/game';
 import {
   OnlineMatch,
   OnlineMatchPlayer,
@@ -22,7 +22,7 @@ import {
 import { GameSummary } from '../game/summary';
 import { LastResult, PlayerState, RoundAnswer, RoundRecord } from '../game/gameReducer';
 import { reactionFor } from '../game/scoring';
-import { COUNTDOWN_STEP_MS, REVEAL_MS } from '../game/rules';
+import { COUNTDOWN_STEP_MS, MARATHON_MS, REVEAL_MS, snippetOffsetSeconds } from '../game/rules';
 import { useAuth } from '../context/AuthContext';
 
 export type OnlinePhase = 'loading' | 'countdown' | 'question' | 'reveal' | 'finished';
@@ -61,6 +61,11 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
   const marathonModeRef = useRef(false);
   const [marathonSongLimit, setMarathonSongLimit] = useState<number | null>(null);
   marathonModeRef.current = match?.mode === 'marathon';
+  // Ajustes da sala (mesmos do solo): tempo total da maratona e onde a prévia começa a tocar.
+  const marathonMsRef = useRef(MARATHON_MS);
+  marathonMsRef.current = (match?.settings?.marathonSeconds ?? MARATHON_MS / 1000) * 1000;
+  const snippetStartRef = useRef<SnippetStart | undefined>(undefined);
+  snippetStartRef.current = match?.settings?.snippetStart;
 
   const currentRound = rounds[roundIndex] ?? null;
   const limitMs =
@@ -242,7 +247,7 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
       marathonStartRef.current = performance.now();
     }
     const songLimit = marathonModeRef.current
-      ? Math.max(0, 90_000 - (performance.now() - (marathonStartRef.current ?? performance.now())))
+      ? Math.max(0, marathonMsRef.current - (performance.now() - (marathonStartRef.current ?? performance.now())))
       : currentRound.limitMs;
     if (marathonModeRef.current) setMarathonSongLimit(songLimit);
 
@@ -282,6 +287,14 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
         currentAudio = audio;
         audio.addEventListener('waiting', onWaiting);
         audio.addEventListener('playing', onPlaying);
+        const start = snippetStartRef.current;
+        if (start && start !== 'start') {
+          try {
+            audio.currentTime = snippetOffsetSeconds(start, audio.duration, currentRound.limitMs);
+          } catch {
+            // Sem seek disponível: a prévia toca desde o início.
+          }
+        }
         await audioEngine.play(audio);
         if (cancelled) return;
         setAudioStatus('running');
@@ -385,11 +398,24 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
         audioEngine.stopAll();
 
         void (async () => {
-          const finalPlayers = await finalizeOnlineMatch(matchId);
+          // Se a partida já foi reaberta (revanche) ou a rede falhou, o resumo usa os jogadores que já temos.
+          const finalPlayers = await finalizeOnlineMatch(matchId).catch(() => [] as OnlineMatchPlayer[]);
           await auth.refreshProfile();
           auth.setPresenceActivity('online');
 
           const effectivePlayers = finalPlayers.length > 0 ? finalPlayers : players;
+          // Durante a partida o indice do jogador segue a ordem de entrada; no fim a lista vem por colocacao.
+          // Refaz o indice de cada resposta pelo actorKey para nao trocar quem acertou com quem errou.
+          const finalHistory = historyRef.current.map((entry) => ({
+            ...entry,
+            answers: entry.answers
+              .map((answer) => {
+                const actorKey = players[answer.playerId]?.actorKey;
+                const finalIdx = effectivePlayers.findIndex((p) => p.actorKey === actorKey);
+                return finalIdx >= 0 ? { ...answer, playerId: finalIdx } : answer;
+              })
+              .sort((a, b) => a.playerId - b.playerId),
+          }));
           const playerStates: PlayerState[] = effectivePlayers.map((p, idx) => ({
             id: idx,
             name: p.displayName,
@@ -424,11 +450,11 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
                 multiplayer: 'duel',
                 playerNames: effectivePlayers.map((p) => p.displayName),
               },
-              questions: historyRef.current.map((h) => h.question),
+              questions: finalHistory.map((h) => h.question),
               spares: [],
             },
             players: playerStates,
-            history: historyRef.current,
+            history: finalHistory,
             perfect: false,
             perfectBonus: 0,
             winnerId: effectivePlayers.findIndex((p) => p.placement === 1),
@@ -462,7 +488,7 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
     const clockOver =
       match?.mode === 'marathon' &&
       marathonStartRef.current !== null &&
-      performance.now() - marathonStartRef.current >= 90_000;
+      performance.now() - marathonStartRef.current >= marathonMsRef.current;
     const nextIdx = clockOver ? rounds.length : roundIndex + 1;
     if (nextIdx < rounds.length) {
       await advanceOnlineMatchRound(matchId, nextIdx);

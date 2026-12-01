@@ -453,6 +453,8 @@ describe('App: online (fila, sala, lobby)', () => {
       playlist: 'private',
       maxPlayers: undefined,
       listed: undefined,
+      isRanked: false,
+      settings: undefined,
     });
     expect(appProbe.props.OnlineLobby).toMatchObject({
       mode: 'room',
@@ -469,6 +471,39 @@ describe('App: online (fila, sala, lobby)', () => {
     render(<App />);
     await call('Home', 'onOnlineStart', { ...CREATE_REQ, regions: [] });
     expect(m.createRoom).toHaveBeenCalledWith(expect.objectContaining({ region: 'ASIA' }));
+  });
+
+  it('criar sala ranqueada usa a fila ranqueada escolhida, marca isRanked e leva os ajustes', async () => {
+    setAuth({ actorKey: 'user:u1' });
+    render(<App />);
+    await call('Home', 'onOnlineStart', {
+      ...CREATE_REQ,
+      playlist: 'doubles_2v2',
+      ranked: true,
+      settings: { choices: 5 },
+    });
+    expect(m.createRoom).toHaveBeenCalledWith(
+      expect.objectContaining({ playlist: 'doubles_2v2', isRanked: true, settings: { choices: 5 } })
+    );
+    expect(appProbe.props.OnlineLobby).toMatchObject({ mode: 'room', queuePlaylist: 'doubles_2v2' });
+  });
+
+  it('sala ranqueada com fila invalida cai em sala de amigos (nunca ranqueada em silencio)', async () => {
+    setAuth();
+    render(<App />);
+    await call('Home', 'onOnlineStart', { ...CREATE_REQ, playlist: 'casual', ranked: true });
+    expect(m.createRoom).toHaveBeenCalledWith(expect.objectContaining({ playlist: 'casual', isRanked: true }));
+  });
+
+  it('erros da sala ranqueada mostram mensagens especificas', async () => {
+    setAuth();
+    m.createRoom.mockRejectedValueOnce(new Error('AUTH_REQUIRED_FOR_RANKED'));
+    render(<App />);
+    await call('Home', 'onOnlineStart', { ...CREATE_REQ, playlist: 'duel_1v1', ranked: true });
+    expect(screen.getByRole('alert')).toHaveTextContent(T.rankedLockedGuestTitle);
+    m.createRoom.mockRejectedValueOnce(new Error('RANKED_ROOM_UNAVAILABLE'));
+    await call('Home', 'onOnlineStart', { ...CREATE_REQ, playlist: 'duel_1v1', ranked: true });
+    expect(screen.getByRole('alert')).toHaveTextContent(T.rankedRoomUnavailable);
   });
 
   it('entrar em sala chama joinRoom e abre o lobby sem fonte preferida', async () => {

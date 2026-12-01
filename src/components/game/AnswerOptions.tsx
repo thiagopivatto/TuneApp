@@ -80,10 +80,13 @@ export default function AnswerOptions({
         // Quantidade ímpar (3 ou 5): a última alternativa ocupa a linha inteira.
         const lastOdd = options.length % 2 === 1 && index === options.length - 1;
 
+        // As alternativas já são vermelhas, azuis, amarelas e verdes: o resultado não pode depender de cor.
+        // Certa = cor viva + anel duplo + selo ✓ + pulso. Errada escolhida = branca, tracejada e riscada + selo ✗.
+        // As demais ficam apagadas e cinzas.
         let style = slot.color;
-        if (isCorrect) style = 'bg-candy-green text-ink ring-4 ring-white';
-        else if (wrongPick) style = 'bg-candy-red text-white';
-        else if (revealed) style = `${slot.color} opacity-40`;
+        if (isCorrect) style = `${slot.color} z-10 ring-4 ring-ink ring-offset-4 ring-offset-white`;
+        else if (wrongPick) style = 'bg-white text-ink border-dashed line-through opacity-90';
+        else if (revealed) style = 'bg-grape-100 text-ink/50 opacity-60';
         else if (isEliminated) style = `${slot.color} opacity-30 line-through`;
         else if (optionPicks.length > 0 || hot === option) style = `${slot.color} ring-4 ring-white`;
 
@@ -112,7 +115,19 @@ export default function AnswerOptions({
               enabled:hover:brightness-105
               disabled:cursor-not-allowed ${style}`}
           >
-            <span aria-hidden="true" className="shrink-0 text-lg leading-none">
+            {isCorrect && (
+              <span
+                aria-hidden="true"
+                data-testid="correct-pulse"
+                className="pointer-events-none absolute inset-0 rounded-2xl ring-4 ring-white motion-safe:animate-pulse"
+              />
+            )}
+            <span
+              aria-hidden="true"
+              className={`flex shrink-0 items-center justify-center leading-none ${
+                isCorrect || wrongPick ? 'h-7 w-7 rounded-full bg-ink text-base font-bold text-white' : 'text-lg'
+              }`}
+            >
               {isCorrect ? '✓' : wrongPick ? '✗' : slot.shape}
             </span>
             <span className="flex-1 min-w-0 text-[clamp(0.8rem,2vh,1.05rem)] line-clamp-2 max-sm:line-clamp-3 break-words">{option}</span>

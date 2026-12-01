@@ -240,12 +240,12 @@ describe('ANSWER - pontuacao e estatisticas', () => {
     expect(next.answers[0].points).toBe(450);
   });
 
-  it('aplica multiplicador de combo nas respostas seguintes', () => {
+  it('a sequencia sobe a estatistica, mas nao multiplica os pontos', () => {
     let state = withPlayer(started(solo()), 0, { combo: 1, bestCombo: 1, correct: 1, answered: 1 });
     state = gameReducer(state, answer());
     expect(state.players[0].combo).toBe(2);
-    expect(state.answers[0].multiplier).toBe(1.5);
-    expect(state.answers[0].points).toBe(450);
+    expect(state.answers[0].multiplier).toBe(1);
+    expect(state.answers[0].points).toBe(300);
     expect(state.players[0].bestCombo).toBe(2);
   });
 
@@ -253,7 +253,8 @@ describe('ANSWER - pontuacao e estatisticas', () => {
     const state = withPlayer(started(solo()), 0, { combo: 5, bestCombo: 5 });
     const next = gameReducer(state, answer());
     expect(next.lastResult?.reaction).toBe('reactAmazing');
-    expect(next.lastResult?.multiplier).toBe(5);
+    expect(next.lastResult?.multiplier).toBe(1);
+    expect(next.lastResult?.points).toBe(300);
   });
 
   it('bestCombo nao diminui quando o combo e quebrado', () => {

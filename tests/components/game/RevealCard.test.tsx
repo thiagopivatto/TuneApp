@@ -93,19 +93,14 @@ describe('RevealCard - resultado do jogador', () => {
     expect(badge).toHaveClass('bg-candy-orange');
   });
 
-  it('combo e multiplicador aparecem juntos, ou isolados quando so um existe', () => {
-    const first = setup({ result: makeResult({ combo: 3, multiplier: 2 }) });
-    expect(screen.getByText('🔥 3 · x2')).toBeInTheDocument();
+  it('mostra so a sequencia de acertos (sem multiplicador) a partir de 2', () => {
+    const first = setup({ result: makeResult({ combo: 3, multiplier: 1 }) });
+    expect(screen.getByText('🔥 3')).toBeInTheDocument();
     first.unmount();
 
     const second = setup({ result: makeResult({ combo: 2, multiplier: 1 }) });
     expect(screen.getByText('🔥 2')).toBeInTheDocument();
     second.unmount();
-
-    const third = setup({ result: makeResult({ combo: 0, multiplier: 2 }) });
-    expect(screen.getByText('x2')).toBeInTheDocument();
-    expect(screen.queryByText(/🔥/)).not.toBeInTheDocument();
-    third.unmount();
 
     setup({ result: makeResult({ combo: 1, multiplier: 1 }) });
     expect(screen.queryByText(/🔥|^x\d/)).not.toBeInTheDocument();

@@ -240,7 +240,6 @@ export function gameReducer(state: GameState, action: GameAction): GameState {
             mode: state.settings.mode,
             difficulty: state.settings.difficulty,
             stageIndex: action.stageIndex,
-            streak,
             doubled: player.doubleNext,
             attemptsUsed: action.attemptsUsed,
           })

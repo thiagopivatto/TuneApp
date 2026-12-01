@@ -27,6 +27,7 @@ const basePrefs: StoredPrefs = {
   onlineTab: 'ranked',
   casualMaxPlayers: 4,
   rankedMode: 'classic',
+  rankedPlaylist: 'duel_1v1',
   regions: ['SA'],
   mode: 'classic',
   difficulty: 'medium',
@@ -34,6 +35,11 @@ const basePrefs: StoredPrefs = {
   marathonSeconds: 90,
   multiplayer: 'solo',
   names: ['', ''],
+  powerUps: false,
+  hideCover: false,
+  choices: 4,
+  snippetStart: 'chorus',
+  settingsV: 3,
 };
 
 interface Options {
@@ -74,7 +80,7 @@ beforeEach(() => {
 
 describe('OnlineMenu', () => {
   describe('abas', () => {
-    it('abre no ranqueado, so 1v1, com os quatro modos', () => {
+    it('abre no ranqueado, 1v1 selecionado, com os quatro modos e as tres filas', () => {
       setup();
       expect(screen.getByRole('button', { name: pt.onlineTabRanked })).toHaveAttribute('aria-pressed', 'true');
       expect(screen.getByRole('button', { name: rx(pt.mode_classic) })).toHaveAttribute('aria-pressed', 'true');
@@ -82,7 +88,9 @@ describe('OnlineMenu', () => {
       expect(screen.getByRole('button', { name: rx(pt.mode_year) })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: rx(pt.mode_marathon) })).toBeInTheDocument();
       expect(screen.getByText(pt.rankedAlwaysTen)).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: rx(pt.playlist_doubles_2v2) })).toBeNull();
+      expect(screen.getByRole('button', { name: rx(pt.playlist_duel_1v1) })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: rx(pt.playlist_doubles_2v2) })).toHaveAttribute('aria-pressed', 'false');
+      expect(screen.getByRole('button', { name: rx(pt.playlist_arena_ffa) })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: pt.homeCreateRoom })).toBeNull();
     });
 
@@ -146,6 +154,42 @@ describe('OnlineMenu', () => {
       expect(screen.getByText(pt.rankedMarathonNote)).toBeInTheDocument();
       await user.click(queueButton());
       expect(onAction).toHaveBeenCalledWith('queue');
+    });
+
+    it('escolhe a fila ranqueada (1v1, 2v2 ou arena)', async () => {
+      const { user, onPrefsChange } = setup();
+      await user.click(screen.getByRole('button', { name: rx(pt.playlist_doubles_2v2) }));
+      expect(onPrefsChange).toHaveBeenLastCalledWith({ rankedPlaylist: 'doubles_2v2' });
+      await user.click(screen.getByRole('button', { name: rx(pt.playlist_arena_ffa) }));
+      expect(onPrefsChange).toHaveBeenLastCalledWith({ rankedPlaylist: 'arena_ffa' });
+    });
+
+    it('alem de buscar, o jogador cria uma sala ranqueada', async () => {
+      const { user, onAction } = setup();
+      await user.click(screen.getByRole('button', { name: pt.rankedCreateRoomBtn }));
+      expect(onAction).toHaveBeenCalledWith('create_ranked');
+    });
+
+    it('entra numa sala ranqueada pelo codigo, sem sair da aba', async () => {
+      const { user, onRoomCodeChange } = setup({ roomCode: 'AB1' });
+      expect(screen.getByRole('button', { name: pt.joinRoomBtn })).toBeDisabled();
+      await user.type(screen.getByPlaceholderText(pt.enterCodePlaceholder), 'x');
+      expect(onRoomCodeChange).toHaveBeenLastCalledWith('AB1X');
+    });
+
+    it('com codigo valido o Entrar da aba ranqueada dispara join_room', async () => {
+      const { user, onAction } = setup({ roomCode: 'AB1C' });
+      await user.click(screen.getByRole('button', { name: pt.joinRoomBtn }));
+      expect(onAction).toHaveBeenCalledWith('join_room');
+    });
+
+    it('visitante: criar sala ranqueada mostra o cadeado e nao oferece entrar por codigo', async () => {
+      const { user, onAction } = setup({ auth: { isGuest: true, isAuthenticated: false } });
+      const create = screen.getByRole('button', { name: new RegExp(pt.rankedCreateRoomBtn) });
+      expect(create).toHaveTextContent('🔒');
+      expect(screen.queryByPlaceholderText(pt.enterCodePlaceholder)).toBeNull();
+      await user.click(create);
+      expect(onAction).toHaveBeenCalledWith('create_ranked');
     });
 
     it('enquanto carrega o botao mostra o spinner e fica desabilitado', () => {

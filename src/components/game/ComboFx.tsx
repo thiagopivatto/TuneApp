@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { comboMultiplier } from '../../game/scoring';
 import { useLanguage } from '../../context/LanguageContext';
 
 interface Props {
@@ -11,16 +10,16 @@ interface Props {
 }
 
 /**
- * Efeitos do combo: brilho nas bordas da tela (cresce com o multiplicador),
- * chamas subindo da base da capa e banner "COMBO xN!" ao subir de nivel.
+ * Efeitos da sequência de acertos: brilho nas bordas da tela (cresce com a sequência),
+ * chamas subindo da base da capa e banner "COMBO N!". Só visual: não altera a pontuação.
  */
 export function ComboScreenGlow({ streak }: { streak: number }) {
   const reduceMotion = useReducedMotion();
-  const multiplier = comboMultiplier(streak);
   if (streak < 3) return null;
 
-  const spread = Math.min(9, 3 + multiplier * 1.2);
-  const alpha = Math.min(0.6, 0.18 + multiplier * 0.08);
+  const level = Math.min(streak, 6) - 1;
+  const spread = Math.min(9, 3 + level * 1.2);
+  const alpha = Math.min(0.6, 0.18 + level * 0.08);
 
   return (
     <div
@@ -67,7 +66,6 @@ export function ComboFlames({ streak }: { streak: number }) {
 export default function ComboFx({ bannerKey, bannerStreak }: Props) {
   const { t } = useLanguage();
   const reduceMotion = useReducedMotion();
-  const multiplier = comboMultiplier(bannerStreak);
 
   return (
     <AnimatePresence>
@@ -81,7 +79,7 @@ export default function ComboFx({ bannerKey, bannerStreak }: Props) {
           className="pointer-events-none absolute left-1/2 top-[14%] z-30 -translate-x-1/2 text-center"
         >
           <div className="font-display text-[clamp(1.8rem,6vh,3.2rem)] font-bold italic text-candy-yellow text-outline whitespace-nowrap">
-            {t('combo').toUpperCase()} x{multiplier}!
+            {t('combo').toUpperCase()} {bannerStreak}!
           </div>
         </motion.div>
       )}

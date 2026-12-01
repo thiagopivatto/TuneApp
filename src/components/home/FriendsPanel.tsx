@@ -2,7 +2,13 @@ import { FormEvent, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useGameHistory } from '../../hooks/useGameHistory';
-import { fetchFriendsList, respondToFriendRequest, sendFriendRequest } from '../../services/profile';
+import {
+  fetchFriendsList,
+  respondToFriendRequest,
+  searchProfiles,
+  sendFriendRequest,
+  type ProfileHit,
+} from '../../services/profile';
 import {
   CHAT_EMOJIS,
   fetchNotices,
@@ -14,7 +20,10 @@ import {
   type SocialNotice,
 } from '../../services/social';
 import type { FriendEntry, PresenceState } from '../../types/online';
-import { Button } from '../ui';
+import { Button, Modal } from '../ui';
+
+/** Só aparece o filtro de amigos quando a lista já é grande. */
+const FILTER_MIN_FRIENDS = 5;
 
 interface Props {
   onBack: () => void;
@@ -28,7 +37,6 @@ export default function FriendsPanel({ onBack, onJoinRoom }: Props) {
   const history = useGameHistory();
   const [friends, setFriends] = useState<FriendEntry[]>([]);
   const [notices, setNotices] = useState<SocialNotice[]>([]);
-  const [query, setQuery] = useState('');
   const [note, setNote] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [messages, setMessages] = useState<DirectMessage[]>([]);
@@ -53,32 +61,66 @@ export default function FriendsPanel({ onBack, onJoinRoom }: Props) {
     void fetchThread(auth.user.id, openId).then(setMessages);
   }, [auth.user, openId]);
 
-  const add = async (event: FormEvent) => {
-    event.preventDefault();
+  const [addOpen, setAddOpen] = useState(false);
+  const [addQuery, setAddQuery] = useState('');
+  const [hits, setHits] = useState<ProfileHit[]>([]);
+  const [searched, setSearched] = useState(false);
+  const [sentIds, setSentIds] = useState<string[]>([]);
+
+  const closeAdd = () => {
+    setAddOpen(false);
+    setAddQuery('');
+    setHits([]);
+    setSearched(false);
+  };
+
+  // Busca enquanto digita (com uma pequena espera para não chamar o servidor a cada letra).
+  useEffect(() => {
+    if (!addOpen || !auth.user) return;
+    if (addQuery.trim().replace(/^@/, '').length < 2) {
+      setHits([]);
+      setSearched(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void searchProfiles(auth.user!.id, addQuery)
+        .catch(() => [] as ProfileHit[])
+        .then((found) => {
+          if (cancelled) return;
+          setHits(found);
+          setSearched(true);
+        });
+    }, 250);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [addOpen, addQuery, auth.user?.id]);
+
+  const addHit = async (hit: ProfileHit) => {
     if (!auth.user) return;
     try {
-      await sendFriendRequest(auth.user.id, query);
-      setQuery('');
-      setNote(t('socialInvited'));
+      await sendFriendRequest(auth.user.id, hit.username);
+      setSentIds((ids) => [...ids, hit.id]);
       await reload();
     } catch {
       setNote(t('authGenericError'));
     }
   };
-
   const open = friends.find((friend) => friend.profile.id === openId) ?? null;
   const [friendQuery, setFriendQuery] = useState('');
   const accepted = friends.filter((friend) => friend.status === 'accepted');
   const requests = friends.filter((friend) => friend.status === 'pending_incoming');
+  const showFilter = accepted.length > FILTER_MIN_FRIENDS;
   const visibleFriends = accepted.filter((friend) => {
-    const text = friendQuery.trim().toLowerCase();
+    const text = showFilter ? friendQuery.trim().toLowerCase() : '';
     if (!text) return true;
     return (
       friend.profile.displayName.toLowerCase().includes(text) ||
       friend.profile.username.toLowerCase().includes(text)
     );
   });
-  const ranked = [...accepted].sort((a, b) => (b.mmr ?? 0) - (a.mmr ?? 0));
   const clashes = open
     ? history.entries.filter((entry) => entry.opponents.some((name) => name === open.profile.displayName)).slice(0, 5)
     : [];
@@ -102,146 +144,164 @@ export default function FriendsPanel({ onBack, onJoinRoom }: Props) {
     );
   }
 
+  const roomInvites = notices.filter((item) => item.kind === 'room_invite');
+  const inboxCount = requests.length + roomInvites.length;
+
   return (
-    <section className="flex flex-col gap-3 rounded-3xl border-[3px] border-ink bg-white p-3 text-ink">
+    <section className="flex flex-col gap-2 rounded-3xl border-[3px] border-ink bg-white p-3 text-ink">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="font-display text-xl font-bold">{t('socialTitle')}</h2>
-        <Button variant="light" size="sm" onClick={onBack}>
-          {t('socialBack')}
-        </Button>
+        <h2 className="font-display text-xl font-bold">
+          {t('socialTitle')} <span className="text-sm opacity-60">{accepted.length}</span>
+        </h2>
+        <div className="flex items-center gap-2">
+          <Button variant="green" size="sm" onClick={() => setAddOpen(true)}>
+            + {t('addFriendBtn')}
+          </Button>
+          <Button variant="light" size="sm" onClick={onBack}>
+            {t('socialBack')}
+          </Button>
+        </div>
       </div>
+      {note && (
+        <p role="status" className="text-sm font-bold">
+          {note}
+        </p>
+      )}
 
-      <form className="flex gap-2" onSubmit={(event) => void add(event)}>
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t('friendAddPlaceholder')}
-          aria-label={t('friendAddPlaceholder')}
-          className="h-10 min-w-0 flex-1 rounded-2xl border-[3px] border-ink px-3 text-sm font-semibold"
-        />
-        <Button type="submit" variant="green" size="sm">
-          + {t('addFriendBtn')}
-        </Button>
-      </form>
-      {note && <p className="text-sm font-bold">{note}</p>}
-
-      <div>
-        <h3 className="font-display text-lg font-bold">{t('socialRequests')}</h3>
-        {requests.length === 0 ? (
-          <p className="text-sm font-semibold opacity-70">{t('adminEmpty')}</p>
-        ) : (
-          <ul className="mt-1 flex flex-col gap-2">
-            {requests.map((friend) => (
-              <li key={friend.friendshipId} className="flex flex-wrap items-center gap-2 rounded-2xl border-[3px] border-ink p-2">
-                <span className="min-w-0 flex-1 text-sm font-bold">{friend.profile.displayName}</span>
-                <Button size="sm" variant="green" onClick={() => void respondToFriendRequest(friend.friendshipId, true).then(reload)}>
-                  {t('profAccept')}
+      {inboxCount > 0 && (
+        <ul aria-label={`${t('socialRequests')} / ${t('socialNotices')}`} className="flex flex-col gap-1.5">
+          {requests.map((friend) => (
+            <li
+              key={friend.friendshipId}
+              className="flex items-center gap-2 rounded-2xl border-[3px] border-ink bg-grape-50 px-2 py-1"
+            >
+              <span aria-hidden="true">👋</span>
+              <span className="min-w-0 flex-1 truncate text-sm font-bold">{friend.profile.displayName}</span>
+              <Button size="sm" variant="green" onClick={() => void respondToFriendRequest(friend.friendshipId, true).then(reload)}>
+                {t('profAccept')}
+              </Button>
+              <Button size="sm" variant="light" onClick={() => void respondToFriendRequest(friend.friendshipId, false).then(reload)}>
+                {t('profDecline')}
+              </Button>
+            </li>
+          ))}
+          {roomInvites.map((item) => {
+            const code = String(item.payload.roomCode ?? '');
+            const name = String(item.payload.fromName ?? '');
+            return (
+              <li key={item.id} className="flex items-center gap-2 rounded-2xl border-[3px] border-ink bg-candy-yellow px-2 py-1">
+                <span aria-hidden="true">🎮</span>
+                <span className="min-w-0 flex-1 truncate text-sm font-bold">
+                  {name} · {code}
+                </span>
+                <Button
+                  size="sm"
+                  variant="green"
+                  onClick={() => {
+                    void respondNotice(item.id, true);
+                    onJoinRoom(code);
+                  }}
+                >
+                  {t('joinRoomBtn')}
                 </Button>
-                <Button size="sm" variant="light" onClick={() => void respondToFriendRequest(friend.friendshipId, false).then(reload)}>
+                <Button size="sm" variant="light" onClick={() => void respondNotice(item.id, false).then(reload)}>
                   {t('profDecline')}
                 </Button>
               </li>
-            ))}
-          </ul>
-        )}
-      </div>
+            );
+          })}
+        </ul>
+      )}
 
-      <div>
-        <h3 className="font-display text-lg font-bold">{t('socialNotices')}</h3>
-        {notices.filter((item) => item.kind === 'room_invite').length === 0 ? (
-          <p className="text-sm font-semibold opacity-70">{t('adminEmpty')}</p>
-        ) : (
-          notices
-            .filter((item) => item.kind === 'room_invite')
-            .map((item) => {
-              const code = String(item.payload.roomCode ?? '');
-              const name = String(item.payload.fromName ?? '');
-              return (
-                <div key={item.id} className="mt-1 flex flex-wrap items-center gap-2 rounded-2xl border-[3px] border-ink bg-candy-yellow p-2">
-                  <span className="min-w-0 flex-1 text-sm font-bold">
-                    {name} · {code}
-                  </span>
-                  <Button
-                    size="sm"
-                    variant="green"
-                    onClick={() => {
-                      void respondNotice(item.id, true);
-                      onJoinRoom(code);
-                    }}
-                  >
-                    {t('joinRoomBtn')}
-                  </Button>
-                  <Button size="sm" variant="light" onClick={() => void respondNotice(item.id, false).then(reload)}>
-                    {t('profDecline')}
-                  </Button>
-                </div>
-              );
-            })
-        )}
-      </div>
-
-      <label className="flex flex-col gap-1 text-sm font-bold">
-        {t('socialFindFriend')}
+      {showFilter && (
         <input
           value={friendQuery}
           onChange={(event) => setFriendQuery(event.target.value)}
+          placeholder={t('socialFindFriend')}
           aria-label={t('socialFindFriend')}
           className="h-10 rounded-2xl border-[3px] border-ink px-3 text-sm font-semibold"
         />
-      </label>
+      )}
 
-      <ul className="flex flex-col gap-2">
-        {visibleFriends.map((friend) => {
-          const live = auth.onlinePresence[friend.profile.id];
-          const state: PresenceState = live?.status ?? 'offline';
-          const label = state === 'playing' ? t('socialPlaying') : state === 'offline' ? t('socialOffline') : t('socialOnline');
-          return (
-            <li key={friend.friendshipId} className="flex flex-wrap items-center gap-2 rounded-2xl border-[3px] border-ink p-2">
-              <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpenId(friend.profile.id)}>
-                <span className="block font-bold">{friend.profile.displayName}</span>
-                <span className="block text-xs font-semibold opacity-70">
-                  {label}
-                  {live?.roomCode ? ` · ${live.roomCode}` : ''} · {friend.mmr ?? 0} MMR
-                </span>
-              </button>
-              {live?.roomCode && (
-                <Button size="sm" variant="pink" onClick={() => onJoinRoom(live.roomCode!)}>
-                  {t('joinRoomBtn')}
+      {accepted.length === 0 ? (
+        <p className="py-2 text-center text-sm font-semibold opacity-70">{t('friendsEmpty')}</p>
+      ) : (
+        <ul className="flex flex-col gap-1.5">
+          {visibleFriends.map((friend) => {
+            const live = auth.onlinePresence[friend.profile.id];
+            const state: PresenceState = live?.status ?? 'offline';
+            const label = state === 'playing' ? t('socialPlaying') : state === 'offline' ? t('socialOffline') : t('socialOnline');
+            return (
+              <li key={friend.friendshipId} className="flex items-center gap-2 rounded-2xl border-[3px] border-ink px-2 py-1">
+                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpenId(friend.profile.id)}>
+                  <span className="block truncate font-bold">{friend.profile.displayName}</span>
+                  <span className="block truncate text-xs font-semibold opacity-70">
+                    {label}
+                    {live?.roomCode ? ` · ${live.roomCode}` : ''}
+                  </span>
+                </button>
+                {live?.roomCode && (
+                  <Button size="sm" variant="pink" onClick={() => onJoinRoom(live.roomCode!)}>
+                    {t('joinRoomBtn')}
+                  </Button>
+                )}
+                <Button
+                  size="sm"
+                  variant="blue"
+                  onClick={() => {
+                    if (!auth.selfRoom) {
+                      setNote(t('socialNeedRoom'));
+                      return;
+                    }
+                    void auth.sendRoomInvite(friend.profile.id, auth.selfRoom, t('onlineTabFriends'));
+                    setNote(t('socialInvited'));
+                  }}
+                >
+                  {t('socialInvite')}
                 </Button>
-              )}
-              <Button
-                size="sm"
-                variant="blue"
-                onClick={() => {
-                  if (!auth.selfRoom) {
-                    setNote(t('socialNeedRoom'));
-                    return;
-                  }
-                  void auth.sendRoomInvite(friend.profile.id, auth.selfRoom, t('onlineTabFriends'));
-                  setNote(t('socialInvited'));
-                }}
-              >
-                {t('socialInvite')}
-              </Button>
-            </li>
-          );
-        })}
-      </ul>
+              </li>
+            );
+          })}
+        </ul>
+      )}
 
-      <div>
-        <h3 className="font-display text-lg font-bold">{t('socialRank')}</h3>
-        <ol className="mt-1 flex flex-col gap-1">
-          {ranked.map((friend, index) => (
-            <li key={friend.friendshipId} className="flex justify-between text-sm font-bold">
-              <span>
-                {index + 1}. {friend.profile.displayName}
-              </span>
-              <span>{friend.mmr ?? 0} MMR</span>
-            </li>
-          ))}
-        </ol>
-      </div>
-
+      <Modal open={addOpen} onClose={closeAdd} title={t('friendsAddTitle')} closeLabel={t('popupClose')}>
+        <div className="flex flex-col gap-2">
+          <input
+            autoFocus
+            value={addQuery}
+            onChange={(event) => setAddQuery(event.target.value)}
+            placeholder={t('friendsAddHint')}
+            aria-label={t('friendsAddHint')}
+            className="h-11 rounded-2xl border-[3px] border-ink px-3 text-sm font-semibold"
+          />
+          {addQuery.trim().replace(/^@/, '').length < 2 ? (
+            <p className="text-xs font-semibold opacity-70">{t('friendsAddShort')}</p>
+          ) : searched && hits.length === 0 ? (
+            <p className="text-sm font-semibold opacity-70">{t('friendsAddNone')}</p>
+          ) : (
+            <ul className="flex max-h-[40vh] flex-col gap-1.5 overflow-y-auto">
+              {hits.map((hit) => {
+                const sent = sentIds.includes(hit.id);
+                return (
+                  <li key={hit.id} className="flex items-center gap-2 rounded-2xl border-[3px] border-ink px-2 py-1">
+                    <span className="text-xl" aria-hidden="true">
+                      {hit.avatarUrl}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-bold">{hit.displayName}</span>
+                      <span className="block truncate text-xs font-semibold opacity-70">@{hit.username}</span>
+                    </span>
+                    <Button size="sm" variant="green" disabled={sent} onClick={() => void addHit(hit)}>
+                      {sent ? `✓ ${t('friendsAddSent')}` : t('friendsAddAction')}
+                    </Button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      </Modal>
       {open && (
         <div className="flex flex-col gap-2 rounded-2xl border-[3px] border-ink bg-grape-50 p-2">
           <h3 className="font-display text-lg font-bold">

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { GameMode, GameSettings, Source } from './types/game';
-import { OnlineQueueType, RegionId } from './types/online';
+import { OnlineQueueType, RANKED_PLAYLISTS, RankedPlaylist, RegionId } from './types/online';
 import Home, { OnlineLaunchRequest } from './components/Home';
 import Game from './components/Game';
 import GameOver from './components/GameOver';
@@ -45,7 +45,8 @@ type Screen =
 interface ActiveLobbyState {
   mode: 'queue' | 'room';
   matchId: string | null;
-  queuePlaylist: Exclude<OnlineQueueType, 'private'>;
+  /** Fila real da sala (ranqueada, casual ou amigos); na busca em fila nunca é `private`. */
+  queuePlaylist: OnlineQueueType;
   regions: RegionId[];
   preferredSource: Source | null;
   queueMode?: GameMode;
@@ -104,6 +105,13 @@ function AppContent() {
 
       try {
         if (req.kind === 'create_room') {
+          // A fila real da sala: ranqueada usa a fila escolhida; as demais são casual ou amigos.
+          const roomPlaylist =
+            req.ranked && RANKED_PLAYLISTS.includes(req.playlist as RankedPlaylist)
+              ? (req.playlist as RankedPlaylist)
+              : req.playlist === 'casual'
+                ? 'casual'
+                : 'private';
           setScreen('loading');
           const id = await createRoom({
             actorKey: auth.actorKey,
@@ -117,12 +125,14 @@ function AppContent() {
             tasteCandidates,
             maxPlayers: req.maxPlayers,
             listed: req.listed,
-            playlist: req.playlist === 'casual' ? 'casual' : 'private',
+            playlist: roomPlaylist,
+            isRanked: req.ranked === true,
+            settings: req.settings,
           });
           setLobbyState({
             mode: 'room',
             matchId: id,
-            queuePlaylist: 'casual',
+            queuePlaylist: roomPlaylist === 'private' ? 'casual' : roomPlaylist,
             regions: req.regions,
             preferredSource: req.preferredSource,
           });
@@ -143,7 +153,7 @@ function AppContent() {
           setLobbyState({
             mode: 'room',
             matchId: id,
-            queuePlaylist: 'casual',
+            queuePlaylist: req.playlist,
             regions: req.regions,
             preferredSource: null,
           });
@@ -163,7 +173,15 @@ function AppContent() {
       } catch (err) {
         const msg = err instanceof Error ? err.message : '';
         setError(
-          msg.includes('BANNED') ? t('bannedNotice') : msg.includes('ROOM_NOT_FOUND') ? t('roomNotFoundError') : t('startGameError')
+          msg.includes('BANNED')
+            ? t('bannedNotice')
+            : msg.includes('ROOM_NOT_FOUND')
+              ? t('roomNotFoundError')
+              : msg.includes('AUTH_REQUIRED_FOR_RANKED')
+                ? t('rankedLockedGuestTitle')
+                : msg.includes('RANKED_ROOM_UNAVAILABLE')
+                  ? t('rankedRoomUnavailable')
+                  : t('startGameError')
         );
         setScreen('home');
       }
@@ -239,7 +257,7 @@ function AppContent() {
         setLobbyState({
           mode: 'room',
           matchId,
-          queuePlaylist: result?.summary.online?.playlist === 'duel_1v1' ? 'duel_1v1' : 'casual',
+          queuePlaylist: result?.summary.online?.playlist ?? 'casual',
           regions: [auth.region],
           preferredSource: source,
         });
@@ -300,7 +318,7 @@ function AppContent() {
     setLobbyState({
       mode: 'room',
       matchId: match.id,
-      queuePlaylist: match.playlist === 'duel_1v1' ? 'duel_1v1' : 'casual',
+      queuePlaylist: match.playlist as OnlineQueueType,
       regions: [match.region],
       preferredSource: null,
       queueMode: match.mode,

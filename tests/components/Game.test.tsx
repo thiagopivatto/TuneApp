@@ -308,7 +308,7 @@ describe('Game - tela da pergunta (classico)', () => {
     expect(screen.queryByRole('toolbar', { name: 'Power-ups' })).not.toBeInTheDocument();
     expect(screen.getByText('Score')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Quit' })).toBeInTheDocument();
-    expect(screen.getByLabelText('Combo 0, x1')).toBeInTheDocument();
+    expect(screen.getByLabelText('Combo 0')).toBeInTheDocument();
     // Faixa tocando: audio preparado e iniciado do comeco.
     expect(mocks.audio.prepare).toHaveBeenCalledWith('https://cdn.test/preview-1.mp3');
     expect(mocks.audio.play).toHaveBeenCalledWith(audios[0], true);
@@ -411,11 +411,11 @@ describe('Game - tela da pergunta (classico)', () => {
     expect(vibrateMock).toHaveBeenCalledWith([80, 40, 80]);
     expect(screen.getByText('Oops! 😬')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Wrong' })).toHaveTextContent('✗');
-    expect(optionButton('Wrong A1')).toHaveClass('bg-candy-red');
+    expect(optionButton('Wrong A1')).toHaveClass('border-dashed', 'line-through');
     expect(within(optionButton('Wrong A1')).getByText('✗')).toBeInTheDocument();
     expect(within(optionButton('Song 1')).getByText('✓')).toBeInTheDocument();
     // As demais esmaecem.
-    expect(optionButton('Wrong B1')).toHaveClass('opacity-40');
+    expect(optionButton('Wrong B1')).toHaveClass('opacity-60');
   });
 
   it('resposta errada com animacoes ativas tambem funciona (tremor da tela)', async () => {
@@ -666,47 +666,50 @@ describe('Game - combos e efeitos', () => {
     expect(mocks.sound.playComboSound).toHaveBeenCalledWith(100, false, 6);
 
     const summary = onFinish.mock.calls[0][0];
-    expect(summary.history.map((h) => h.answers[0].points)).toEqual([300, 450, 600, 900, 1200, 1500]);
+    // Sem boost por sequencia: cada acerto instantaneo vale o mesmo.
+    expect(summary.history.map((h) => h.answers[0].points)).toEqual([300, 300, 300, 300, 300, 300]);
+    expect(summary.history.every((h) => h.answers[0].multiplier === 1)).toBe(true);
     expect(summary.players[0].bestCombo).toBe(6);
     expect(summary.perfect).toBe(true);
     expect(summary.perfectBonus).toBe(500);
-    expect(summary.players[0].score).toBe(4950 + 500);
+    expect(summary.players[0].score).toBe(1800 + 500);
   });
 
-  it('a faixa de revelacao mostra o combo e o multiplicador', async () => {
+  it('a faixa de revelacao mostra a sequencia, sem multiplicador', async () => {
     renderGame({ questions: questions(4) });
     await startRound();
     await answerAndAdvance('1');
     press('1');
-    expect(screen.getByText('🔥 2 · x1.5')).toBeInTheDocument();
+    expect(screen.getByText('🔥 2')).toBeInTheDocument();
+    expect(screen.queryByText(/x1\.5/)).not.toBeInTheDocument();
   });
 
-  it('banner "COMBO xN!" aparece ao subir de nivel e some na pergunta seguinte', async () => {
+  it('banner "COMBO N!" aparece ao subir de nivel e some na pergunta seguinte', async () => {
     renderGame({ questions: questions(3) });
     await startRound();
     press('1');
-    expect(screen.queryByText(/COMBO x/)).not.toBeInTheDocument(); // combo 1 nao sobe de nivel
+    expect(screen.queryByText(/COMBO \d/)).not.toBeInTheDocument(); // combo 1 nao sobe de nivel
     await advance(REVEAL_MS);
     await settle();
     press('1');
-    expect(screen.getByText('COMBO x1.5!')).toBeInTheDocument();
+    expect(screen.getByText('COMBO 2!')).toBeInTheDocument();
     await advance(REVEAL_MS);
     await settle();
-    expect(screen.queryByText(/COMBO x/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/COMBO \d/)).not.toBeInTheDocument();
   });
 
   it('o selo de combo, o brilho da tela e as chamas refletem a sequencia atual', async () => {
     setReducedMotion(false);
     const { container } = renderGame({ questions: questions(4) });
     await startRound();
-    expect(screen.getByLabelText('Combo 0, x1')).toBeInTheDocument();
+    expect(screen.getByLabelText('Combo 0')).toBeInTheDocument();
     await answerAndAdvance('1');
     await answerAndAdvance('1');
-    expect(screen.getByLabelText('Combo 2, x1.5')).toBeInTheDocument();
+    expect(screen.getByLabelText('Combo 2')).toBeInTheDocument();
     expect(container.querySelector('.edge-glow')).toBeNull(); // brilho so a partir de 3
     expect(container.querySelector('.flame')).toBeNull();
     await answerAndAdvance('1');
-    expect(screen.getByLabelText('Combo 3, x2')).toBeInTheDocument();
+    expect(screen.getByLabelText('Combo 3')).toBeInTheDocument();
     expect(container.querySelector('.edge-glow')).not.toBeNull();
     // As chamas ficam sobre a capa.
     expect(container.querySelectorAll('.flame').length).toBeGreaterThan(0);
@@ -717,7 +720,7 @@ describe('Game - combos e efeitos', () => {
     await startRound();
     await answerAndAdvance('1');
     await answerAndAdvance('2'); // errada
-    expect(screen.getByLabelText('Combo 0, x1')).toBeInTheDocument();
+    expect(screen.getByLabelText('Combo 0')).toBeInTheDocument();
   });
 
   it('placar animado sobe ate a pontuacao (sem reduced motion)', async () => {
@@ -754,20 +757,21 @@ describe('Game - combos e efeitos', () => {
     expect(container.querySelector('.vignette-danger')).toBeNull();
   });
 
-  it('flash verde/vermelho do resultado acompanha o acerto/erro', async () => {
+  it('clarao neutro do resultado: claro no acerto e escuro no erro (nunca verde/vermelho)', async () => {
     const flash = (container: HTMLElement, color: string) =>
       container.querySelector(`.pointer-events-none.fixed.inset-0.z-20.${color}`);
     const { container, unmount } = renderGame();
     await startRound();
-    expect(flash(container, 'bg-candy-green')).toBeNull();
+    expect(flash(container, 'bg-white')).toBeNull();
     press('1');
-    expect(flash(container, 'bg-candy-green')).not.toBeNull();
-    expect(flash(container, 'bg-candy-red')).toBeNull();
+    expect(flash(container, 'bg-white')).not.toBeNull();
+    expect(flash(container, 'bg-ink')).toBeNull();
     unmount();
     const second = renderGame();
     await startRound();
     press('2');
-    expect(flash(second.container, 'bg-candy-red')).not.toBeNull();
+    expect(flash(second.container, 'bg-ink')).not.toBeNull();
+    expect(flash(second.container, 'bg-candy-red')).toBeNull();
   });
 });
 

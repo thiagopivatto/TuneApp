@@ -738,7 +738,7 @@ describe('AuthProvider configurado: cadastro, login e OAuth', () => {
   it('signInPassword resolve o apelido e nao devolve o e-mail para a tela', async () => {
     configure(null);
     const { result } = await mountLoaded();
-    fake.client.rpc.mockResolvedValue({ data: 'secreto@mail.com', error: null });
+    fake.client.rpc.mockResolvedValue({ data: 'secreto@mail.com', error: null } as never);
     act(() => result.current.openAuthModal('signin'));
     await act(async () => result.current.signInPassword({ login: '@Pivatto', password: 'segredo' }));
     expect(fake.client.rpc).toHaveBeenCalledWith('email_for_username', { p_username: 'Pivatto' });

@@ -1,16 +1,14 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { comboMultiplier } from '../../game/scoring';
 import { useLanguage } from '../../context/LanguageContext';
 
 interface Props {
   streak: number;
 }
 
-/** Pilula compacta de combo: icone, sequencia e multiplicador (laranja quando "quente"). */
+/** Pilula compacta da sequência de acertos (laranja quando "quente"). Só estatística: não multiplica pontos. */
 export default function ComboBadge({ streak }: Props) {
   const { t } = useLanguage();
   const reduceMotion = useReducedMotion();
-  const multiplier = comboMultiplier(streak);
   const hot = streak >= 2;
 
   return (
@@ -19,7 +17,7 @@ export default function ComboBadge({ streak }: Props) {
         hot ? 'bg-candy-orange' : 'bg-white'
       }`}
       role="img"
-      aria-label={`${t('combo')} ${streak}, x${multiplier}`}
+      aria-label={`${t('combo')} ${streak}`}
     >
       <motion.span
         key={streak}
@@ -31,9 +29,6 @@ export default function ComboBadge({ streak }: Props) {
         {hot ? '🔥' : '✦'}
       </motion.span>
       <span aria-hidden="true">{streak}</span>
-      <span aria-hidden="true" className={`px-1.5 rounded-full text-xs ${hot ? 'bg-candy-yellow' : 'bg-grape-100'}`}>
-        x{multiplier}
-      </span>
     </div>
   );
 }

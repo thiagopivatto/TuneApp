@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { GameMode } from '../../types/game';
-import { RankedPlaylist } from '../../types/online';
+import { RANKED_PLAYLISTS, RankedPlaylist } from '../../types/online';
 import { familyLabelKey, formatRankFullName } from '../../game/mmr';
 import { OpenRoom, listOpenRooms } from '../../online/matchmaking';
 import { useAuth } from '../../context/AuthContext';
@@ -14,7 +14,7 @@ import { OnlineTab, RankedMode, StoredPrefs } from './prefs';
 import FriendsPanel from './FriendsPanel';
 import { playUiClick } from '../../utils/uiSound';
 
-export type OnlineAction = 'queue' | 'create_room' | 'create_casual' | 'join_room';
+export type OnlineAction = 'queue' | 'create_room' | 'create_casual' | 'create_ranked' | 'join_room';
 
 const RANKED_MODES: RankedMode[] = ['classic', 'artist', 'year', 'marathon'];
 
@@ -85,7 +85,7 @@ export default function OnlineMenu({
   }, [tab, refreshRooms]);
 
   const setTab = (onlineTab: OnlineTab) => onPrefsChange({ onlineTab });
-  const rankedPlaylist: RankedPlaylist = 'duel_1v1';
+  const rankedPlaylist: RankedPlaylist = prefs.rankedPlaylist;
   const rating = auth.ratings[rankedPlaylist];
   const lockedForGuest = tab === 'ranked' && auth.isGuest;
 
@@ -189,6 +189,26 @@ export default function OnlineMenu({
               onChange={(mode: GameMode) => onPrefsChange({ rankedMode: mode as RankedMode })}
             />
             )}
+            {!lockedForGuest && (
+              <div role="group" aria-label={t('rankedPlaylistLabel')} className="grid grid-cols-3 gap-1.5">
+                {RANKED_PLAYLISTS.map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={rankedPlaylist === id}
+                    onClick={() => {
+                      playUiClick();
+                      onPrefsChange({ rankedPlaylist: id });
+                    }}
+                    className={`min-h-9 rounded-xl border-[3px] border-ink px-1 text-xs font-bold leading-tight ${
+                      rankedPlaylist === id ? 'bg-candy-yellow text-ink' : 'bg-white/80 text-ink'
+                    }`}
+                  >
+                    {t(`playlist_${id}` as TranslationKey)}
+                  </button>
+                ))}
+              </div>
+            )}
             <p className="text-sm font-semibold leading-snug text-white/90">{t('rankedAlwaysTen')}</p>
             {prefs.rankedMode === 'marathon' && (
               <p className="text-sm font-semibold leading-snug text-white/90">{t('rankedMarathonNote')}</p>
@@ -231,10 +251,35 @@ export default function OnlineMenu({
       </div>
 
       {tab === 'ranked' && (
-        <div className="shrink-0 px-3 pb-3 pt-1 sm:px-5">
-          <Button variant="primary" size={embedded ? 'md' : 'lg'} block disabled={isLoading} onClick={() => onAction('queue')}>
-            {queueLabel}
-          </Button>
+        <div className="flex shrink-0 flex-col gap-1.5 px-3 pb-3 pt-1 sm:px-5">
+          <div className="grid grid-cols-2 gap-1.5">
+            <Button variant="primary" size="md" block disabled={isLoading} onClick={() => onAction('queue')}>
+              {queueLabel}
+            </Button>
+            <Button variant="light" size="md" block disabled={isLoading} onClick={() => onAction('create_ranked')}>
+              {lockedForGuest ? `🔒 ${t('rankedCreateRoomBtn')}` : t('rankedCreateRoomBtn')}
+            </Button>
+          </div>
+          {!lockedForGuest && (
+            <div className="flex gap-1.5">
+              <input
+                value={roomCode}
+                maxLength={8}
+                placeholder={t('enterCodePlaceholder')}
+                aria-label={t('enterCodePlaceholder')}
+                onChange={(event) => onRoomCodeChange(event.target.value.toUpperCase())}
+                className={`h-10 min-w-0 flex-1 text-center text-sm uppercase tracking-widest ${INPUT_CLASS}`}
+              />
+              <Button
+                variant="green"
+                size="md"
+                disabled={isLoading || roomCode.trim().length < 4}
+                onClick={() => onAction('join_room')}
+              >
+                {t('joinRoomBtn')}
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>

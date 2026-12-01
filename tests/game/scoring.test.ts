@@ -1,9 +1,7 @@
 import {
-  COMBO_MULTIPLIERS,
   MAX_COMBO_STREAK,
   PERFECT_BONUS,
   ScoreInput,
-  comboMultiplier,
   levelFromScore,
   reactionFor,
   scoreAnswer,
@@ -15,36 +13,14 @@ const base: ScoreInput = {
   mode: 'classic',
   difficulty: 'medium',
   stageIndex: 0,
-  streak: 1,
   doubled: false,
   attemptsUsed: 0,
 };
 
 describe('constantes de pontuacao', () => {
-  it('mantem a tabela de combo e o bonus perfeito', () => {
-    expect(COMBO_MULTIPLIERS).toEqual([1, 1, 1.5, 2, 3, 4, 5]);
+  it('mantem a sequencia maxima e o bonus perfeito (sem tabela de combo)', () => {
     expect(MAX_COMBO_STREAK).toBe(6);
     expect(PERFECT_BONUS).toBe(500);
-  });
-});
-
-describe('comboMultiplier', () => {
-  it.each([
-    [0, 1],
-    [1, 1],
-    [2, 1.5],
-    [3, 2],
-    [4, 3],
-    [5, 4],
-    [6, 5],
-  ])('sequencia %i => multiplicador %f', (streak, expected) => {
-    expect(comboMultiplier(streak)).toBe(expected);
-  });
-
-  it('limita sequencias acima do maximo e negativas', () => {
-    expect(comboMultiplier(7)).toBe(5);
-    expect(comboMultiplier(1000)).toBe(5);
-    expect(comboMultiplier(-3)).toBe(1);
   });
 });
 
@@ -100,9 +76,10 @@ describe('scoreAnswer', () => {
     expect(scoreAnswer({ ...base, mode: 'complete', attemptsUsed: 50 }).points).toBe(113);
   });
 
-  it('aplica o multiplicador de combo e o devolve no resultado', () => {
-    expect(scoreAnswer({ ...base, streak: 2 })).toEqual({ points: 450, multiplier: 1.5 });
-    expect(scoreAnswer({ ...base, streak: 6 })).toEqual({ points: 1500, multiplier: 5 });
+  it('nao ha multiplicador de combo: so tempo, dificuldade e modo contam (multiplier fixo em 1)', () => {
+    const input = { ...base, streak: 6 } as ScoreInput;
+    expect(scoreAnswer(input)).toEqual({ points: 300, multiplier: 1 });
+    expect(scoreAnswer(base)).toEqual(scoreAnswer(input));
   });
 
   it('dobra os pontos quando o power-up double esta ativo', () => {
@@ -116,12 +93,11 @@ describe('scoreAnswer', () => {
       mode: 'complete',
       difficulty: 'hard',
       stageIndex: 0,
-      streak: 3,
       doubled: true,
       attemptsUsed: 1,
     });
-    // 300 * 1.5 * 1.4 * 0.75 * 2 * 2
-    expect(result).toEqual({ points: 1890, multiplier: 2 });
+    // 300 * 1.5 * 1.4 * 0.75 * 2
+    expect(result).toEqual({ points: 945, multiplier: 1 });
   });
 });
 

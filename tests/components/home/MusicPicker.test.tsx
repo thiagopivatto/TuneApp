@@ -27,10 +27,10 @@ const basePrefs: StoredPrefs = {
   names: ['', ''],
   powerUps: false,
   hideCover: false,
-  allowSkip: false,
   choices: 4,
   snippetStart: 'start',
-  order: 'shuffle',
+  rankedPlaylist: 'duel_1v1',
+  settingsV: 3,
 };
 
 interface Options {

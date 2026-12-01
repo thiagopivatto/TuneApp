@@ -9,6 +9,7 @@ import LoadingSpinner from '../LoadingSpinner';
 import { EmptyState, ScreenHeader, StatTile } from '../ui';
 import { formatDuration } from './chartMath';
 import DayBarsChart from './DayBarsChart';
+import FriendsRankSection from './FriendsRankSection';
 import PercentBars, { type PercentBarItem } from './PercentBars';
 import RankList, { type RankListItem } from './RankList';
 import ScoreTrendChart from './ScoreTrendChart';
@@ -239,7 +240,10 @@ export default function StatsScreen({ onBack, initialEntryId = null, closeDetail
     <div className="h-full flex flex-col">
       {header}
       <div className="scroll-y flex-1 min-h-0 px-3 sm:px-5 pb-4">
-        <div className="w-full max-w-[64rem] mx-auto">{body}</div>
+        <div className="mx-auto flex w-full max-w-[64rem] flex-col gap-4">
+          {body}
+          <FriendsRankSection />
+        </div>
       </div>
     </div>
   );

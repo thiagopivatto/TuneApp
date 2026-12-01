@@ -23,8 +23,18 @@ import { recordGame, loadProgress } from '../../src/storage/progress';
 import { ACHIEVEMENTS } from '../../src/game/achievements';
 import type { AchievementDef } from '../../src/game/achievements';
 import { playFinishSound } from '../../src/utils/sound';
+import { renderShareImage, shareOrSaveImage } from '../../src/game/shareImage';
+import { relatedArtists } from '../../src/services/music';
+import type { Source } from '../../src/types/game';
 
 vi.mock('../../src/utils/sound', () => ({ playFinishSound: vi.fn() }));
+vi.mock('../../src/services/music', () => ({ relatedArtists: vi.fn(async () => []) }));
+
+// O desenho em canvas e o compartilhar do navegador sao testados em tests/game/shareImage.test.ts.
+vi.mock('../../src/game/shareImage', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/game/shareImage')>();
+  return { ...actual, renderShareImage: vi.fn(), shareOrSaveImage: vi.fn() };
+});
 
 // Confete falso: expoe a chave/quantidade para validar quando a explosao e disparada.
 vi.mock('../../src/components/game/Confetti', () => ({
@@ -345,7 +355,7 @@ describe('GameOver - musicas da partida', () => {
     expect(screen.getAllByText('Song 1').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Artist 1').length).toBeGreaterThan(0);
     expect(screen.getByText('Album 1')).toBeInTheDocument();
-    expect(screen.getByText('✓ Correct +280')).toBeInTheDocument();
+    expect(screen.getByText('Correct +280')).toBeInTheDocument();
     expect(screen.getByText('3.210s')).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
   });
@@ -359,29 +369,28 @@ describe('GameOver - musicas da partida', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
   });
 
-  it('no celular a lista de musicas e de uma coluna e rola so abaixo de 1024px', () => {
+  it('a lista de musicas tem duas colunas e o painel rola so abaixo de 1024px', () => {
     const { container } = renderGameOver();
     const list = screen.getByText('Songs Played').closest('div')!.querySelector('ul')!;
-    expect(list).toHaveClass('grid-cols-1', 'sm:grid-cols-2');
-    expect(list).not.toHaveClass('grid-cols-2');
+    expect(list).toHaveClass('grid-cols-2');
     const panel = container.querySelector('.max-lg\\:scroll-y');
     expect(panel).not.toBeNull();
     expect(panel).toHaveClass('lg:overflow-hidden');
   });
 
-  it('as respostas de cada musica quebram em varias linhas em vez de espremer', () => {
+  it('no celular so o icone da resposta fica visivel: texto, pontos e tempo ficam so para leitor de tela', () => {
     renderGameOver();
-    const chip = screen.getByText('✓ Correct +280');
-    const answer = chip.closest('span.inline-flex.flex-wrap');
-    expect(answer).not.toBeNull();
-    expect(answer!.parentElement).toHaveClass('flex-wrap');
+    expect(screen.getByText('Correct +280')).toHaveClass('max-sm:sr-only');
+    expect(screen.getByText('3.210s')).toHaveClass('max-sm:hidden');
+    expect(screen.getByText('Album 1')).toHaveClass('max-sm:hidden');
+    expect(screen.getByTitle('Correct')).toHaveTextContent('✓');
   });
 
   it('erro mostra "Missed" e timeout mostra "Time\'s up!" sem tempo', () => {
     renderGameOver();
-    expect(screen.getByText('✗ Missed')).toBeInTheDocument();
+    expect(screen.getByText('Missed')).toBeInTheDocument();
     expect(screen.getByText('4.000s')).toBeInTheDocument();
-    expect(screen.getByText("⏰ Time's up!")).toBeInTheDocument();
+    expect(screen.getByText("Time's up!")).toBeInTheDocument();
     // So duas respostas tem tempo exibido (a com timeout nao mostra).
     expect(screen.queryByText('10.000s')).not.toBeInTheDocument();
   });
@@ -405,7 +414,7 @@ describe('GameOver - musicas da partida', () => {
     expect(screen.getByText('Album 1')).toBeInTheDocument();
   });
 
-  it('mostra no maximo 2 respostas por rodada', () => {
+  it('mostra a resposta de todos os jogadores da rodada', () => {
     const session = makeSession();
     const history = [
       makeRound(session.questions[0], [
@@ -415,9 +424,9 @@ describe('GameOver - musicas da partida', () => {
       ]),
     ];
     renderGameOver({ summary: makeSummary({ session, history }) });
-    expect(screen.getByText('✓ Correct +111')).toBeInTheDocument();
-    expect(screen.getByText('✓ Correct +222')).toBeInTheDocument();
-    expect(screen.queryByText('✓ Correct +333')).not.toBeInTheDocument();
+    expect(screen.getByText('Correct +111')).toBeInTheDocument();
+    expect(screen.getByText('Correct +222')).toBeInTheDocument();
+    expect(screen.getByText('Correct +333')).toBeInTheDocument();
   });
 
   it('em solo nao prefixa o nome do jogador nas respostas', () => {
@@ -486,7 +495,7 @@ describe('GameOver - botoes', () => {
   it('com onViewDetails mostra o botao e chama o callback', async () => {
     const user = userEvent.setup();
     const { onViewDetails, onPlayAgain, onBackToHome } = renderGameOver({ withDetails: true });
-    expect(screen.getByRole('button', { name: 'Play Again' })).toHaveClass('col-span-2');
+    expect(screen.getByRole('button', { name: 'Play Again' })).toHaveClass('col-span-3');
     await user.click(screen.getByRole('button', { name: 'View match details' }));
     expect(onViewDetails).toHaveBeenCalledTimes(1);
     expect(onPlayAgain).not.toHaveBeenCalled();
@@ -702,7 +711,7 @@ describe('GameOver - partida online', () => {
     ];
     renderGameOver({ summary: onlineSummary(makeOnlineMeta(), { session, history }) });
     expect(screen.getByText('Alice:')).toBeInTheDocument();
-    expect(screen.getByText('✓ Correct +222')).toBeInTheDocument();
+    expect(screen.getByText('Correct +222')).toBeInTheDocument();
     expect(screen.getAllByText(/:$/)).toHaveLength(1);
   });
 
@@ -739,5 +748,133 @@ describe('GameOver - persistencia (integracao com storage/progress)', () => {
     expect(screen.getByText('⭐ Level 3 reached!')).toBeInTheDocument();
     expect(screen.getByText('First Notes')).toBeInTheDocument();
     expect(screen.getByText('4200')).toBeInTheDocument();
+  });
+});
+
+describe('GameOver - imagem de estatisticas', () => {
+  const blob = new Blob(['png'], { type: 'image/png' });
+
+  it('o botao gera a imagem e abre o compartilhar com o texto da pontuacao', async () => {
+    vi.mocked(renderShareImage).mockResolvedValue(blob);
+    vi.mocked(shareOrSaveImage).mockResolvedValue('shared');
+    const user = userEvent.setup();
+    renderGameOver();
+    await user.click(screen.getByRole('button', { name: /Share image/ }));
+    expect(renderShareImage).toHaveBeenCalledTimes(1);
+    const data = vi.mocked(renderShareImage).mock.calls[0][0];
+    expect(data.score).toBe('1234');
+    expect(data.headline).toBe('Game Over');
+    expect(shareOrSaveImage).toHaveBeenCalledWith(blob, 'tuneapp-stats.png', 'I scored 1234 on Guess That Tune!');
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: /Share image/ })).toBeEnabled();
+  });
+
+  it('enquanto cria a imagem o botao fica desativado e mostra "Creating..."', async () => {
+    let finish!: (value: Blob | null) => void;
+    vi.mocked(renderShareImage).mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    vi.mocked(shareOrSaveImage).mockResolvedValue('cancelled');
+    const user = userEvent.setup();
+    renderGameOver();
+    await user.click(screen.getByRole('button', { name: /Share image/ }));
+    expect(screen.getByRole('button', { name: /Creating/ })).toBeDisabled();
+    await act(async () => finish(blob));
+    expect(screen.getByRole('button', { name: /Share image/ })).toBeEnabled();
+  });
+
+  it('sem compartilhar do aparelho a imagem e baixada e o aviso "Image saved" aparece', async () => {
+    vi.mocked(renderShareImage).mockResolvedValue(blob);
+    vi.mocked(shareOrSaveImage).mockResolvedValue('saved');
+    const user = userEvent.setup();
+    renderGameOver();
+    await user.click(screen.getByRole('button', { name: /Share image/ }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Image saved');
+  });
+
+  it('canvas indisponivel mostra o erro', async () => {
+    vi.mocked(renderShareImage).mockResolvedValue(null);
+    const user = userEvent.setup();
+    renderGameOver();
+    await user.click(screen.getByRole('button', { name: /Share image/ }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Could not create the image.');
+    expect(shareOrSaveImage).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /Share image/ })).toBeEnabled();
+  });
+
+  it('falha inesperada tambem mostra o erro e libera o botao', async () => {
+    vi.mocked(renderShareImage).mockRejectedValue(new Error('boom'));
+    const user = userEvent.setup();
+    renderGameOver();
+    await user.click(screen.getByRole('button', { name: /Share image/ }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Could not create the image.');
+    expect(screen.getByRole('button', { name: /Share image/ })).toBeEnabled();
+  });
+
+  it('o botao existe tambem em partida online', () => {
+    renderGameOver({ summary: makeSummary({ session: makeSession(), online: makeOnlineMeta() }) });
+    expect(screen.getByRole('button', { name: /Share image/ })).toBeInTheDocument();
+  });
+});
+describe('GameOver - artistas parecidos e revanche', () => {
+  const noop = () => undefined;
+  const similarSources: Source[] = [
+    { id: 's1', type: 'artist', name: 'Parecido Um', image: 'https://cdn.test/s1.jpg' },
+    { id: 's2', type: 'artist', name: 'Parecido Dois' },
+    { id: 's3', type: 'artist', name: 'Parecido Tres', emoji: '🎸' },
+  ];
+
+  it('mostra os artistas parecidos e toca o escolhido', async () => {
+    vi.mocked(relatedArtists).mockResolvedValueOnce(similarSources);
+    const onPlaySource = vi.fn();
+    const user = userEvent.setup();
+    renderWithProviders(
+      <GameOver
+        summary={makeSummary()}
+        record={makeRecord()}
+        onPlayAgain={noop}
+        onBackToHome={noop}
+        onPlaySource={onPlaySource}
+      />
+    );
+    const button = await screen.findByRole('button', { name: /Parecido Um/ });
+    expect(screen.getByRole('button', { name: /Parecido Dois/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Parecido Tres/ })).toBeInTheDocument();
+    await user.click(button);
+    expect(onPlaySource).toHaveBeenCalledWith(similarSources[0]);
+  });
+
+  it('sem onPlaySource nao busca artistas parecidos', () => {
+    vi.mocked(relatedArtists).mockClear();
+    renderGameOver();
+    expect(relatedArtists).not.toHaveBeenCalled();
+  });
+
+  it('revanche online: abre a votacao do tema, marca a escolha e avisa o app', async () => {
+    const onRematch = vi.fn();
+    const user = userEvent.setup();
+    const session = makeSession({ settings: makeSettings({ multiplayer: 'solo' }) });
+    renderWithProviders(
+      <GameOver
+        summary={makeSummary({ session, online: makeOnlineMeta() })}
+        record={makeRecord()}
+        onPlayAgain={noop}
+        onBackToHome={noop}
+        onRematch={onRematch}
+      />
+    );
+    expect(screen.queryByText('Vote the next theme')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Rematch' }));
+    expect(screen.getByText('Vote the next theme')).toBeInTheDocument();
+    const trending = screen.getByRole('button', { name: 'Trending' });
+    await user.click(trending);
+    expect(trending).toHaveAttribute('aria-pressed', 'true');
+    expect(onRematch).toHaveBeenLastCalledWith(expect.objectContaining({ id: '0', name: 'Trending' }));
+    await user.click(screen.getByRole('button', { name: 'Same theme' }));
+    expect(onRematch).toHaveBeenLastCalledWith(session.source);
+    await user.click(screen.getByRole('button', { name: 'Pop' }));
+    expect(onRematch).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'pop' }));
+    await user.click(screen.getByRole('button', { name: 'Room playlist' }));
+    expect(onRematch).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'room' }));
+    await user.click(screen.getByRole('button', { name: 'Rematch' }));
+    expect(screen.queryByText('Vote the next theme')).not.toBeInTheDocument();
   });
 });

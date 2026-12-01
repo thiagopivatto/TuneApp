@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Difficulty, GameMode, GameSettings, Source } from '../types/game';
-import { OnlineQueueType, RegionId } from '../types/online';
+import { OnlineQueueType, RegionId, RoomSettings } from '../types/online';
 import { levelFromScore } from '../game/scoring';
 import { loadProgress } from '../storage/progress';
 import MainMenu, { HomeTab } from './home/MainMenu';
 import MusicPicker from './home/MusicPicker';
 import OnlineMenu, { OnlineAction } from './home/OnlineMenu';
 import SetupWizard from './home/SetupWizard';
-import { PREFS_KEY, StoredPrefs, loadPrefs } from './home/prefs';
+import { PREFS_KEY, StoredPrefs, loadPrefs, roomSettingsFromPrefs } from './home/prefs';
 import RulesModal from './RulesModal';
 import Profile from './Profile';
 import StatsScreen from './stats/StatsScreen';
@@ -30,6 +30,10 @@ export interface OnlineLaunchRequest {
   preferredSource: Source | null;
   listed?: boolean;
   maxPlayers?: number;
+  /** Sala ranqueada criada pelo jogador (`playlist` é a fila ranqueada). */
+  ranked?: boolean;
+  /** Ajustes do solo que a sala respeita (alternativas, capa, trecho, tempo da maratona). */
+  settings?: RoomSettings;
 }
 
 interface Props {
@@ -143,6 +147,7 @@ export default function Home({
       preferredSource: source,
       listed: casual,
       maxPlayers: prefs.casualMaxPlayers,
+      settings: roomSettingsFromPrefs({ ...prefs, mode }),
     });
   };
 
@@ -176,7 +181,30 @@ export default function Home({
     /* v8 ignore next -- @preserve */
     if (isLoading) return;
 
-    const ranked = action === 'queue' || prefs.onlineTab === 'ranked';
+    const ranked = action === 'queue' || action === 'create_ranked' || prefs.onlineTab === 'ranked';
+    if (action === 'create_ranked') {
+      if (auth.isGuest) {
+        auth.openAuthModal('signup', t('rankedLockedGuestTitle'));
+        return;
+      }
+      if (!auth.isConfigured) {
+        auth.openAuthModal('signup', t('supabaseMissingHint'));
+        return;
+      }
+      void onOnlineStart({
+        kind: 'create_room',
+        playlist: prefs.rankedPlaylist,
+        ranked: true,
+        regions: prefs.regions,
+        roomCode: '',
+        mode: prefs.rankedMode,
+        difficulty: 'medium',
+        questionsCount: prefs.rankedMode === 'marathon' ? 24 : 10,
+        preferredSource: null,
+        maxPlayers: prefs.rankedPlaylist === 'arena_ffa' ? prefs.casualMaxPlayers : undefined,
+      });
+      return;
+    }
     if (action === 'create_room' || action === 'create_casual') {
       if (!auth.isConfigured) {
         auth.openAuthModal('signup', t('supabaseMissingHint'));
@@ -193,7 +221,12 @@ export default function Home({
         auth.openAuthModal('signup', t('supabaseMissingHint'));
         return;
       }
-      update({ arena: 'online', onlineQueue: 'private', onlineTab: 'friends' });
+      // Na aba Ranqueado o código é de uma sala ranqueada: a aba não muda.
+      update(
+        prefs.onlineTab === 'ranked'
+          ? { arena: 'online' }
+          : { arena: 'online', onlineQueue: 'private', onlineTab: 'friends' }
+      );
       void onOnlineStart({
         kind: 'join_room',
         playlist: 'private',
@@ -219,7 +252,7 @@ export default function Home({
 
     void onOnlineStart({
       kind: 'queue',
-      playlist: 'duel_1v1',
+      playlist: prefs.rankedPlaylist,
       regions: prefs.regions,
       mode: prefs.rankedMode,
       difficulty: 'medium',

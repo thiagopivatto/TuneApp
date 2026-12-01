@@ -162,7 +162,8 @@ describe('migration 001 - funcoes', () => {
 describe('migration 001 - consistencia com o codigo', () => {
   const clientFiles = listFiles('src', (f) => /\.tsx?$/.test(f));
   const edgeFiles = listFiles(path.join('supabase', 'functions'), (f) => f.endsWith('.ts'));
-  const definedFunctions = functionBlocks().map((b) => b.name);
+  // Schema final: 001 + migrations seguintes (a 009 acrescenta leave_room, actor_key_ok, round_is_over...).
+  const definedFunctions = [...allSql.matchAll(/create or replace function public\.(\w+)\s*\(/gi)].map((m) => m[1]);
 
   it('toda RPC chamada pelo front e pelas Edge Functions existe na migration', () => {
     const called = collectMatches([...clientFiles, ...edgeFiles], /\.rpc\(\s*['"]([a-z_]+)['"]/g);
@@ -370,12 +371,183 @@ describe('lobby ao vivo - seguranca do servidor', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Lacunas CONHECIDAS de seguranca (documentadas, ainda nao corrigidas na migration 001).
-// `it.todo` aparece no relatorio sem quebrar a suite; ao corrigir (migration 002), troque por testes reais.
+// Migration 009: sala ranqueada, saida/revanche na mesma sala, pontuacao sem combo e guardas de seguranca
+// ---------------------------------------------------------------------------
+describe('migration 009 - salas ranqueadas, revanche e guardas do servidor', () => {
+  const sql009 = readText('supabase', 'migrations', '009_ranked_rooms_rematch_scoring.sql');
+
+  function block009(name: string): string {
+    const starts = [...sql009.matchAll(/create or replace function public\.(\w+)\s*\(/gi)];
+    const index = starts.findIndex((m) => m[1] === name);
+    if (index < 0) throw new Error(`funcao ${name} ausente na 009`);
+    return sql009.slice(starts[index].index!, starts[index + 1]?.index ?? sql009.length);
+  }
+
+  const clientRpcs = collectMatches(listFiles('src', (f) => /\.tsx?$/.test(f)), /\.rpc\(\s*['"]([a-z_]+)['"]/g);
+
+  it('adiciona settings e started_at em matches sem quebrar bancos existentes (idempotente)', () => {
+    expect(sql009).toMatch(/alter table public\.matches\s+add column if not exists settings jsonb/i);
+    expect(sql009).toMatch(/add column if not exists started_at timestamptz/i);
+  });
+
+  it('actor_key_ok amarra a chave de ator ao usuario logado (user:<uid>) e impede se passar por conta', () => {
+    const body = block009('actor_key_ok');
+    expect(body).toMatch(/auth\.uid\(\)/);
+    expect(body).toMatch(/'user:'/);
+  });
+
+  it.each([
+    'create_private_room',
+    'join_room_by_code',
+    'leave_room',
+    'set_player_ready',
+    'vote_match_theme',
+    'rematch_match',
+    'update_lobby_match',
+    'submit_round_answer',
+  ])('%s valida a chave de ator antes de agir', (name) => {
+    const body = block009(name);
+    expect(body).toMatch(/security\s+definer/i);
+    expect(body).toMatch(/set\s+search_path\s*=\s*public/i);
+    expect(body).toMatch(/if not public\.actor_key_ok\(p_actor_key\)[\s\S]*raise exception 'ACTOR_KEY_MISMATCH'/i);
+  });
+
+  it('toda funcao SECURITY DEFINER da 009 fixa search_path', () => {
+    const starts = [...sql009.matchAll(/create or replace function public\.(\w+)\s*\(/gi)];
+    expect(starts.length).toBeGreaterThanOrEqual(10);
+    for (const { 1: name } of starts) {
+      const body = block009(name);
+      if (/security\s+definer/i.test(body)) expect(body, `${name} sem search_path`).toMatch(/set\s+search_path\s*=\s*public/i);
+    }
+  });
+
+  it('create_private_room: ranqueada exige login, fila ranqueada valida, limite de jogadores e MMR de entrada', () => {
+    const body = block009('create_private_room');
+    expect(body).toMatch(/p_is_ranked[\s\S]*raise exception 'AUTH_REQUIRED_FOR_RANKED'/i);
+    expect(body).toMatch(/raise exception 'INVALID_PLAYLIST'/);
+    expect(body).toMatch(/duel_1v1/);
+    expect(body).toMatch(/doubles_2v2/);
+    expect(body).toMatch(/arena_ffa/);
+    expect(body).toMatch(/mmr_before/i);
+    expect(body).toMatch(/ready[\s\S]*true/i);
+  });
+
+  it('join_room_by_code: ranqueada exige login e grava o MMR de quem entra; sala cheia recusa', () => {
+    const body = block009('join_room_by_code');
+    expect(body).toMatch(/is_ranked[\s\S]*raise exception 'AUTH_REQUIRED_FOR_RANKED'/i);
+    expect(body).toMatch(/mmr_before/i);
+    expect(body).toMatch(/raise exception 'ROOM_FULL'/);
+  });
+
+  it('leave_room: so em lobby/votacao/finalizada, passa o anfitriao adiante e apaga sala vazia', () => {
+    const body = block009('leave_room');
+    expect(body).toMatch(/for update/i);
+    expect(body).toMatch(/'lobby'/);
+    expect(body).toMatch(/'voting'/);
+    expect(body).toMatch(/'finished'/);
+    expect(body).toMatch(/host_actor_key\s*=/i);
+    expect(body).toMatch(/delete from public\.matches/i);
+    expect(body).not.toMatch(/delete from public\.match_answers/i);
+  });
+
+  it('rematch_match: trava a linha, mantem o codigo (nao cria sala) e volta ao lobby com todos prontos', () => {
+    const body = block009('rematch_match');
+    expect(body).toMatch(/for update/i);
+    expect(body).toMatch(/raise exception 'NOT_IN_MATCH'/);
+    expect(body).not.toMatch(/insert into public\.matches/i);
+    expect(body).not.toMatch(/\bcode\b\s*=/i);
+    expect(body).toMatch(/status\s*=\s*'lobby'/i);
+    expect(body).toMatch(/ready\s*=\s*true/i);
+  });
+
+  it('update_lobby_match: confere anfitriao, estado e entradas, inclusive os ajustes (settings)', () => {
+    const body = block009('update_lobby_match');
+    expect(body).toMatch(/host_actor_key is distinct from p_actor_key[\s\S]*raise exception 'NOT_HOST'/i);
+    expect(body).toMatch(/status <> 'lobby'[\s\S]*raise exception 'NOT_IN_LOBBY'/i);
+    expect(body).toMatch(/is_ranked[\s\S]*raise exception 'RANKED_LOCKED'/i);
+    expect(body).toMatch(/raise exception 'INVALID_SETTINGS'/);
+    expect(body).toMatch(/p_mode not in \('classic', 'artist', 'year', 'marathon'\)/);
+    expect(body).not.toMatch(/delete\s+from/i);
+  });
+
+  it('seed_match_rounds: so anfitriao ou servico; ranqueada somente pela Edge Function; minimo de jogadores', () => {
+    const body = block009('seed_match_rounds');
+    expect(body).toMatch(/raise exception 'RANKED_SERVER_ONLY'/);
+    expect(body).toMatch(/raise exception 'NOT_HOST'/);
+    expect(body).toMatch(/service_role/);
+    expect(body).toMatch(/raise exception 'NOT_IN_LOBBY'/);
+    expect(body).toMatch(/raise exception 'INVALID_ROUNDS'/);
+    expect(body).toMatch(/raise exception 'NOT_ENOUGH_PLAYERS'/);
+    expect(body).toMatch(/if exists \(select 1 from public\.match_rounds_public where match_id = p_match_id\)/i);
+  });
+
+  it('advance_match_round: avanca um passo por vez e so depois que a rodada acabou', () => {
+    const body = block009('advance_match_round');
+    expect(body).toMatch(/for update/i);
+    expect(body).toMatch(/p_next_round = v_match\.current_round \+ 1/);
+    expect(body).toMatch(/public\.round_is_over\(p_match_id, v_match\.current_round\)/);
+  });
+
+  it('reveal_round: nao entrega o gabarito de rodada em andamento', () => {
+    const body = block009('reveal_round');
+    expect(body).toMatch(/if not public\.round_is_over\(p_match_id, p_round_index\)[\s\S]*raise exception 'ROUND_IN_PROGRESS'/i);
+    expect(body.indexOf('ROUND_IN_PROGRESS')).toBeLessThan(body.indexOf("'correctAnswer'"));
+  });
+
+  it('finish_online_match: so finaliza partida que realmente acabou (ultima rodada ou relogio da maratona)', () => {
+    const body = block009('finish_online_match');
+    expect(body).toMatch(/raise exception 'MATCH_NOT_FINISHABLE'/);
+    expect(body).toMatch(/public\.round_is_over\(p_match_id, v_match\.current_round\)/);
+    expect(body).toMatch(/marathon/i);
+    expect(body).toMatch(/for update/i);
+    expect(body).toMatch(/if v_match\.status <> 'finished' then/);
+  });
+
+  it('round_is_over considera o relogio da maratona (settings.marathonSeconds, padrao 90s)', () => {
+    const body = block009('round_is_over');
+    expect(body).toMatch(/marathonSeconds/);
+    expect(body).toMatch(/90/);
+  });
+
+  it('pontuacao do servidor: curva do solo + dificuldade, sem multiplicador de combo (multiplier = 1)', () => {
+    const body = block009('submit_round_answer');
+    expect(body).toMatch(/100 \+ 200/);
+    expect(body).toMatch(/1\.6/);
+    expect(body).toMatch(/hard/);
+    expect(body).toMatch(/1\.4/);
+    expect(body).toMatch(/0\.8/);
+    expect(body).not.toMatch(/v_combo\s*\*|\*\s*v_multiplier|multiplier\s*:=\s*case/i);
+    expect(body).toMatch(/v_server_ms - 1500/);
+    expect(body).toMatch(/lower\(trim\(p_answer\)\) = lower\(trim\(v_sec\.correct_answer\)\)/);
+    expect(body).toMatch(/if exists \(\s*select 1 from public\.match_answers/i);
+  });
+
+  it('todas as RPCs novas da 009 tem grant para anon/authenticated e nunca para public', () => {
+    expect(sql009).not.toMatch(/grant[^;]*\bto\s+public\b/i);
+    for (const rpc of ['leave_room', 'rematch_match', 'create_private_room', 'update_lobby_match']) {
+      expect(sql009, `grant ausente: ${rpc}`).toMatch(
+        new RegExp(`grant execute on function public\\.${rpc}\\([^;]*to anon, authenticated`, 'i')
+      );
+    }
+  });
+
+  it('o cliente chama as RPCs novas (leave_room e rematch_match) e nao existe funcao morta', () => {
+    expect(clientRpcs).toContain('leave_room');
+    expect(clientRpcs).toContain('rematch_match');
+    expect(clientRpcs).toContain('set_player_ready');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Lacunas CONHECIDAS de seguranca ainda NAO corrigidas (documentadas no relatorio final).
+// `it.todo` aparece no relatorio sem quebrar a suite.
 // ---------------------------------------------------------------------------
 describe('lacunas conhecidas de seguranca (pendentes)', () => {
-  it.todo('reveal_round deve recusar rodadas em andamento (hoje devolve o gabarito a qualquer chamador)');
-  it.todo('finish_online_match deve exigir partida concluida e participante (hoje qualquer chamador finaliza qualquer partida)');
-  it.todo('advance_match_round e seed_match_rounds devem validar o chamador (host) e o estado da partida');
-  it.todo('actor_key nao deve ser legivel por terceiros (match_players, matchmaking_queue e matches.host_actor_key sao publicos) ou deve estar atrelada a auth.uid()');
+  it.todo('finish_online_match deve exigir que o chamador seja participante da partida');
+  it.todo('advance_match_round deve exigir que o chamador seja o anfitriao (hoje basta a rodada ter acabado)');
+  it.todo('Edge Functions (match-create, music-sync) deveriam exigir JWT/verificacao do chamador');
+  it.todo('XP e conquistas sao gravados direto pelo cliente (profiles/policies); mover para RPC do servidor');
+  it.todo('notificacoes entre jogadores sao forjaveis (policy de insert aberta ao autenticado)');
+  it.todo('friendships_update_involved permite alterar status por qualquer parte; restringir ao destinatario');
+  it.todo('actor_key (match_players, matchmaking_queue, matches.host_actor_key) ainda e legivel por terceiros');
 });

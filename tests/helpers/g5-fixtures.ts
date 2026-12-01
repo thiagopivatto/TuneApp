@@ -80,6 +80,7 @@ export function makeMatch(overrides: Partial<OnlineMatch> = {}): OnlineMatch {
     selectedSource: null,
     currentRound: 0,
     roundStartedAt: null,
+    settings: {},
     ...overrides,
   };
 }

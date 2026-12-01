@@ -76,15 +76,15 @@ describe('ComboFx (banner)', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it('mostra o banner "COMBO xN!" com o multiplicador da sequencia', () => {
+  it('mostra o banner "COMBO N!" com a sequencia', () => {
     renderWithProviders(<ComboFx bannerKey={1} bannerStreak={2} />);
-    expect(screen.getByText('COMBO x1.5!')).toBeInTheDocument();
+    expect(screen.getByText('COMBO 2!')).toBeInTheDocument();
   });
 
   it('troca o banner conforme a sequencia e funciona com reduced motion', () => {
     setReducedMotion(true);
     const { rerender } = renderWithProviders(<ComboFx bannerKey={1} bannerStreak={4} />);
-    expect(screen.getByText('COMBO x3!')).toBeInTheDocument();
+    expect(screen.getByText('COMBO 4!')).toBeInTheDocument();
     rerender(<ComboFx bannerKey={2} bannerStreak={0} />);
     expect(screen.queryByText(/COMBO/)).not.toBeInTheDocument();
   });

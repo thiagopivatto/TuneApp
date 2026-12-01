@@ -595,6 +595,37 @@ export async function sendFriendRequest(userId: string, query: string): Promise<
   void saveNotice(targetId, 'friend_request', { fromUserId: userId });
 }
 
+export interface ProfileHit {
+  id: string;
+  username: string;
+  displayName: string;
+  avatarUrl: string;
+}
+
+/** Procura jogadores pelo nome ou @usuário para o pop-up de adicionar amigo (até 8, sem você mesmo). */
+export async function searchProfiles(userId: string, query: string): Promise<ProfileHit[]> {
+  if (!supabase) return [];
+  // Tira os caracteres que têm significado no filtro do PostgREST/ILIKE (nada de injetar condições).
+  const clean = query
+    .trim()
+    .replace(/^@/, '')
+    .replace(/[%_,()*:\\"']/g, '')
+    .slice(0, 30);
+  if (clean.length < 2) return [];
+  const { data } = await supabase
+    .from('profiles')
+    .select('id, username, display_name, avatar_url')
+    .or(`username.ilike.%${clean}%,display_name.ilike.%${clean}%`)
+    .neq('id', userId)
+    .limit(8);
+  return (Array.isArray(data) ? data : []).map((row) => ({
+    id: String(row.id),
+    username: String(row.username ?? ''),
+    displayName: String(row.display_name ?? row.username ?? 'Player'),
+    avatarUrl: String(row.avatar_url ?? '🎧'),
+  }));
+}
+
 export async function respondToFriendRequest(friendshipId: string, accept: boolean): Promise<void> {
   if (!supabase) return;
   if (accept) {

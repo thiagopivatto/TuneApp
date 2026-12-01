@@ -4,9 +4,32 @@ import { computeStats } from '../../../src/game/stats';
 import { useGameHistory } from '../../../src/hooks/useGameHistory';
 import type { HistoryEntry, PlayerStats } from '../../../src/types/history';
 import { makeEntry, makeStats, renderLang } from '../../helpers/s2-fixtures';
+import { makeRating, setAuth } from '../../helpers/g9-auth';
+import { fetchFriendsList } from '../../../src/services/profile';
+import type { FriendEntry } from '../../../src/types/online';
 
 vi.mock('../../../src/hooks/useGameHistory', () => ({ useGameHistory: vi.fn() }));
 vi.mock('../../../src/game/stats', () => ({ computeStats: vi.fn() }));
+vi.mock('../../../src/context/AuthContext', async () => {
+  const helper = await import('../../helpers/g9-auth');
+  return { useAuth: () => helper.authHolder.current };
+});
+vi.mock('../../../src/services/profile', () => ({ fetchFriendsList: vi.fn() }));
+
+beforeEach(() => {
+  // Visitante por padrao: o ranking entre amigos so existe para quem tem conta.
+  setAuth({ isGuest: true, isAuthenticated: false, user: null });
+  vi.mocked(fetchFriendsList).mockResolvedValue([]);
+});
+
+function friend(id: string, name: string, mmr: number | undefined, status: FriendEntry['status'] = 'accepted'): FriendEntry {
+  return {
+    friendshipId: `f-${id}`,
+    status,
+    mmr,
+    profile: { id, displayName: name, username: name.toLowerCase() },
+  } as unknown as FriendEntry;
+}
 
 const ENTRIES: HistoryEntry[] = [makeEntry({ id: 'a' }), makeEntry({ id: 'b' })];
 
@@ -304,4 +327,72 @@ describe('StatsScreen', () => {
     // Os graficos principais continuam la.
     expect(region('Last 7 days')).toBeInTheDocument();
   });
-});
+  describe('ranking entre amigos', () => {
+    const logged = (extra: Parameters<typeof setAuth>[0] = {}) =>
+      setAuth({
+        isGuest: false,
+        isAuthenticated: true,
+        user: { id: 'me' } as never,
+        displayName: 'Thiago',
+        ...extra,
+      });
+
+    it('visitante nao ve o ranking nem consulta amigos', () => {
+      setup(makeStats());
+      renderLang(<StatsScreen onBack={vi.fn()} />);
+      expect(screen.queryByRole('region', { name: 'Friend ranking' })).not.toBeInTheDocument();
+      expect(fetchFriendsList).not.toHaveBeenCalled();
+    });
+
+    it('lista amigos e voce por MMR, ignorando pedidos pendentes', async () => {
+      logged({
+        ratings: {
+          duel_1v1: makeRating('duel_1v1', { mmr: 900, tier: 3 }),
+          doubles_2v2: makeRating('doubles_2v2', { mmr: 1500, tier: 3 }),
+          arena_ffa: makeRating('arena_ffa', { mmr: 2000, tier: 1 }),
+        },
+      });
+      vi.mocked(fetchFriendsList).mockResolvedValue([
+        friend('a', 'Ana', 1200),
+        friend('b', 'Bia', undefined),
+        friend('c', 'Caio', 5000, 'pending_incoming'),
+      ]);
+      setup(makeStats());
+      renderLang(<StatsScreen onBack={vi.fn()} />);
+      const section = await screen.findByRole('region', { name: 'Friend ranking' });
+      await within(section).findByText('Ana');
+      const rows = within(section).getAllByRole('listitem').map((li) => li.textContent);
+      expect(rows).toEqual(['1Thiago (You)1500 MMR', '2Ana1200 MMR', '3Bia0 MMR']);
+      expect(within(section).queryByText('Caio')).not.toBeInTheDocument();
+    });
+
+    it('sem amigos mostra a dica e so voce na lista', async () => {
+      logged();
+      setup(null);
+      renderLang(<StatsScreen onBack={vi.fn()} />);
+      const section = await screen.findByRole('region', { name: 'Friend ranking' });
+      expect(within(section).getByText('Add friends to compare your MMR.')).toBeInTheDocument();
+      expect(within(section).getAllByRole('listitem')).toHaveLength(1);
+    });
+
+    it('erro ao buscar amigos mantem a lista so com voce', async () => {
+      logged();
+      vi.mocked(fetchFriendsList).mockRejectedValue(new Error('x'));
+      setup(makeStats());
+      renderLang(<StatsScreen onBack={vi.fn()} />);
+      const section = await screen.findByRole('region', { name: 'Friend ranking' });
+      expect(within(section).getAllByRole('listitem')).toHaveLength(1);
+    });
+
+    it('desmontar antes da resposta nao atualiza o estado', async () => {
+      logged();
+      let resolve!: (list: FriendEntry[]) => void;
+      vi.mocked(fetchFriendsList).mockReturnValue(new Promise((r) => (resolve = r)));
+      setup(makeStats());
+      const view = renderLang(<StatsScreen onBack={vi.fn()} />);
+      view.unmount();
+      resolve([friend('a', 'Ana', 1)]);
+      await Promise.resolve();
+      expect(fetchFriendsList).toHaveBeenCalledWith('me');
+    });
+  });});

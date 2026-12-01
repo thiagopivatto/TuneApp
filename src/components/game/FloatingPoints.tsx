@@ -3,13 +3,12 @@ import { motion, useReducedMotion } from 'framer-motion';
 interface Props {
   resultId: number;
   points: number;
-  multiplier: number;
   /** Classe de posicionamento extra (para multijogador). */
   className?: string;
 }
 
 /** Chip flutuante "+850" que sobe e some quando o jogador acerta. */
-export default function FloatingPoints({ resultId, points, multiplier, className = '' }: Props) {
+export default function FloatingPoints({ resultId, points, className = '' }: Props) {
   const reduceMotion = useReducedMotion();
   if (points <= 0) return null;
 
@@ -29,11 +28,6 @@ export default function FloatingPoints({ resultId, points, multiplier, className
       <span className="px-4 py-1 rounded-full border-[3px] border-ink bg-candy-green text-ink shadow-pop-sm font-display text-3xl font-bold tabular-nums">
         +{points}
       </span>
-      {multiplier > 1 && (
-        <span className="px-2.5 py-0.5 rounded-full border-[3px] border-ink bg-candy-yellow text-ink font-display text-sm font-bold">
-          x{multiplier}
-        </span>
-      )}
     </motion.div>
   );
 }

@@ -3,6 +3,7 @@ import type { MusicTaste } from '../types/online';
 import { countLetters, normalizeText } from '../game/text';
 import { countryEnglish } from '../data/countries';
 import { originQueries } from '../data/origins';
+import { genreStrategy } from './genres';
 
 const DEEZER_PROXY_BASE = '/api/deezer';
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -363,7 +364,11 @@ async function fetchDnaTracks(taste?: MusicTaste): Promise<Track[]> {
 
   const results = await Promise.allSettled([
     ...artists.map((artist) => fetchTracks(`/artist/${artist.id}/top?limit=25`)),
-    ...genres.map((genre) => fetchTracks(`/chart/${genre.id}/tracks?limit=25`)),
+    ...genres.flatMap((genre) => {
+      // Gêneros salvos pelo cadastro vêm em slug ("metal"); o Deezer só entende o id numérico.
+      const deezerId = /^\d+$/.test(genre.id) ? genre.id : genreStrategy(genre.id)?.deezerId;
+      return deezerId ? [fetchTracks(`/chart/${deezerId}/tracks?limit=25`)] : [];
+    }),
   ]);
   const tracks = deduplicateTracks(results.flatMap((r) => (r.status === 'fulfilled' ? r.value : [])));
 
@@ -420,6 +425,32 @@ export async function getTracksForSource(
   return copyLoaded(await pending);
 }
 
+const MIN_GENRE_TRACKS = 20;
+
+/** Gênero curado (id em slug): top do gênero oficial do Deezer e, se faltar faixa, playlists editoriais. */
+async function loadCuratedGenre(source: Source): Promise<{ tracks: Track[]; image?: string }> {
+  const strategy = genreStrategy(source.id);
+  let tracks: Track[] = [];
+  let image = source.image;
+
+  if (strategy?.deezerId) {
+    try {
+      tracks = await fetchTracks(`/chart/${strategy.deezerId}/tracks?limit=100`);
+    } catch {
+      tracks = [];
+    }
+  }
+
+  if (tracks.length < MIN_GENRE_TRACKS) {
+    const queries = strategy?.queries ?? [`${source.name} hits`, source.name];
+    const playlist = await resolvePlaylistSearch(queries);
+    const fromPlaylist = await fetchTracks(`/playlist/${playlist.id}/tracks?limit=100`);
+    tracks = deduplicateTracks([...tracks, ...fromPlaylist]);
+    image = playlist.picture_medium ?? image;
+  }
+  return { tracks, image };
+}
+
 async function loadTracksForSource(
   source: Source,
   mode: GameMode,
@@ -469,13 +500,14 @@ async function loadTracksForSource(
           image: playlist.picture_medium ?? source.image,
         };
       }
-      return {
-        tracks: /^\d+$/.test(source.id)
-          ? await fetchTracks(`/chart/${source.id}/tracks?limit=100`)
-          : await fetchTracks(`/search?q=${encodeURIComponent(source.name)}&limit=80`),
-        label: source.name,
-        image: source.image,
-      };
+      if (/^\d+$/.test(source.id)) {
+        return {
+          tracks: await fetchTracks(`/chart/${source.id}/tracks?limit=100`),
+          label: source.name,
+          image: source.image,
+        };
+      }
+      return { ...(await loadCuratedGenre(source)), label: source.name };
 
     case 'chart':
       return {

@@ -7,7 +7,9 @@ import {
   OnlineQueueType,
   OnlineRoundPublic,
   OnlineRoundReveal,
+  RankedPlaylist,
   RegionId,
+  RoomSettings,
 } from '../types/online';
 import { getBaseTimeLimit } from '../game/rules';
 import { buildQuestions, getTrackDetails, getTracksForSource } from '../services/music';
@@ -34,7 +36,21 @@ function mapMatchRow(row: Record<string, unknown>): OnlineMatch {
     selectedSource: row.selected_source ? (row.selected_source as Source) : null,
     currentRound: Number(row.current_round ?? 0),
     roundStartedAt: row.round_started_at ? String(row.round_started_at) : null,
+    settings: parseRoomSettings(row.settings),
   };
+}
+
+/** Lê os ajustes da sala gravados no banco, descartando qualquer valor fora do esperado. */
+export function parseRoomSettings(raw: unknown): RoomSettings {
+  if (!raw || typeof raw !== 'object') return {};
+  const value = raw as Record<string, unknown>;
+  const settings: RoomSettings = {};
+  if (value.choices === 3 || value.choices === 5) settings.choices = value.choices;
+  if (value.hideCover === true) settings.hideCover = true;
+  if (value.snippetStart === 'chorus' || value.snippetStart === 'random') settings.snippetStart = value.snippetStart;
+  const seconds = Number(value.marathonSeconds);
+  if (Number.isFinite(seconds) && seconds >= 30 && seconds <= 300) settings.marathonSeconds = Math.round(seconds);
+  return settings;
 }
 
 function mapMatchPlayerRow(row: Record<string, unknown>): OnlineMatchPlayer {
@@ -125,7 +141,10 @@ export async function createRoom(params: {
   tasteCandidates: Source[];
   maxPlayers?: number;
   listed?: boolean;
-  playlist?: 'private' | 'casual';
+  /** Sala ranqueada: `playlist` precisa ser uma fila ranqueada e o jogador precisa estar logado. */
+  playlist?: 'private' | 'casual' | RankedPlaylist;
+  isRanked?: boolean;
+  settings?: RoomSettings;
 }): Promise<string> {
   if (!supabase) throw new Error('SUPABASE_NOT_CONFIGURED');
   const base = {
@@ -144,12 +163,18 @@ export async function createRoom(params: {
     p_max_players: params.maxPlayers ?? 6,
     p_listed: params.listed ?? false,
     p_playlist: params.playlist ?? 'private',
+    p_is_ranked: params.isRanked ?? false,
+    p_settings: params.settings ?? {},
   };
   let { data, error } = await supabase.rpc('create_private_room', extended);
-  // Banco ainda sem a migracao nova: a funcao antiga nao tem teto, lista nem playlist.
+  // Banco ainda sem a migracao nova: a funcao antiga nao tem teto, lista, playlist nem ranqueada.
   const missing =
     error?.code === 'PGRST202' ||
     /could not find the function public\.create_private_room/i.test(error?.message ?? '');
+  if (missing && params.isRanked) {
+    // Sala ranqueada nunca vira sala comum em silencio.
+    throw new Error('RANKED_ROOM_UNAVAILABLE');
+  }
   if (missing) {
     ({ data, error } = await supabase.rpc('create_private_room', base));
   }
@@ -179,6 +204,7 @@ export async function updateLobbyMatch(params: {
   difficulty: Difficulty;
   questionsCount: number;
   source: Source | null;
+  settings?: RoomSettings;
 }): Promise<void> {
   if (!supabase) throw new Error('SUPABASE_NOT_CONFIGURED');
   const { error } = await supabase.rpc('update_lobby_match', {
@@ -188,8 +214,15 @@ export async function updateLobbyMatch(params: {
     p_difficulty: params.difficulty,
     p_questions_count: params.questionsCount,
     p_source: params.source,
+    p_settings: params.settings ?? {},
   });
   if (error) throw new Error(error.message);
+}
+
+/** Sai da sala: o servidor passa o anfitrião adiante e fecha a sala quando fica vazia. */
+export async function leaveRoom(matchId: string, actorKey: string): Promise<void> {
+  if (!supabase) return;
+  await supabase.rpc('leave_room', { p_match_id: matchId, p_actor_key: actorKey });
 }
 
 export async function joinRoom(params: {
@@ -286,6 +319,8 @@ export function pickWinningTheme(match: OnlineMatch): Source {
 /** Ajustes do anfitrião que valem online: quantas alternativas cada pergunta tem. */
 export interface OnlineSeedOptions {
   choices?: 3 | 4 | 5;
+  /** Chave de quem inicia; o servidor só aceita o anfitrião da sala. */
+  actorKey?: string;
 }
 
 async function seedRoundsFromCatalog(
@@ -334,6 +369,7 @@ async function seedRoundsFromCatalog(
     p_match_id: match.id,
     p_selected_source: { ...winningSource, name: loaded.label },
     p_rounds: roundsPayload,
+    p_actor_key: options.actorKey ?? null,
   });
   if (error) throw new Error(error.message);
 }
@@ -367,11 +403,18 @@ export async function seedOnlineMatchRounds(
       questionsCount: match.mode === 'marathon' ? 60 : match.questionsCount,
       mode: safeMode,
       limitMs,
+      difficulty: match.difficulty,
+      choices: options.choices ?? 4,
     },
   });
 
   if (!edgeAttempt.error && edgeAttempt.data?.ok) {
     return;
+  }
+
+  // Ranqueada so e semeada pelo servidor (o banco recusa gabarito vindo do cliente).
+  if (match.isRanked) {
+    throw new Error(edgeAttempt.error?.message ?? edgeAttempt.data?.error ?? 'RANKED_SEED_FAILED');
   }
 
   await seedRoundsFromCatalog(match, winningSource, safeMode, limitMs, taste, options);

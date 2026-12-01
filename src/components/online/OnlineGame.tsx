@@ -3,10 +3,10 @@ import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from 
 import { isLiteDevice } from '../../audio/liteMode';
 import { unlockAudio } from '../../audio/context';
 import { audioEngine } from '../../audio/audioEngine';
-import { Question, Source } from '../../types/game';
+import { Question } from '../../types/game';
 import { REVEAL_MS } from '../../game/rules';
 import { levelFromScore } from '../../game/scoring';
-import { loadProgress, loadTrackVote, saveTrackVote, type TrackVote } from '../../storage/progress';
+import { loadProgress } from '../../storage/progress';
 import { GameSummary } from '../../game/summary';
 import { PlayerState, RoundAnswer } from '../../game/gameReducer';
 import { useOnlineMatch } from '../../online/useOnlineMatch';
@@ -53,7 +53,6 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
 
   const [showQuit, setShowQuit] = useState(false);
   const [confettiKey, setConfettiKey] = useState(0);
-  const [trackVote, setTrackVote] = useState<TrackVote | null>(null);
   const localProgress = loadProgress();
   const accountLevel = auth.profile?.level || levelFromScore(localProgress.totalScore).level;
   const accountXp = auth.profile?.xp ?? Math.round(localProgress.totalScore / 5);
@@ -89,31 +88,6 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
     selectOption,
     resumeBlockedAudio,
   } = game;
-
-  useEffect(() => {
-    if (phase !== 'reveal' || !currentRound) return;
-    setTrackVote(loadTrackVote(currentRound.trackId));
-  }, [phase, currentRound]);
-
-  const castTrackVote = (vote: TrackVote) => {
-    if (!currentRound || !reveal) return;
-    setTrackVote(vote);
-    saveTrackVote(currentRound.trackId, vote);
-    if (vote !== 'like' || !auth.taste || typeof auth.updateTaste !== 'function') return;
-    const name = reveal.artistName;
-    const exists = auth.taste.favoriteArtists.some((item) => item.name.toLowerCase() === name.toLowerCase());
-    if (exists) return;
-    const artist: Source = {
-      id: `name:${name}`,
-      type: 'artist',
-      name,
-      image: currentRound.coverUrl,
-    };
-    void auth.updateTaste({
-      ...auth.taste,
-      favoriteArtists: [...auth.taste.favoriteArtists, artist].slice(0, 20),
-    });
-  };
 
   /* ------------------------ Sons de contagem e feedback ------------------- */
   useEffect(() => {
@@ -265,7 +239,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
 
       <motion.div
         animate={shake}
-        className="h-full w-full max-w-[72rem] mx-auto flex flex-col gap-2 px-3 sm:px-4 py-2 relative z-10"
+        className="relative z-10 mx-auto flex h-full w-full max-w-[72rem] flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] sm:gap-2 sm:px-4 sm:py-2"
       >
         {/* Cabecalho enxuto */}
         <div className="shrink-0 flex items-center justify-between gap-2">
@@ -307,19 +281,19 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
         </div>
 
         {/* Area principal sem rolagem */}
-        <div className="flex-1 min-h-0 flex flex-col lg:flex-row gap-2 lg:gap-6">
-          <div className="relative flex-1 min-h-0 lg:flex-[1.1]">
+        <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row lg:gap-6">
+          <div className="relative min-h-[6.5rem] flex-1 lg:min-h-0 lg:flex-[1.1]">
             <CoverArt
               src={currentRound.coverUrl}
               blurPx={blurPx}
               roundKey={`online-${roundIndex}`}
               visualizerActive={!lite && running && !buffering}
+              hidden={match.settings?.hideCover === true && !revealed}
             />
 
             <FloatingPoints
               resultId={resultSeq}
               points={revealed && lastResult?.correct ? lastResult.points : 0}
-              multiplier={lastResult?.multiplier ?? 1}
             />
             <ReactionToast
               text={revealed && lastResult ? t(lastResult.reaction) : ''}
@@ -329,7 +303,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
           </div>
 
           <div className="shrink-0 lg:flex-1 lg:min-h-0 flex flex-col justify-center gap-2">
-            <div className="h-[5.25rem] flex flex-col justify-center">
+            <div className="flex min-h-[6rem] flex-col justify-center">
               {revealed && revealQuestion && reveal ? (
                 <RevealCard
                   question={revealQuestion}
@@ -346,8 +320,6 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
                   isLast={roundIndex + 1 >= rounds.length}
                   durationMs={REVEAL_MS}
                   roundKey={`online-${roundIndex}`}
-                  trackVote={trackVote}
-                  onTrackVote={castTrackVote}
                 />
               ) : (
                 <div className="flex flex-col items-center gap-1 text-center leading-tight">

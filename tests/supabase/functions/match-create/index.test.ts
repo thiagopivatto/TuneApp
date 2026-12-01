@@ -431,3 +431,151 @@ describe('match-create: ano de lancamento', () => {
     expect(rpc).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('match-create: generos curados (id em slug)', () => {
+  const chart = (id: number) => `https://api.deezer.com/chart/${id}/tracks?limit=100`;
+  const search = (q: string) => `https://api.deezer.com/search/playlist?q=${encodeURIComponent(q)}&limit=10`;
+  const playlistTracks = (id: number) => `https://api.deezer.com/playlist/${id}/tracks?limit=100`;
+  const genre = (id: string, name?: string) => ({ matchId: 'g', source: { id, type: 'genre', ...(name ? { name } : {}) } });
+
+  it('genero oficial com faixas de sobra usa so o chart do genero', async () => {
+    const fetchFn = stubFetch({ [chart(152)]: jsonRes({ data: tracks(25) }) });
+    const res = await call(genre('rock', 'Rock'));
+    expect(await res.json()).toEqual({ ok: true, count: 10 });
+    expect(fetchFn).toHaveBeenCalledTimes(1 + 10);
+  });
+
+  it('chart curto completa com a maior playlist editorial; consulta que falha conta como vazia', async () => {
+    stubFetch({
+      [chart(464)]: jsonRes({ data: tracks(5) }),
+      [search('heavy metal essentials')]: jsonRes({
+        data: [
+          { id: 7, nb_tracks: 50 },
+          { id: 8, nb_tracks: 10 },
+          { id: 9 },
+        ],
+      }),
+      [search('metal classics')]: () => {
+        throw new Error('offline');
+      },
+      [playlistTracks(7)]: jsonRes({ data: tracks(30, 100) }),
+    });
+    const res = await call(genre('metal', 'Metal'));
+    expect(await res.json()).toEqual({ ok: true, count: 10 });
+    const ids = sentRounds().map((r) => Number(r.trackId));
+    expect(ids.every((id) => id <= 5 || id >= 100)).toBe(true);
+  });
+
+  it('chart do genero que falha cai nas playlists; sem nenhuma playlist boa nao ha faixas suficientes', async () => {
+    stubFetch({
+      [chart(85)]: () => {
+        throw new Error('offline');
+      },
+      [search('Alternative hits')]: jsonRes(null),
+      [search('Alternative')]: jsonRes({ data: [{ id: 1, nb_tracks: 5 }] }),
+    });
+    const res = await call(genre('alternative', 'Alternative'));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: 'NOT_ENOUGH_TRACKS' });
+  });
+
+  it('genero fora da lista usa o nome (ou o id) como busca e playlist sem dados vira lista vazia', async () => {
+    stubFetch({
+      [search('Zydeco hits')]: jsonRes({ data: [{ id: 3, nb_tracks: 40 }] }),
+      [search('Zydeco')]: jsonRes({ data: [{ id: 3, nb_tracks: 40 }] }),
+      [playlistTracks(3)]: jsonRes({ data: tracks(12) }),
+      [search('semnome hits')]: jsonRes({ data: [{ id: 4, nb_tracks: 40 }] }),
+      [search('semnome')]: jsonRes({ data: [] }),
+      [playlistTracks(4)]: jsonRes(null),
+    });
+    expect(await (await call(genre('zydeco', 'Zydeco'))).json()).toEqual({ ok: true, count: 10 });
+    rpc.mockClear();
+    const empty = await call(genre('semnome'));
+    expect(await empty.json()).toEqual({ error: 'NOT_ENOUGH_TRACKS' });
+  });
+});
+
+describe('match-create: dificuldade, alternativas e modo ano', () => {
+  const chartUrl = 'https://api.deezer.com/chart/0/tracks?limit=60';
+  const ranked = (n: number) =>
+    Array.from({ length: n }, (_, k) => ({ ...makeTrack(k + 1), rank: (k + 1) * 1000 }) as Track & { rank: number });
+  const body = (extra: Record<string, unknown>) => ({ matchId: 'd', source: { id: 'chart', type: 'chart' }, ...extra });
+
+  it('facil sorteia entre as faixas mais populares', async () => {
+    stubFetch({ [chartUrl]: jsonRes({ data: ranked(30) }) });
+    await call(body({ difficulty: 'easy', questionsCount: 10 }));
+    expect(sentRounds().every((r) => Number(r.trackId) > 12)).toBe(true);
+  });
+
+  it('dificil sorteia entre as menos populares', async () => {
+    stubFetch({ [chartUrl]: jsonRes({ data: ranked(30) }) });
+    await call(body({ difficulty: 'hard', questionsCount: 10 }));
+    expect(sentRounds().every((r) => Number(r.trackId) <= 18)).toBe(true);
+  });
+
+  it('sem faixas suficientes para a faixa preferida, mistura tudo; rank ausente conta como zero', async () => {
+    stubFetch({ [chartUrl]: jsonRes({ data: tracks(5) }) });
+    const res = await call(body({ difficulty: 'easy', questionsCount: 5 }));
+    expect(await res.json()).toEqual({ ok: true, count: 5 });
+  });
+
+  it.each([
+    [3, 3],
+    [5, 5],
+    [7, 4],
+  ])('choices=%i gera %i alternativas', async (choices, expected) => {
+    stubFetch({ [chartUrl]: jsonRes({ data: tracks(12) }) });
+    await call(body({ choices, questionsCount: 4 }));
+    expect(sentRounds().every((r) => r.options.length === expected)).toBe(true);
+  });
+
+  it('modo ano: opcoes de ano distintas, com a resposta certa e a quantidade pedida', async () => {
+    stubFetch({
+      [chartUrl]: jsonRes({ data: tracks(12) }),
+      ...Object.fromEntries(
+        Array.from({ length: 12 }, (_, k) => [
+          `https://api.deezer.com/track/${k + 1}`,
+          jsonRes({ release_date: `${1990 + k}-01-01` }),
+        ])
+      ),
+    });
+    const res = await call(body({ mode: 'year', questionsCount: 5, choices: 5 }));
+    expect(await res.json()).toEqual({ ok: true, count: 5 });
+    for (const round of sentRounds()) {
+      expect(round.kind).toBe('year');
+      expect(round.options).toHaveLength(5);
+      expect(new Set(round.options).size).toBe(5);
+      expect(round.options).toContain(round.correctAnswer);
+      expect(round.releaseYear).toBe(round.correctAnswer);
+    }
+  });
+
+  it('modo ano completa com anos proximos quando as faixas tem o mesmo ano e usa textos de reserva', async () => {
+    const bare = [
+      { id: 1, preview: 'p1' },
+      { id: 2, preview: 'p2' },
+      { id: 3, preview: 'p3' },
+      { id: 4, preview: 'p4' },
+    ] as Track[];
+    stubFetch({ [chartUrl]: jsonRes({ data: bare }) });
+    const res = await call(body({ mode: 'year', questionsCount: 4, choices: 5 }));
+    expect(await res.json()).toEqual({ ok: true, count: 4 });
+    for (const round of sentRounds()) {
+      expect(round.options).toHaveLength(5);
+      expect(round.options).toContain('2001');
+      expect(round.artistName).toBe('Unknown');
+      expect(round.coverUrl).toBe('');
+    }
+  });
+
+  it('modo ano com poucas faixas datadas falha com NOT_ENOUGH_TRACKS', async () => {
+    stubFetch({
+      [chartUrl]: jsonRes({ data: tracks(6) }),
+      'https://api.deezer.com/track/1': jsonRes({}, false),
+      'https://api.deezer.com/track/2': jsonRes({}, false),
+      'https://api.deezer.com/track/3': jsonRes({}, false),
+    });
+    const res = await call(body({ mode: 'year', questionsCount: 3 }));
+    expect(await res.json()).toEqual({ error: 'NOT_ENOUGH_TRACKS' });
+  });
+});

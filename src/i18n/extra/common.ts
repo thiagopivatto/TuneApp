@@ -10,6 +10,11 @@ export default defineText({
     overYou: 'You',
     overWinner: 'Winner',
     overHit: 'Correct',
+    shareImage: 'Share image',
+    shareImageBusy: 'Creating...',
+    shareImageSaved: 'Image saved',
+    shareImageError: 'Could not create the image.',
+    shareImageText: 'I scored {score} on Guess That Tune!',
   },
   pt: {
     commonClose: 'Fechar',
@@ -19,6 +24,11 @@ export default defineText({
     overYou: 'Você',
     overWinner: 'Vencedor',
     overHit: 'Acertou',
+    shareImage: 'Compartilhar imagem',
+    shareImageBusy: 'Criando...',
+    shareImageSaved: 'Imagem salva',
+    shareImageError: 'Não foi possível criar a imagem.',
+    shareImageText: 'Fiz {score} pontos no Adivinhe a Música!',
   },
   es: {
     commonClose: 'Cerrar',
@@ -28,6 +38,11 @@ export default defineText({
     overYou: 'Tú',
     overWinner: 'Ganador',
     overHit: 'Acertada',
+    shareImage: 'Compartir imagen',
+    shareImageBusy: 'Creando...',
+    shareImageSaved: 'Imagen guardada',
+    shareImageError: 'No se pudo crear la imagen.',
+    shareImageText: '¡Hice {score} puntos en Adivina la Canción!',
   },
 });
 

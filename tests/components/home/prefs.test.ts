@@ -1,4 +1,4 @@
-import { PREFS_KEY, QUESTION_OPTIONS, loadPrefs } from '../../../src/components/home/prefs';
+import { PREFS_KEY, QUESTION_OPTIONS, loadPrefs, roomSettingsFromPrefs } from '../../../src/components/home/prefs';
 
 const DEFAULTS = {
   arena: 'local',
@@ -6,6 +6,7 @@ const DEFAULTS = {
   onlineTab: 'ranked',
   casualMaxPlayers: 4,
   rankedMode: 'classic',
+  rankedPlaylist: 'duel_1v1',
   regions: ['EU'],
   mode: 'classic',
   difficulty: 'easy',
@@ -59,6 +60,13 @@ describe('home/prefs', () => {
     expect(loadPrefs('EU')).toMatchObject({ choices: 4, snippetStart: 'chorus' });
   });
 
+  it('playlist ranqueada salva vale; valor invalido volta para duelo 1v1', () => {
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ settingsV: 3, rankedPlaylist: 'arena_ffa' }));
+    expect(loadPrefs('EU').rankedPlaylist).toBe('arena_ffa');
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ settingsV: 3, rankedPlaylist: 'casual' }));
+    expect(loadPrefs('EU').rankedPlaylist).toBe('duel_1v1');
+  });
+
   it('modo complete salvo volta para classico', () => {
     localStorage.setItem(PREFS_KEY, JSON.stringify({ mode: 'complete', multiplayer: 'turns' }));
     expect(loadPrefs('EU')).toMatchObject({ mode: 'classic', multiplayer: 'turns' });
@@ -79,6 +87,16 @@ describe('home/prefs', () => {
   it('tempo de maratona invalido volta para 90 segundos', () => {
     localStorage.setItem(PREFS_KEY, JSON.stringify({ marathonSeconds: 45 }));
     expect(loadPrefs('EU').marathonSeconds).toBe(90);
+  });
+
+  it('roomSettingsFromPrefs so leva o que muda o padrao da sala', () => {
+    const base = loadPrefs('EU');
+    expect(roomSettingsFromPrefs({ ...base, snippetStart: 'start' })).toEqual({});
+    expect(roomSettingsFromPrefs(base)).toEqual({ snippetStart: 'chorus' });
+    expect(
+      roomSettingsFromPrefs({ ...base, choices: 5, hideCover: true, snippetStart: 'random', mode: 'marathon', marathonSeconds: 120 })
+    ).toEqual({ choices: 5, hideCover: true, snippetStart: 'random', marathonSeconds: 120 });
+    expect(roomSettingsFromPrefs({ ...base, snippetStart: 'start', mode: 'artist', marathonSeconds: 120 })).toEqual({});
   });
 
   it('JSON invalido volta aos padroes', () => {

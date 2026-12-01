@@ -5,42 +5,37 @@ import { setReducedMotion } from '../../mocks/motionState';
 import { renderWithProviders } from '../../helpers/g8-render';
 
 describe('ComboBadge', () => {
-  it('sequencia fria (0): icone neutro, fundo branco e multiplicador x1', () => {
+  it('sequencia fria (0): icone neutro, fundo branco e so a contagem', () => {
     renderWithProviders(<ComboBadge streak={0} />);
-    const badge = screen.getByLabelText('Combo 0, x1');
+    const badge = screen.getByLabelText('Combo 0');
     expect(badge).toBeInTheDocument();
     expect(badge).toHaveClass('bg-white');
     expect(screen.getByText('✦')).toBeInTheDocument();
-    expect(screen.getByText('x1')).toHaveClass('bg-grape-100');
+    expect(screen.queryByText(/^x\d/)).not.toBeInTheDocument();
   });
 
   it('sequencia 1 ainda e fria', () => {
     renderWithProviders(<ComboBadge streak={1} />);
     expect(screen.getByText('✦')).toBeInTheDocument();
-    expect(screen.getByLabelText('Combo 1, x1')).toBeInTheDocument();
+    expect(screen.getByLabelText('Combo 1')).toBeInTheDocument();
   });
 
-  it('sequencia quente (2): fogo, fundo laranja e multiplicador x1.5', () => {
+  it('sequencia quente (2): fogo e fundo laranja, sem multiplicador', () => {
     renderWithProviders(<ComboBadge streak={2} />);
     expect(screen.getByText('🔥')).toBeInTheDocument();
-    expect(screen.getByText('x1.5')).toHaveClass('bg-candy-yellow');
-    expect(screen.getByLabelText('Combo 2, x1.5')).toHaveClass('bg-candy-orange');
+    expect(screen.getByLabelText('Combo 2')).toHaveClass('bg-candy-orange');
+    expect(screen.queryByText(/^x\d/)).not.toBeInTheDocument();
   });
 
-  it('sequencia maxima: fogo e multiplicador maximo', () => {
-    renderWithProviders(<ComboBadge streak={MAX_COMBO_STREAK} />);
-    expect(screen.getByText('🔥')).toBeInTheDocument();
-    expect(screen.getByText('x5')).toBeInTheDocument();
-  });
-
-  it('acima do maximo continua limitado ao multiplicador maximo', () => {
+  it('mostra a sequencia real, inclusive acima do maximo dos efeitos', () => {
     renderWithProviders(<ComboBadge streak={MAX_COMBO_STREAK + 4} />);
-    expect(screen.getByText('x5')).toBeInTheDocument();
+    expect(screen.getByLabelText(`Combo ${MAX_COMBO_STREAK + 4}`)).toBeInTheDocument();
+    expect(screen.getByText('🔥')).toBeInTheDocument();
   });
 
   it('funciona com reduced motion', () => {
     setReducedMotion(true);
     renderWithProviders(<ComboBadge streak={3} />);
-    expect(screen.getByText('x2')).toBeInTheDocument();
+    expect(screen.getByLabelText('Combo 3')).toBeInTheDocument();
   });
 });

@@ -1,10 +1,11 @@
-import { ReactNode, useEffect, useState } from 'react';
+import { ReactNode, useCallback, useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import AvatarGroups from '../profile/AvatarGroups';
 import LanguageSelector from '../LanguageSelector';
 import Mark from '../brand/Mark';
+import { Drawer } from '../ui';
 import { playUiClick } from '../../utils/uiSound';
 export type HomeTab = 'solo' | 'online';
 
@@ -97,6 +98,9 @@ function PlayerStrip({ level, onProfile }: { level: number; onProfile: () => voi
   );
 }
 
+const DRAWER_ITEM =
+  'flex min-h-[3rem] items-center gap-2 rounded-2xl border-[3px] border-ink bg-white px-3 text-left font-display text-base font-bold text-ink shadow-pop-sm active:translate-y-[2px]';
+
 const TABS: { id: HomeTab; label: 'homePlaySolo' | 'homePlayOnline' }[] = [
   { id: 'solo', label: 'homePlaySolo' },
   { id: 'online', label: 'homePlayOnline' },
@@ -130,6 +134,8 @@ export default function MainMenu({
 }: Props) {
   const { t } = useLanguage();
   const reduceMotion = useReducedMotion();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
 
   const openTab = (next: HomeTab) => {
     if (next === 'solo') onSolo();
@@ -147,26 +153,62 @@ export default function MainMenu({
         <motion.header
           initial={reduceMotion ? false : { opacity: 0, y: -12 }}
           animate={{ opacity: 1, y: 0 }}
-          className="flex shrink-0 flex-col gap-1 rounded-3xl border-[3px] border-ink bg-grape-900/40 px-2.5 py-1 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-x-3 sm:py-1.5"
+          className="flex shrink-0 items-center justify-between gap-2 rounded-3xl border-[3px] border-ink bg-grape-900/40 px-2.5 py-1 sm:flex-wrap sm:gap-x-3 sm:py-1.5"
         >
           <div className="flex min-w-0 items-center gap-2">
+            {/* No celular o topo vira uma barra fina e o resto mora no menu lateral. */}
+            <button
+              type="button"
+              aria-label={t('menuOpen')}
+              aria-haspopup="dialog"
+              aria-expanded={menuOpen}
+              onClick={() => {
+                playUiClick();
+                setMenuOpen(true);
+              }}
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-white/40 bg-white/15 text-xl leading-none text-white hover:bg-white/25 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/70 sm:hidden"
+            >
+              <span aria-hidden="true">☰</span>
+            </button>
             <Mark size="sm" light />
             <div className="min-w-0">
-            <h1 className="font-display text-[clamp(1rem,2.2vh,1.35rem)] font-bold leading-none text-white text-outline">
-              {t('title')}
-            </h1>
-            <p className="mt-0.5 text-balance text-[clamp(0.65rem,1.3vh,0.75rem)] font-semibold leading-snug text-white/80">
-              {t('tagline')}
-            </p>
+              <h1 className="font-display text-[clamp(1rem,2.2vh,1.35rem)] font-bold leading-none text-white text-outline">
+                {t('title')}
+              </h1>
+              <p className="mt-0.5 text-balance text-[clamp(0.65rem,1.3vh,0.75rem)] font-semibold leading-snug text-white/80 max-sm:hidden">
+                {t('tagline')}
+              </p>
             </div>
           </div>
-          <div className="flex w-full flex-wrap items-center justify-end gap-1.5 sm:w-auto">
+          <div className="flex w-full flex-wrap items-center justify-end gap-1.5 max-sm:hidden sm:w-auto">
             <LanguageSelector />
             {onSettings && <IconButton label={t('settingsTitle')} icon="⚙️" onClick={onSettings} />}
             <IconButton label={t('homeStats')} icon="📊" onClick={onStats} />
             <PlayerStrip level={level} onProfile={onProfile} />
           </div>
         </motion.header>
+
+        <Drawer open={menuOpen} onClose={closeMenu} title={t('menuTitle')} closeLabel={t('menuClose')}>
+          <div className="rounded-2xl border-[3px] border-ink bg-grape-700 p-2">
+            <PlayerStrip level={level} onProfile={() => { closeMenu(); onProfile(); }} />
+          </div>
+          <div className="mt-1 flex flex-col gap-2">
+            <button type="button" className={DRAWER_ITEM} onClick={() => { closeMenu(); onStats(); }}>
+              <span aria-hidden="true">📊</span> {t('homeStats')}
+            </button>
+            {onSettings && (
+              <button type="button" className={DRAWER_ITEM} onClick={() => { closeMenu(); onSettings(); }}>
+                <span aria-hidden="true">⚙️</span> {t('settingsTitle')}
+              </button>
+            )}
+            <div className="flex items-center justify-between gap-2 rounded-2xl border-[3px] border-ink bg-white px-3 py-2">
+              <span className="font-display text-base font-bold">{t('menuLanguage')}</span>
+              <div className="rounded-full bg-grape-900/60 p-1">
+                <LanguageSelector />
+              </div>
+            </div>
+          </div>
+        </Drawer>
 
         <div className={`grid min-h-0 flex-1 grid-cols-1 items-start gap-2 overflow-y-auto ${settings ? 'xl:grid-cols-2 xl:items-stretch xl:[@media(min-height:640px)]:overflow-hidden' : ''}`}>
           <section className="flex min-w-0 flex-col gap-2 rounded-3xl border-[3px] border-ink bg-white/10 p-2 xl:min-h-0 xl:[@media(min-height:640px)]:h-full">

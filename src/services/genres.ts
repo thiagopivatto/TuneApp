@@ -89,6 +89,53 @@ export const GENRE_FAMILIES: GenreFamily[] = [
   },
 ];
 
+/**
+ * Como carregar as faixas de cada gênero curado. `deezerId` é o gênero oficial do Deezer (top do gênero);
+ * `queries` buscam playlists editoriais para os subgêneros que a API não separa.
+ * Nunca se usa busca por texto em faixas: "Pop" traria músicas com a palavra pop.
+ */
+export interface GenreStrategy {
+  deezerId?: number;
+  queries?: string[];
+}
+
+export const GENRE_STRATEGY: Record<string, GenreStrategy> = {
+  rock: { deezerId: 152 },
+  metal: { deezerId: 464, queries: ['heavy metal essentials', 'metal classics'] },
+  punk: { queries: ['punk rock classics', 'punk essentials'] },
+  emo: { queries: ['emo rock hits', 'emo essentials'] },
+  grunge: { queries: ['90s grunge hits', 'grunge essentials'] },
+  'indie-rock': { queries: ['indie rock essentials', 'indie rock hits'] },
+  alternative: { deezerId: 85 },
+  pop: { deezerId: 132 },
+  'dance-pop': { queries: ['dance pop hits', 'dance pop essentials'] },
+  'k-pop': { queries: ['k-pop hits', 'top k-pop'] },
+  synthpop: { queries: ['synthpop hits', '80s synthpop'] },
+  'hip-hop': { queries: ['hip hop hits', 'hip hop classics'] },
+  rap: { deezerId: 116 },
+  trap: { queries: ['trap hits', 'trap essentials'] },
+  electronic: { deezerId: 106 },
+  house: { queries: ['house music hits', 'house essentials'] },
+  techno: { queries: ['techno classics', 'techno essentials'] },
+  'drum-and-bass': { queries: ['drum and bass hits', 'dnb classics'] },
+  brasil: { deezerId: 75, queries: ['top brasil', 'sucessos brasil'] },
+  mpb: { queries: ['mpb essenciais', 'clássicos mpb'] },
+  sertanejo: { queries: ['top sertanejo', 'sertanejo hits'] },
+  funk: { queries: ['funk brasil hits', 'top funk'] },
+  pagode: { queries: ['pagode hits', 'samba e pagode'] },
+  'bossa-nova': { queries: ['bossa nova classics', 'bossa nova'] },
+  forro: { queries: ['forró hits', 'clássicos do forró'] },
+  jazz: { deezerId: 129 },
+  rnb: { deezerId: 165 },
+  latin: { deezerId: 197 },
+  country: { deezerId: 84 },
+  reggae: { deezerId: 144 },
+};
+
+export function genreStrategy(id: string): GenreStrategy | undefined {
+  return GENRE_STRATEGY[id];
+}
+
 export function genreSource(item: GenreItem): Source {
   return { id: item.id, type: 'genre', name: item.name, emoji: item.emoji };
 }

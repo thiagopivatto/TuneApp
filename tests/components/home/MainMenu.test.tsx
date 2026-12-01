@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import MainMenu, { HomeTab } from '../../../src/components/home/MainMenu';
 import { translations } from '../../../src/i18n/translations';
@@ -133,4 +133,66 @@ describe('MainMenu', () => {
     setup();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(pt.title);
   });
-});
+
+  describe('menu lateral (celular)', () => {
+    function setupDrawer(withSettings = true) {
+      setAuth({ displayName: 'Thiago' });
+      const handlers = {
+        onSolo: vi.fn(),
+        onOnline: vi.fn(),
+        onStats: vi.fn(),
+        onProfile: vi.fn(),
+        onSettings: withSettings ? vi.fn() : undefined,
+      };
+      renderWithProviders(
+        <MainMenu level={3} tab="solo" {...handlers}>
+          <div>conteudo</div>
+        </MainMenu>
+      );
+      return { ...handlers, user: userEvent.setup() };
+    }
+
+    it('comeca fechado e abre pelo botao de menu', async () => {
+      const { user } = setupDrawer();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      const opener = screen.getByRole('button', { name: pt.menuOpen });
+      expect(opener).toHaveAttribute('aria-expanded', 'false');
+      await user.click(opener);
+      expect(screen.getByRole('dialog', { name: pt.menuTitle })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: pt.menuOpen })).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('estatisticas e ajustes fecham o menu e chamam o callback', async () => {
+      const { user, onStats, onSettings } = setupDrawer();
+      await user.click(screen.getByRole('button', { name: pt.menuOpen }));
+      const drawer = within(screen.getByRole('dialog'));
+      await user.click(drawer.getByRole('button', { name: new RegExp(pt.homeStats) }));
+      expect(onStats).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('dialog')).toBeNull();
+
+      await user.click(screen.getByRole('button', { name: pt.menuOpen }));
+      await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: new RegExp(pt.settingsTitle) }));
+      expect(onSettings).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('o perfil do menu fecha e abre o perfil; mostra o nome e o idioma', async () => {
+      const { user, onProfile } = setupDrawer();
+      await user.click(screen.getByRole('button', { name: pt.menuOpen }));
+      const drawer = within(screen.getByRole('dialog'));
+      expect(drawer.getByText('Thiago')).toBeInTheDocument();
+      expect(drawer.getByText(pt.menuLanguage)).toBeInTheDocument();
+      await user.click(drawer.getByRole('button', { name: pt.profile }));
+      expect(onProfile).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('sem ajustes o item de configuracoes nao existe e o X fecha', async () => {
+      const { user } = setupDrawer(false);
+      await user.click(screen.getByRole('button', { name: pt.menuOpen }));
+      const drawer = within(screen.getByRole('dialog'));
+      expect(drawer.queryByRole('button', { name: new RegExp(pt.settingsTitle) })).toBeNull();
+      await user.click(drawer.getByRole('button', { name: pt.menuClose }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });});

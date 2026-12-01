@@ -1,4 +1,4 @@
-import { Difficulty, GameMode, QuestionKind, Source } from './game';
+import { Difficulty, GameMode, QuestionKind, SnippetStart, Source } from './game';
 
 export type RegionId = 'SA' | 'NA' | 'EU' | 'ASIA';
 export const REGIONS: RegionId[] = ['SA', 'NA', 'EU', 'ASIA'];
@@ -136,6 +136,15 @@ export interface OnlineMatchPlayer {
   xp: number;
 }
 
+/** Ajustes da sala escolhidos pelo anfitrião (os mesmos do modo solo que fazem sentido online). */
+export interface RoomSettings {
+  choices?: 3 | 4 | 5;
+  hideCover?: boolean;
+  snippetStart?: SnippetStart;
+  /** Duração total da maratona, em segundos. */
+  marathonSeconds?: number;
+}
+
 export interface OnlineMatch {
   id: string;
   code: string;
@@ -154,6 +163,7 @@ export interface OnlineMatch {
   selectedSource: Source | null;
   currentRound: number;
   roundStartedAt: string | null;
+  settings: RoomSettings;
 }
 
 export interface OnlineRoundPublic {

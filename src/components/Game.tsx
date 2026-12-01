@@ -1,18 +1,18 @@
-﻿import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { AnimatePresence, motion, useAnimationControls, useReducedMotion } from 'framer-motion';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
-import { loadProgress, loadTrackVote, saveTrackVote, type TrackVote } from '../storage/progress';
+import { loadProgress } from '../storage/progress';
 import PlayerMark from './game/PlayerMark';
 import { useVolume } from '../context/VolumeContext';
 import { audioEngine } from '../audio/audioEngine';
 import { isLiteDevice, tracksToWarm } from '../audio/liteMode';
 import { unlockAudio } from '../audio/context';
-import { PowerUpType, QuestionKind, Source } from '../types/game';
+import { PowerUpType, QuestionKind } from '../types/game';
 import { createInitialState, gameReducer } from '../game/gameReducer';
 import { useRound } from '../game/useRound';
 import { GameSession, GameSummary, buildSummary } from '../game/summary';
-import { MAX_COMBO_STREAK, COMBO_MULTIPLIERS, levelFromScore } from '../game/scoring';
+import { MAX_COMBO_STREAK, levelFromScore } from '../game/scoring';
 import { COUNTDOWN_STEP_MS, MAX_COMPLETE_ATTEMPTS, REVEAL_MS } from '../game/rules';
 import { useTrackDetails } from '../game/useTrackDetails';
 import { useAnimatedNumber } from '../game/useCountUp';
@@ -83,10 +83,9 @@ const MODE_DESC_KEYS: Record<string, TranslationKey> = {
   marathon: 'mode_marathon_desc',
 };
 
+/** O banner de sequência aparece de 2 acertos seguidos até o teto da comemoração. */
 function isTierUp(combo: number): boolean {
-  const now = COMBO_MULTIPLIERS[Math.min(combo, MAX_COMBO_STREAK)];
-  const before = COMBO_MULTIPLIERS[Math.min(Math.max(combo - 1, 0), MAX_COMBO_STREAK)];
-  return now > before;
+  return combo >= 2 && combo <= MAX_COMBO_STREAK;
 }
 
 function isTypingTarget(target: EventTarget | null): boolean {
@@ -162,7 +161,6 @@ export default function Game({ session, onFinish, onQuit }: Props) {
   const details = useTrackDetails(detailTracks);
   const running = round.status === 'running';
   const canAnswer = state.phase === 'question' && running && !showQuit;
-  const [trackVote, setTrackVote] = useState<TrackVote | null>(null);
   const answeringRef = useRef(false);
 
   /* ---------------------------- Preload inicial ---------------------------- */
@@ -281,36 +279,6 @@ export default function Game({ session, onFinish, onQuit }: Props) {
   useEffect(() => {
     answeringRef.current = false;
   }, [state.roundKey]);
-
-  useEffect(() => {
-    if (state.phase !== 'reveal') return;
-    const id = state.questions[state.index]?.track.id;
-    setTrackVote(id ? loadTrackVote(id) : null);
-  }, [state.phase, state.roundKey, state.index, state.questions]);
-
-  const castTrackVote = useCallback(
-    (vote: TrackVote) => {
-      const current = state.questions[state.index];
-      if (!current) return;
-      setTrackVote(vote);
-      saveTrackVote(current.track.id, vote);
-      if (vote !== 'like' || !auth.taste || typeof auth.updateTaste !== 'function') return;
-      const name = current.track.artist.name;
-      const exists = auth.taste.favoriteArtists.some((item) => item.name.toLowerCase() === name.toLowerCase());
-      if (exists) return;
-      const artist: Source = {
-        id: current.track.artist.id || `name:${name}`,
-        type: 'artist',
-        name,
-        image: current.track.album.cover,
-      };
-      void auth.updateTaste({
-        ...auth.taste,
-        favoriteArtists: [...auth.taste.favoriteArtists, artist].slice(0, 20),
-      });
-    },
-    [auth, state.index, state.questions]
-  );
 
   const handleOption = useCallback(
     (option: string, forcedPlayer?: number) => {
@@ -505,17 +473,18 @@ export default function Game({ session, onFinish, onQuit }: Props) {
           <motion.div
             key={state.resultSeq}
             aria-hidden="true"
-            initial={{ opacity: reduceMotion ? 0 : 0.4 }}
+            initial={{ opacity: reduceMotion ? 0 : result.correct ? 0.35 : 0.3 }}
             animate={{ opacity: 0 }}
             transition={{ duration: 0.7 }}
-            className={`pointer-events-none fixed inset-0 z-20 ${result.correct ? 'bg-candy-green' : 'bg-candy-red'}`}
+            // Clarão neutro (claro = acertou, escuro = errou): verde/vermelho já são as cores das alternativas.
+            className={`pointer-events-none fixed inset-0 z-20 ${result.correct ? 'bg-white' : 'bg-ink'}`}
           />
         )}
       </AnimatePresence>
 
       <motion.div
         animate={shake}
-        className="relative z-10 mx-auto flex h-full w-full max-w-[72rem] flex-col gap-1 overflow-y-auto px-3 py-1 sm:px-4 [@media(min-height:640px)]:overflow-hidden"
+        className="relative z-10 mx-auto flex h-full w-full max-w-[72rem] flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] sm:px-4"
       >
         <div className="sr-only" aria-live="polite" role="status">
           {announcement}
@@ -600,7 +569,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
 
         <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row lg:gap-6">
           {/* Capa do album (nitida na revelacao) */}
-          <div className="relative min-h-[8rem] flex-1 lg:min-h-0 lg:flex-[1.1]">
+          <div className="relative min-h-[6.5rem] flex-1 lg:min-h-0 lg:flex-[1.1]">
             {question && (
               <CoverArt
                 src={question.track.album.cover}
@@ -616,7 +585,6 @@ export default function Game({ session, onFinish, onQuit }: Props) {
             <FloatingPoints
               resultId={state.resultSeq}
               points={revealed && result?.correct ? result.points : 0}
-              multiplier={result?.multiplier ?? 1}
             />
             <ReactionToast
               text={revealed && result && !duel ? t(result.reaction) : ''}
@@ -628,7 +596,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
 
           {/* Pergunta (ou faixa de revelacao), respostas e power-ups */}
           <div className="shrink-0 lg:flex-1 lg:min-h-0 flex flex-col justify-center gap-2">
-            <div className="flex min-h-[4.5rem] flex-col justify-center">
+            <div className="flex min-h-[6rem] flex-col justify-center">
               {revealed && question ? (
                 <RevealCard
                   question={question}
@@ -642,8 +610,6 @@ export default function Game({ session, onFinish, onQuit }: Props) {
                   durationMs={REVEAL_MS}
                   roundKey={state.roundKey}
                   skippable
-                  trackVote={trackVote}
-                  onTrackVote={castTrackVote}
                 />
               ) : (
                 <div className="flex flex-col items-center gap-1 text-center leading-tight">

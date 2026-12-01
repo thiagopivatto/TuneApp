@@ -157,29 +157,28 @@ export default function SettingsCard({
               options={CHOICE_OPTIONS.map((value) => ({ value: value as 3 | 4 | 5, name: String(value) }))}
               stacked={stacked}
             />
+            {/* Ordem: Power-ups, Trecho da música, Capa. Power-ups só no solo (a sala online não tem barra deles). */}
             {!room && (
-              <>
-                <ToggleRow
-                  label={t('powerUps')}
-                  checked={prefs.powerUps}
-                  onChange={(powerUps) => onChange({ powerUps })}
-                  stacked={stacked}
-                />
-                <ToggleRow
-                  label={t('settingCover')}
-                  checked={!prefs.hideCover}
-                  onChange={(show) => onChange({ hideCover: !show })}
-                  stacked={stacked}
-                />
-                <PillRow
-                  label={t('settingSnippetStart')}
-                  value={prefs.snippetStart}
-                  onPick={(snippetStart) => onChange({ snippetStart })}
-                  options={SNIPPET_STARTS.map((value) => ({ value, name: t(START_LABELS[value]) }))}
-                  stacked={stacked}
-                />
-              </>
+              <ToggleRow
+                label={t('powerUps')}
+                checked={prefs.powerUps}
+                onChange={(powerUps) => onChange({ powerUps })}
+                stacked={stacked}
+              />
             )}
+            <PillRow
+              label={t('settingSnippetStart')}
+              value={prefs.snippetStart}
+              onPick={(snippetStart) => onChange({ snippetStart })}
+              options={SNIPPET_STARTS.map((value) => ({ value, name: t(START_LABELS[value]) }))}
+              stacked={stacked}
+            />
+            <ToggleRow
+              label={t('settingCover')}
+              checked={!prefs.hideCover}
+              onChange={(show) => onChange({ hideCover: !show })}
+              stacked={stacked}
+            />
           </div>
           <p className={`text-xs font-semibold leading-snug opacity-70 ${stacked ? 'hidden xl:block' : ''}`}>
             {marathon

@@ -16,6 +16,7 @@ import RankProgressBanner from './rank/RankProgressBanner';
 import { Avatar, Button, Card, Chip, StatTile } from './ui';
 import Mark from './brand/Mark';
 import type { TranslationKey } from '../i18n/translations';
+import { buildShareCard, renderShareImage, shareOrSaveImage } from '../game/shareImage';
 
 interface Props {
   summary: GameSummary;
@@ -72,6 +73,8 @@ export default function GameOver({
 
   const displayScore = useCountUp(solo.score, 1200, !reduceMotion);
   const [confettiKey, setConfettiKey] = useState(0);
+  const [sharing, setSharing] = useState(false);
+  const [shareNote, setShareNote] = useState<string | null>(null);
 
   useEffect(() => {
     playFinishSound(volume, isMuted, Boolean(celebrate));
@@ -132,36 +135,61 @@ export default function GameOver({
         : t('tie')
       : t('gameOver');
 
-  const statCols = avgSeconds !== null ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-3';
+  /** Gera o cartão de estatísticas e abre o compartilhar do aparelho (ou baixa a imagem). */
+  const shareStats = async () => {
+    setSharing(true);
+    setShareNote(null);
+    try {
+      const data = buildShareCard({
+        summary,
+        headline: headerTitle,
+        t,
+        footer: window.location.host || t('title'),
+      });
+      const blob = await renderShareImage(data);
+      if (!blob) {
+        setShareNote(t('shareImageError'));
+        return;
+      }
+      const outcome = await shareOrSaveImage(blob, 'tuneapp-stats.png', t('shareImageText', { score: solo.score }));
+      if (outcome === 'saved') setShareNote(t('shareImageSaved'));
+    } catch {
+      setShareNote(t('shareImageError'));
+    } finally {
+      setSharing(false);
+    }
+  };
+
+  const statCols = avgSeconds !== null ? 'grid-cols-4' : 'grid-cols-3';
   const visibleSimilar = similar.slice(0, 5);
 
   return (
     <div className="h-full overflow-hidden">
       <Confetti burstKey={confettiKey} amount={multi ? 160 : 130} />
 
-      <div className="mx-auto flex h-full max-w-5xl flex-col gap-2 overflow-hidden px-3 py-2 sm:px-5">
+      <div className="mx-auto flex h-full max-w-5xl flex-col gap-1.5 overflow-hidden px-3 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] sm:gap-2 sm:px-5 sm:py-2">
         <motion.div
           initial={reduceMotion ? false : { opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
           className="shrink-0 text-center"
         >
-          <div className="mb-1 flex items-center justify-center gap-2">
+          <div className="mb-1 flex items-center justify-center gap-2 max-sm:hidden">
             <Mark size="sm" light />
             <span aria-hidden="true" className="text-2xl leading-none">
               {celebrate ? '🏆' : '🎵'}
             </span>
           </div>
-          <h1 className="font-display text-2xl font-bold leading-tight text-white text-outline sm:text-3xl">
+          <h1 className="font-display text-xl font-bold leading-tight text-white text-outline sm:text-3xl">
             {headerTitle}
           </h1>
-          <p className="text-sm font-bold text-white/90 truncate">
+          <p className="truncate text-xs font-bold text-white/90 sm:text-sm">
             {summary.session.label} · {t(`mode_${settings.mode}` as TranslationKey)} ·{' '}
             {t(`diff_${settings.difficulty}` as TranslationKey)}
           </p>
         </motion.div>
 
         {(highlights.fastest || highlights.missed || highlights.bestCombo > 0) && (
-          <div className="grid shrink-0 grid-cols-3 gap-2">
+          <div className="grid shrink-0 grid-cols-3 gap-2 [@media(max-height:719px)]:hidden">
             {highlights.fastest && (
               <Card tone="yellow" className="!p-2">
                 <div className="text-xs font-bold uppercase tracking-wide opacity-70">{t('overHighlightFast')}</div>
@@ -186,15 +214,15 @@ export default function GameOver({
         )}
 
         {/* Painel unico rolavel: no celular tudo empilhado; no desktop duas colunas independentes. */}
-        <div className="flex min-h-0 flex-1 flex-col gap-2 max-lg:scroll-y lg:flex-row lg:overflow-hidden">
-          <div className="flex shrink-0 flex-col gap-2 lg:w-5/12 lg:min-h-0">
+        <div className="flex min-h-0 flex-1 flex-col gap-1.5 max-lg:scroll-y sm:gap-2 lg:flex-row lg:overflow-hidden">
+          <div className="flex shrink-0 flex-col gap-1.5 sm:gap-2 lg:w-5/12 lg:min-h-0">
             {onlineMeta ? (
               <>
                 {onlineMeta.isRanked && onlineSelf && (
                   <RankProgressBanner player={onlineSelf} matchesPlayedAfter={onlineMeta.matchesPlayedAfter} />
                 )}
 
-                <ul className={`grid gap-2 ${onlineMeta.players.length === 2 ? 'grid-cols-2' : 'grid-cols-1'}`}>
+                <ul className="grid grid-cols-2 gap-1.5 sm:gap-2">
                   {onlineMeta.players.slice(0, 6).map((p) => {
                     const isChamp = p.placement === 1;
                     const isMe = p.actorKey === onlineMeta.selfActorKey;
@@ -202,7 +230,7 @@ export default function GameOver({
                       onlineMeta.playlist === 'doubles_2v2' ? (p.team === 0 ? 'blue' : 'pink') : isMe ? 'yellow' : 'white';
                     return (
                       <li key={p.actorKey}>
-                        <Card tone={tone} className="flex items-center gap-2 !p-2 min-h-[3.25rem] shadow-pop-sm">
+                        <Card tone={tone} className="flex items-center gap-1.5 !p-1.5 min-h-[3rem] shadow-pop-sm sm:gap-2 sm:!p-2">
                           <span className="w-7 shrink-0 text-center font-display text-lg font-bold">
                             #{p.placement ?? 1}
                           </span>
@@ -253,9 +281,9 @@ export default function GameOver({
                   initial={reduceMotion ? false : { scale: 0.92, opacity: 0 }}
                   animate={{ scale: 1, opacity: 1 }}
                 >
-                  <Card tone="white" className="text-center">
+                  <Card tone="white" className="text-center max-sm:!p-2">
                     <div className="text-xs font-bold uppercase tracking-wide opacity-70">{t('finalScore')}</div>
-                    <div className="font-display text-6xl sm:text-7xl font-bold leading-none tabular-nums my-2">
+                    <div className="my-1 font-display text-5xl font-bold leading-none tabular-nums sm:my-2 sm:text-7xl">
                       {displayScore}
                     </div>
 
@@ -275,15 +303,15 @@ export default function GameOver({
                   </Card>
                 </motion.div>
 
-                <div className={`grid ${statCols} gap-2`}>
-                  <StatTile
+                <div className={`grid ${statCols} gap-1.5 sm:gap-2`}>
+                  <StatTile compact
                     tone="green"
                     label={survival ? t('songsSurvived') : t('correct')}
                     value={`${solo.correct}/${summary.totalQuestions}`}
                   />
-                  <StatTile tone="blue" label={t('accuracy')} value={`${accuracy}%`} />
-                  <StatTile tone="yellow" label={t('bestCombo')} icon="🔥" value={solo.bestCombo} />
-                  {avgSeconds !== null && <StatTile tone="pink" label={t('overAvgTime')} value={`${avgSeconds}s`} />}
+                  <StatTile compact tone="blue" label={t('accuracy')} value={`${accuracy}%`} />
+                  <StatTile compact tone="yellow" label={t('bestCombo')} icon="🔥" value={solo.bestCombo} />
+                  {avgSeconds !== null && <StatTile compact tone="pink" label={t('overAvgTime')} value={`${avgSeconds}s`} />}
                 </div>
               </>
             ) : (
@@ -341,51 +369,55 @@ export default function GameOver({
           <div className="flex min-w-0 flex-1 flex-col gap-2">
           {/* Musicas da partida */}
           <Card tone="white" flush className="flex shrink-0 flex-col overflow-hidden">
-            <h2 className="shrink-0 border-b-[3px] border-ink bg-grape-100 px-3 py-1 font-display text-base font-bold">
+            <h2 className="shrink-0 border-b-[3px] border-ink bg-grape-100 px-3 py-0.5 font-display text-sm font-bold sm:py-1 sm:text-base">
               {t('songsPlayed')}
             </h2>
-            <ul className="grid grid-cols-1 gap-1 p-1.5 sm:grid-cols-2">
+            <ul className="grid grid-cols-2 gap-1 p-1 sm:p-1.5">
               {summary.history.map((round, index) => {
                 const track = round.question.track;
                 const info = summary.details[track.id];
                 const album = info?.albumTitle ?? track.album.title;
                 return (
-                  <li key={`${round.question.id}-${index}`} className="flex min-w-0 items-center gap-1.5 rounded-xl bg-grape-50 px-1.5 py-1">
+                  <li key={`${round.question.id}-${index}`} className="flex min-w-0 items-center gap-1.5 rounded-xl bg-grape-50 px-1 py-0.5 sm:px-1.5 sm:py-1">
                     <img
                       src={track.album.cover}
                       alt=""
-                      className="h-9 w-9 shrink-0 rounded-md border border-ink object-cover bg-grape-100 sm:h-7 sm:w-7"
+                      className="h-7 w-7 shrink-0 rounded-md border border-ink object-cover bg-grape-100"
                       loading="lazy"
                     />
                     <span className="min-w-0 flex-1 leading-tight">
                       <span className="block truncate text-xs font-bold">{track.title}</span>
-                      <span className="block truncate text-xs font-semibold opacity-70">{track.artist.name}</span>
-                      <span className="block truncate text-xs opacity-60">
+                      <span className="block truncate text-[0.7rem] font-semibold opacity-70 sm:text-xs">{track.artist.name}</span>
+                      <span className="block truncate text-xs opacity-60 max-sm:hidden">
                         {album}
                         {info?.year ? ` · ${info.year}` : ''}
                       </span>
-                      <span className="mt-0.5 flex flex-wrap items-center gap-1">
-                        {round.answers.slice(0, 2).map((answer) => {
-                          const player = summary.players[answer.playerId];
-                          return (
-                            <span key={answer.playerId} className="inline-flex flex-wrap items-center gap-1 text-xs">
-                              {multi && player && <span className="font-semibold opacity-70">{player.name}:</span>}
-                              {answer.correct ? (
-                                <Chip tone="green">
-                                  ✓ {t('overHit')} +{answer.points}
-                                </Chip>
-                              ) : answer.timedOut ? (
-                                <Chip tone="orange">⏰ {t('timeUp')}</Chip>
-                              ) : (
-                                <Chip tone="pink">✗ {t('missed')}</Chip>
-                              )}
-                              {!answer.timedOut && (
-                                <span className="font-semibold opacity-60">{formatMsShort(answer.elapsedMs)}s</span>
-                              )}
-                            </span>
-                          );
-                        })}
-                      </span>
+                    </span>
+                    <span className="flex shrink-0 flex-wrap items-center justify-end gap-0.5 sm:gap-1">
+                      {round.answers.map((answer) => {
+                        const player = summary.players[answer.playerId];
+                        return (
+                          <span key={answer.playerId} className="inline-flex items-center gap-1 text-xs">
+                            {multi && player && <span className="font-semibold opacity-70 max-sm:hidden">{player.name}:</span>}
+                            {answer.correct ? (
+                              <Chip tone="green" title={t('overHit')}>
+                                ✓<span className="max-sm:sr-only"> {t('overHit')} +{answer.points}</span>
+                              </Chip>
+                            ) : answer.timedOut ? (
+                              <Chip tone="orange" title={t('timeUp')}>
+                                ⏰<span className="max-sm:sr-only"> {t('timeUp')}</span>
+                              </Chip>
+                            ) : (
+                              <Chip tone="pink" title={t('missed')}>
+                                ✗<span className="max-sm:sr-only"> {t('missed')}</span>
+                              </Chip>
+                            )}
+                            {!answer.timedOut && (
+                              <span className="font-semibold opacity-60 max-sm:hidden">{formatMsShort(answer.elapsedMs)}s</span>
+                            )}
+                          </span>
+                        );
+                      })}
                     </span>
                   </li>
                 );
@@ -396,12 +428,12 @@ export default function GameOver({
           {similar.length > 0 && onPlaySource && (
             <div className="grid w-full grid-cols-2 items-center gap-1.5 sm:flex sm:flex-wrap">
               <p className="col-span-2 shrink-0 text-xs font-bold text-white">{t('overSimilar')}</p>
-              {visibleSimilar.map((source) => (
+              {visibleSimilar.map((source, index) => (
                 <button
                   key={source.id}
                   type="button"
                   onClick={() => onPlaySource(source)}
-                  className="flex w-full min-w-0 items-center gap-1 rounded-full border-2 border-ink bg-white py-0.5 pl-0.5 pr-2 text-xs font-bold text-ink sm:w-auto sm:max-w-[9rem]"
+                  className={`flex w-full min-w-0 items-center gap-1 rounded-full border-2 border-ink bg-white py-0.5 pl-0.5 pr-2 text-xs font-bold text-ink sm:w-auto sm:max-w-[9rem] ${index >= 2 ? 'max-sm:hidden' : ''}`}
                 >
                   {source.image ? (
                     <img
@@ -422,14 +454,14 @@ export default function GameOver({
           </div>
         </div>
 
-        <div className="grid shrink-0 grid-cols-2 gap-2 rounded-2xl bg-grape-900/95 p-2">
+        <div className="grid shrink-0 grid-cols-3 gap-1.5 rounded-2xl bg-grape-900/95 p-1.5 sm:gap-2 sm:p-2">
           {onlineMeta && onRematch && (
-            <Button variant="pink" size="md" className="col-span-2" onClick={() => setVoting((open) => !open)}>
+            <Button variant="pink" size="md" className="col-span-3" onClick={() => setVoting((open) => !open)}>
               {t('rematch')}
             </Button>
           )}
           {voting && onRematch && (
-            <div className="col-span-2 grid grid-cols-2 gap-2">
+            <div className="col-span-3 grid grid-cols-2 gap-1.5">
               <p className="col-span-2 text-xs font-bold text-white">{t('rematchPick')}</p>
               {[
                 { source: summary.session.source, label: t('rematchCurrent') },
@@ -445,7 +477,7 @@ export default function GameOver({
                     setPicked(index);
                     onRematch(option.source);
                   }}
-                  className={`rounded-2xl border-[3px] border-ink px-2 py-2 text-sm font-bold text-ink ${
+                  className={`rounded-2xl border-[3px] border-ink px-2 py-1.5 text-sm font-bold text-ink ${
                     picked === index ? 'bg-candy-yellow' : 'bg-white'
                   }`}
                 >
@@ -454,22 +486,33 @@ export default function GameOver({
               ))}
             </div>
           )}
-          <Button
-            variant="primary"
-            size="lg"
-            onClick={onPlayAgain}
-            className={onViewDetails ? 'col-span-2' : ''}
-          >
+          <Button variant="primary" size="md" onClick={onPlayAgain} className="col-span-3 sm:min-h-[3.25rem] sm:text-lg">
             {onlineMeta ? t('backToLobby') : t('playAgain')}
           </Button>
-          {onViewDetails && (
-            <Button variant="blue" size="md" onClick={onViewDetails} className="text-sm leading-tight">
+          <Button
+            variant="green"
+            size="sm"
+            disabled={sharing}
+            onClick={() => void shareStats()}
+            className="px-2 text-xs leading-tight sm:text-sm"
+          >
+            <span aria-hidden="true">📤</span> {sharing ? t('shareImageBusy') : t('shareImage')}
+          </Button>
+          {onViewDetails ? (
+            <Button variant="blue" size="sm" onClick={onViewDetails} className="px-2 text-xs leading-tight sm:text-sm">
               {t('overViewDetails')}
             </Button>
+          ) : (
+            <span aria-hidden="true" />
           )}
-          <Button variant="light" size="md" onClick={onBackToHome}>
+          <Button variant="light" size="sm" onClick={onBackToHome} className="px-2 text-xs leading-tight sm:text-sm">
             {t('backToHome')}
           </Button>
+          {shareNote && (
+            <p role="status" className="col-span-3 text-center text-xs font-bold text-white">
+              {shareNote}
+            </p>
+          )}
         </div>
       </div>
     </div>

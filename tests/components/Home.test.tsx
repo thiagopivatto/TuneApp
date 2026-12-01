@@ -148,6 +148,7 @@ describe('Home', () => {
         onlineTab: 'ranked',
         casualMaxPlayers: 4,
         rankedMode: 'classic',
+        rankedPlaylist: 'duel_1v1',
         regions: ['EU'],
         mode: 'classic',
         difficulty: 'easy',
@@ -236,7 +237,7 @@ describe('Home', () => {
       const pills = screen.getAllByRole('radio');
       expect(pills.length).toBeGreaterThan(10);
       const shape = (pill: HTMLElement) =>
-        ['h-8', 'w-[4.4rem]', 'text-[11px]', 'sm:h-9', 'sm:w-[5.25rem]', 'sm:text-xs'].every((token) => pill.className.split(/\s+/).includes(token));
+        ['h-8', 'w-[3.8rem]', 'text-[11px]', 'sm:h-9', 'sm:w-[5.25rem]', 'sm:text-xs'].every((token) => pill.className.split(/\s+/).includes(token));
       expect(pills.every(shape)).toBe(true);
     });
 
@@ -626,6 +627,7 @@ describe('Home', () => {
           preferredSource: ROCK,
           listed: false,
           maxPlayers: 4,
+          settings: { snippetStart: 'chorus' },
         });
       });
 
@@ -657,11 +659,10 @@ describe('Home', () => {
         expect(button(rx(pt.mode_year))).toBeEnabled();
         await pickDecade(user);
         expect(screen.getByRole('radiogroup', { name: pt.casualPlayers })).toBeInTheDocument();
-        // Na sala só vale online a quantidade de alternativas; o resto é da partida local.
+        // A sala usa os mesmos ajustes do solo, menos power-ups (sem barra deles online).
         expect(screen.getByRole('radiogroup', { name: pt.settingChoices })).toBeInTheDocument();
-        for (const name of [pt.powerUps, pt.settingCover, pt.settingSnippetStart]) {
-          expect(screen.queryByRole('radiogroup', { name })).toBeNull();
-        }
+        expect(screen.getByRole('radiogroup', { name: pt.settingSnippetStart })).toBeInTheDocument();
+        expect(screen.queryByRole('radiogroup', { name: pt.powerUps })).toBeNull();
         expect(screen.getByRole('radio', { name: pt.casualPlayerOption.replace('{n}', '8') })).toHaveAttribute(
           'aria-checked',
           'true',

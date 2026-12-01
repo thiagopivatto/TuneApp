@@ -98,6 +98,7 @@ function makeMatch(overrides: Partial<OnlineMatch> = {}): OnlineMatch {
     selectedSource: null,
     currentRound: 0,
     roundStartedAt: null,
+    settings: {},
     ...overrides,
   };
 }
@@ -1077,14 +1078,15 @@ describe('useOnlineMatch - avanco de rodada (host)', () => {
       correctAnswer: 'Song A',
       track: { id: 't0', title: 'Song A', artist: { name: 'Artist A' }, album: { title: 'Album A', cover: 'http://c0' } },
     });
-    // players da closure atual: [Me, Opp]
+    // Na partida a ordem era [Me, Opp]; no resumo os indices seguem a colocacao final [Opp, Me].
+    // Cada resposta continua com o dono certo (nada de trocar quem acertou com quem errou).
     expect(summary.history[0].answers).toEqual([
-      { playerId: 0, answer: 'Song A', correct: true, timedOut: false, points: 800, multiplier: 1.5, timeLeftMs: 8000, elapsedMs: 2000 },
-      { playerId: 1, answer: null, correct: false, timedOut: true, points: 0, multiplier: 1, timeLeftMs: 0, elapsedMs: 10000 },
+      { playerId: 0, answer: null, correct: false, timedOut: true, points: 0, multiplier: 1, timeLeftMs: 0, elapsedMs: 10000 },
+      { playerId: 1, answer: 'Song A', correct: true, timedOut: false, points: 800, multiplier: 1.5, timeLeftMs: 8000, elapsedMs: 2000 },
     ]);
     expect(summary.history[1].answers).toEqual([
-      { playerId: 0, answer: null, correct: false, timedOut: true, points: 0, multiplier: 1, timeLeftMs: 0, elapsedMs: 10000 },
-      { playerId: 1, answer: 'Song B', correct: false, timedOut: false, points: 0, multiplier: 1, timeLeftMs: 6000, elapsedMs: 4000 },
+      { playerId: 0, answer: 'Song B', correct: false, timedOut: false, points: 0, multiplier: 1, timeLeftMs: 6000, elapsedMs: 4000 },
+      { playerId: 1, answer: null, correct: false, timedOut: true, points: 0, multiplier: 1, timeLeftMs: 0, elapsedMs: 10000 },
     ]);
     expect(summary.details).toEqual({
       t0: { albumTitle: 'Album A', albumCover: 'http://c0', year: undefined },
