@@ -24,6 +24,7 @@ function setup(auth: Partial<AuthValue> = {}, level = 3, tab: HomeTab = 'solo') 
     onOnline: vi.fn(),
     onStats: vi.fn(),
     onProfile: vi.fn(),
+    onPowerUps: vi.fn(),
   };
   renderWithProviders(
     <MainMenu level={level} tab={tab} settings={<div>ajustes</div>} {...handlers}>
@@ -133,6 +134,12 @@ describe('MainMenu', () => {
     await user.click(screen.getByRole('button', { name: pt.profile }));
     expect(onStats).toHaveBeenCalledTimes(1);
     expect(onProfile).toHaveBeenCalledTimes(1);
+  });
+
+  it('o atalho de power-ups no topo chama o callback', async () => {
+    const { user, onPowerUps } = setup();
+    await user.click(screen.getByRole('button', { name: pt.powerUps }));
+    expect(onPowerUps).toHaveBeenCalledTimes(1);
   });
 
   it('nao tem rodape: regras e textos legais ficam nos ajustes e o idioma no menu', () => {

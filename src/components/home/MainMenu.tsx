@@ -16,6 +16,7 @@ interface Props {
   onOnline: () => void;
   onStats: () => void;
   onSettings?: () => void;
+  onPowerUps?: () => void;
   onProfile: () => void;
   /** Coluna da aba ativa: tipos ou sala. */
   children: ReactNode;
@@ -127,6 +128,7 @@ export default function MainMenu({
   onOnline,
   onStats,
   onSettings,
+  onPowerUps,
   onProfile,
   children,
   settings,
@@ -182,6 +184,7 @@ export default function MainMenu({
           </div>
           <div className="flex w-full flex-wrap items-center justify-end gap-1.5 max-sm:hidden sm:w-auto">
             <LanguageSelector />
+            {onPowerUps && <IconButton label={t('powerUps')} icon="✨" onClick={onPowerUps} />}
             {onSettings && <IconButton label={t('settingsTitle')} icon="⚙️" onClick={onSettings} />}
             <IconButton label={t('homeStats')} icon="📊" onClick={onStats} />
             <PlayerStrip level={level} onProfile={onProfile} />
@@ -196,6 +199,11 @@ export default function MainMenu({
             <button type="button" className={DRAWER_ITEM} onClick={() => { closeMenu(); onStats(); }}>
               <span aria-hidden="true">📊</span> {t('homeStats')}
             </button>
+            {onPowerUps && (
+              <button type="button" className={DRAWER_ITEM} onClick={() => { closeMenu(); onPowerUps(); }}>
+                <span aria-hidden="true">✨</span> {t('powerUps')}
+              </button>
+            )}
             {onSettings && (
               <button type="button" className={DRAWER_ITEM} onClick={() => { closeMenu(); onSettings(); }}>
                 <span aria-hidden="true">⚙️</span> {t('settingsTitle')}

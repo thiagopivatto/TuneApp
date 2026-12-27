@@ -9,28 +9,28 @@ export const POWER_UP_KEYS: Record<PowerUpType, string> = {
   double: 'R',
 };
 
-const ICONS: Record<PowerUpType, string> = {
+export const POWER_UP_ICONS: Record<PowerUpType, string> = {
   fifty: '🎯',
   skip: '⏭️',
   time: '⏱️',
   double: '✨',
 };
 
-const COLORS: Record<PowerUpType, string> = {
+export const POWER_UP_COLORS: Record<PowerUpType, string> = {
   fifty: 'bg-candy-blue',
   skip: 'bg-candy-orange',
   time: 'bg-candy-green',
   double: 'bg-candy-pink',
 };
 
-const LABEL_KEYS: Record<PowerUpType, TranslationKey> = {
+export const POWER_UP_LABEL_KEYS: Record<PowerUpType, TranslationKey> = {
   fifty: 'puFifty',
   skip: 'puSkip',
   time: 'puTime',
   double: 'puDouble',
 };
 
-const DESC_KEYS: Record<PowerUpType, TranslationKey> = {
+export const POWER_UP_DESC_KEYS: Record<PowerUpType, TranslationKey> = {
   fifty: 'puFiftyDesc',
   skip: 'puSkipDesc',
   time: 'puTimeDesc',
@@ -62,17 +62,17 @@ export default function PowerUpBar({ counts, available, doubleActive, onUse }: P
             type="button"
             disabled={!usable}
             onClick={() => onUse(type)}
-            title={`${t(DESC_KEYS[type])} (${POWER_UP_KEYS[type]})`}
-            aria-label={`${t(LABEL_KEYS[type])}: ${count}`}
+            title={`${t(POWER_UP_DESC_KEYS[type])} (${POWER_UP_KEYS[type]})`}
+            aria-label={`${t(POWER_UP_LABEL_KEYS[type])}: ${count}`}
             aria-pressed={active}
             className={`relative w-[44px] h-[44px] shrink-0 rounded-full border-[3px] border-ink text-xl leading-none transition-all
               focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/70 ${
                 usable
-                  ? `${COLORS[type]} shadow-pop-sm active:translate-y-[3px] active:shadow-none hover:brightness-105`
+                  ? `${POWER_UP_COLORS[type]} shadow-pop-sm active:translate-y-[3px] active:shadow-none hover:brightness-105`
                   : 'bg-white/60 opacity-50 cursor-not-allowed'
               } ${active ? 'ring-4 ring-candy-yellow' : ''}`}
           >
-            <span aria-hidden="true">{ICONS[type]}</span>
+            <span aria-hidden="true">{POWER_UP_ICONS[type]}</span>
             <span
               aria-hidden="true"
               className="absolute -top-2 -right-2 min-w-[1.25rem] h-5 px-1 rounded-full border-2 border-ink bg-white text-ink text-xs font-bold leading-none flex items-center justify-center"
