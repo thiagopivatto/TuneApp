@@ -72,6 +72,26 @@ describe('StatsScreen', () => {
       expect(computeStats).not.toHaveBeenCalled();
     });
 
+    it('abre o historico e volta para as estatisticas', () => {
+      setup(makeStats());
+      const onBack = vi.fn();
+      renderLang(<StatsScreen onBack={onBack} />);
+      fireEvent.click(screen.getByRole('button', { name: 'History' }));
+      expect(screen.getByRole('heading', { level: 1, name: 'Match history' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(screen.getByRole('heading', { level: 1, name: 'My stats' })).toBeInTheDocument();
+      expect(onBack).not.toHaveBeenCalled();
+    });
+
+    it('com closeDetailToParent o voltar do historico sai da tela', () => {
+      setup(makeStats());
+      const onBack = vi.fn();
+      renderLang(<StatsScreen onBack={onBack} initialEntryId="a" closeDetailToParent />);
+      expect(screen.queryByRole('heading', { level: 1, name: 'Match history' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
     it('cabecalho com titulo e voltar', () => {
       setup(null);
       const onBack = vi.fn();
@@ -99,6 +119,12 @@ describe('StatsScreen', () => {
   });
 
   describe('grade de numeros', () => {
+    it('sem partidas no agregado a taxa de vitoria e 0%', () => {
+      setup(makeStats({ games: 0, wins: 0 }));
+      renderLang(<StatsScreen onBack={vi.fn()} />);
+      expect(tileValue('Win rate')).toBe('0%');
+    });
+
     it('mostra os 11 numeros formatados', () => {
       setup(makeStats());
       renderLang(<StatsScreen onBack={vi.fn()} />);
@@ -326,6 +352,23 @@ describe('StatsScreen', () => {
     }
     // Os graficos principais continuam la.
     expect(region('Last 7 days')).toBeInTheDocument();
+  });
+
+  it('mostra o aproveitamento por tipo de partida', () => {
+    setup(
+      makeStats({
+        byKind: [
+          { key: 'solo', games: 6, accuracy: 80, avgScore: 900, bestScore: 2000 },
+          { key: 'local_versus', games: 3, accuracy: 50, avgScore: 400, bestScore: 800 },
+          { key: 'online', games: 3, accuracy: 70, avgScore: 700, bestScore: 1500 },
+        ],
+      }),
+    );
+    renderLang(<StatsScreen onBack={vi.fn()} />);
+    const section = region('Where you play');
+    expect(within(section).getByText('Solo')).toBeInTheDocument();
+    expect(within(section).getByText('Versus')).toBeInTheDocument();
+    expect(within(section).getByText('Online')).toBeInTheDocument();
   });
   describe('ranking entre amigos', () => {
     const logged = (extra: Parameters<typeof setAuth>[0] = {}) =>

@@ -78,7 +78,7 @@ const basePrefs: StoredPrefs = {
   hideCover: false,
   choices: 4,
   snippetStart: 'start',
-  settingsV: 3,
+  settingsV: 4,
 };
 
 interface Move {
@@ -262,10 +262,10 @@ describe('simulacao online: uma partida completa em cada modo', () => {
 });
 
 describe('simulacao online: ajustes da sala valem para todos', () => {
-  it('alternativas, capa escondida e trecho chegam do anfitriao aos dois clientes', async () => {
+  it('alternativas diferentes do padrao chegam do anfitriao aos dois clientes', async () => {
     const { matchId } = await openRoom({ choices: 5, hideCover: true, snippetStart: 'chorus' });
     const { match, rounds } = await startMatch(matchId, 5);
-    expect(match?.settings).toEqual({ choices: 5, hideCover: true, snippetStart: 'chorus' });
+    expect(match?.settings).toEqual({ choices: 5 });
     expect(rounds.every((round) => round.options.length === 5)).toBe(true);
   });
 

@@ -515,6 +515,16 @@ describe('Search', () => {
       expect(style().top).toBe('346px');
     });
 
+    it('focar o campo com a lista aberta recalcula a posicao', async () => {
+      const { input } = setup();
+      await search(input, 'ab');
+      setRect({ top: 80, bottom: 120 });
+      act(() => {
+        input.focus();
+      });
+      expect(Element.prototype.getBoundingClientRect).toHaveBeenCalled();
+    });
+
     it('focar o campo com a lista fechada nao calcula posicao', () => {
       const { input } = setup();
       act(() => {

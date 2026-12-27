@@ -57,6 +57,13 @@ vi.mock('../src/components/history/HistoryScreen', async () => ({
 vi.mock('../src/components/stats/StatsScreen', async () => ({
   default: (await import('./helpers/g6-appStubs')).StatsStub,
 }));
+vi.mock('../src/components/admin/AdminScreen', () => ({
+  default: ({ onClose }: { onClose: () => void }) => (
+    <button type="button" onClick={onClose}>
+      admin-close
+    </button>
+  ),
+}));
 vi.mock('../src/storage/history', () => ({ addHistoryEntry: m.addHistoryEntry }));
 vi.mock('../src/game/historyEntry', () => ({ buildHistoryEntry: m.buildHistoryEntry }));
 vi.mock('../src/services/history', () => ({ saveHistoryEntryCloud: m.saveHistoryEntryCloud }));
@@ -176,6 +183,13 @@ describe('App: tela inicial e providers', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByTestId('stub-Profile')).not.toBeInTheDocument();
     expect(appProbe.props.Home).toMatchObject({ isLoading: false, inspectUserId: null });
+  });
+
+  it('com movimento reduzido o App monta normalmente', () => {
+    localStorage.setItem('tuneapp.reduceMotion', '1');
+    setAuth();
+    render(<App />);
+    expectScreen('stub-Home');
   });
 });
 
@@ -646,11 +660,36 @@ describe('App: voltar para o lobby (mesma sala)', () => {
     expect(appProbe.props.OnlineLobby).toMatchObject({ mode: 'room', initialMatchId: 'room-1' });
   });
 
+  it('sem playlist no resumo a volta ao lobby usa casual', async () => {
+    m.rpc.mockResolvedValue({ error: null });
+    m.client.current = { rpc: m.rpc };
+    setAuth({ actorKey: 'u:me' });
+    render(<App />);
+    await call('Home', 'onOnlineStart', CREATE_REQ);
+    await call('OnlineLobby', 'onMatchPlaying', 'room-1');
+    await call('OnlineGame', 'onFinish', makeSummary({ online: { matchId: 'room-1' } }));
+    await call('GameOver', 'onPlayAgain');
+    expect(appProbe.props.OnlineLobby).toMatchObject({
+      mode: 'room',
+      initialMatchId: 'room-1',
+      queuePlaylist: 'casual',
+    });
+  });
+
   it('se o servidor recusar, cai no fluxo antigo da fila em vez de ficar travado', async () => {
     m.rpc.mockResolvedValue({ error: { message: 'NOT_IN_MATCH' } });
     m.client.current = { rpc: m.rpc };
     await finishOnline();
     await call('GameOver', 'onPlayAgain');
+    expect(appProbe.props.OnlineLobby).not.toMatchObject({ initialMatchId: 'room-1' });
+  });
+
+  it('se a revanche for recusada, recria o pedido online com a musica escolhida', async () => {
+    m.rpc.mockResolvedValue({ error: { message: 'NOT_IN_MATCH' } });
+    m.client.current = { rpc: m.rpc };
+    await finishOnline();
+    await call('GameOver', 'onRematch', SOURCE);
+    expect(appProbe.props.OnlineLobby).toMatchObject({ preferredSource: SOURCE });
     expect(appProbe.props.OnlineLobby).not.toMatchObject({ initialMatchId: 'room-1' });
   });
 });
@@ -853,6 +892,89 @@ describe('App: erro de login social devolvido pela URL', () => {
     render(<App />);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(auth.clearAuthError).not.toHaveBeenCalled();
+  });
+});
+
+describe('App: conta banida, admin e retomar partida', () => {
+  it('perfil banido nao inicia solo nem online', async () => {
+    setAuth({ profile: makeProfile({ banned: true }) });
+    render(<App />);
+    await call('Home', 'onGameStart', SOURCE, SETTINGS);
+    expect(screen.getByRole('alert')).toHaveTextContent(T.bannedNotice);
+    expectScreen('stub-Home');
+    await call('Home', 'onOnlineStart', QUEUE_REQ);
+    expect(m.createRoom).not.toHaveBeenCalled();
+    expectScreen('stub-Home');
+  });
+
+  it('erro BANNED da sala mostra o aviso de conta bloqueada', async () => {
+    setAuth();
+    m.joinRoom.mockRejectedValue(new Error('BANNED'));
+    render(<App />);
+    await call('Home', 'onOnlineStart', JOIN_REQ);
+    expect(screen.getByRole('alert')).toHaveTextContent(T.bannedNotice);
+    expectScreen('stub-Home');
+  });
+
+  it('retomar partida em jogo abre o OnlineGame; no lobby reabre a sala', async () => {
+    setAuth();
+    render(<App />);
+    await call('Home', 'onResumeMatch', {
+      id: 'live-1',
+      status: 'playing',
+      code: 'ABCD',
+      playlist: 'casual',
+      region: 'SA',
+      mode: 'classic',
+    });
+    expect(m.stopAll).toHaveBeenCalled();
+    expectScreen('stub-OnlineGame');
+    expect(appProbe.props.OnlineGame).toMatchObject({ matchId: 'live-1' });
+
+    await call('OnlineGame', 'onQuit');
+    await call('Home', 'onResumeMatch', {
+      id: 'live-2',
+      status: 'loading',
+      code: 'EFGH',
+      playlist: 'private',
+      region: 'EU',
+      mode: 'artist',
+    });
+    expectScreen('stub-OnlineLobby');
+    expect(appProbe.props.OnlineLobby).toMatchObject({ initialMatchId: 'live-2', mode: 'room' });
+  });
+
+  it('a rota /admin abre o painel para admin e fechar volta ao inicio', async () => {
+    window.history.replaceState({}, '', '/admin');
+    setAuth({ profile: makeProfile({ isAdmin: true }) });
+    render(<App />);
+    expect(screen.getByRole('button', { name: 'admin-close' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'admin-close' }));
+    expectScreen('stub-Home');
+    expect(window.location.pathname).toBe('/');
+  });
+
+  it('GameOver: tocar outra fonte reinicia com os mesmos ajustes', async () => {
+    setAuth();
+    render(<App />);
+    await startSoloGame();
+    await finishSolo();
+    const other = { type: 'artist', id: '8', name: 'Outra' } as unknown as Source;
+    await call('GameOver', 'onPlaySource', other);
+    expect(m.getTracksForSource).toHaveBeenLastCalledWith(other, SETTINGS.mode, expect.anything());
+    expectScreen('stub-Game');
+  });
+
+  it('GameOver: tocar outra fonte sem sessao nao inicia nada', async () => {
+    setAuth();
+    render(<App />);
+    await call('Home', 'onOnlineStart', QUEUE_REQ);
+    await call('OnlineLobby', 'onMatchPlaying', 'm1');
+    await call('OnlineGame', 'onFinish', makeSummary());
+    expectScreen('stub-GameOver');
+    await call('GameOver', 'onPlaySource', SOURCE);
+    expect(m.getTracksForSource).not.toHaveBeenCalled();
+    expectScreen('stub-GameOver');
   });
 });
 

@@ -84,6 +84,33 @@ describe('MainMenu', () => {
     expect(auth.updateProfile).toHaveBeenCalledWith({ displayName: 'Ana' });
   });
 
+  it('visitante: nome curto, igual ou so espacos volta ao apelido atual', async () => {
+    const auth = setAuth({ isGuest: true, isAuthenticated: false, displayName: 'Me', avatarUrl: '🎧' });
+    renderWithProviders(
+      <MainMenu level={3} tab="solo" onSolo={vi.fn()} onOnline={vi.fn()} onStats={vi.fn()} onProfile={vi.fn()}>
+        <div>conteudo</div>
+      </MainMenu>
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: pt.homePencil }));
+    const name = screen.getByRole('textbox', { name: pt.displayNamePlaceholder });
+
+    await user.clear(name);
+    await user.type(name, 'A');
+    await user.tab();
+    expect(auth.updateProfile).not.toHaveBeenCalled();
+    expect(name).toHaveValue('Me');
+
+    await user.clear(name);
+    await user.type(name, 'Me');
+    await user.keyboard('{Enter}');
+    expect(auth.updateProfile).not.toHaveBeenCalled();
+    expect(name).toHaveValue('Me');
+
+    await user.click(screen.getByRole('button', { name: '🎧' }));
+    expect(auth.updateProfile).not.toHaveBeenCalled();
+  });
+
   it('o botao Jogar solo e o Jogar online chamam seus callbacks', async () => {
     const { user, onSolo, onOnline } = setup();
     await user.click(screen.getByRole('button', { name: new RegExp(pt.homePlaySolo) }));

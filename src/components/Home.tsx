@@ -2,12 +2,19 @@ import { useEffect, useState } from 'react';
 import { Difficulty, GameMode, GameSettings, Source } from '../types/game';
 import { OnlineQueueType, RegionId, RoomSettings } from '../types/online';
 import { levelFromScore } from '../game/scoring';
-import { loadProgress } from '../storage/progress';
+import { getRecents, loadProgress } from '../storage/progress';
 import MainMenu, { HomeTab } from './home/MainMenu';
-import MusicPicker from './home/MusicPicker';
 import OnlineMenu, { OnlineAction } from './home/OnlineMenu';
-import SetupWizard from './home/SetupWizard';
-import { PREFS_KEY, StoredPrefs, loadPrefs, roomSettingsFromPrefs } from './home/prefs';
+import SoloHome from './home/SoloHome';
+import {
+  PREFS_KEY,
+  StoredPrefs,
+  loadPrefs,
+  resolveQuickSource,
+  roomModeOf,
+  roomSettingsFromPrefs,
+  surpriseSource,
+} from './home/prefs';
 import RulesModal from './RulesModal';
 import Profile from './Profile';
 import StatsScreen from './stats/StatsScreen';
@@ -45,9 +52,6 @@ interface Props {
   onResumeMatch?: (match: ActiveMatch) => void;
 }
 
-/** menu = inicio; setup-room = tipos e ajustes depois de criar; pick-room = musica ja na sala. */
-type View = 'menu' | 'setup-room' | 'pick-room';
-
 export default function Home({
   onGameStart,
   onOnlineStart,
@@ -64,16 +68,16 @@ export default function Home({
     const loaded = loadPrefs(auth.region);
     return loaded.multiplayer === 'solo' ? loaded : { ...loaded, multiplayer: 'solo' };
   });
-  const [view, setView] = useState<View>('menu');
   const [tab, setTab] = useState<HomeTab>(() => (loadPrefs(auth.region).arena === 'online' ? 'online' : 'solo'));
   const [roomCode, setRoomCode] = useState('');
-  const [roomSource, setRoomSource] = useState<Source | null>(null);
   const [showRules, setShowRules] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [setupKind, setSetupKind] = useState<'friends' | 'casual'>('friends');
   const [level, setLevel] = useState(() => levelFromScore(loadProgress().totalScore).level);
+  const surprise = surpriseSource(t('surprise'));
+  const quickSource = resolveQuickSource(prefs.mode, getRecents(), surprise);
+  const roomSourceQuick = resolveQuickSource(roomModeOf(prefs.mode), getRecents(), surprise);
 
   useEffect(() => {
     if (inspectUserId) setShowProfile(true);
@@ -91,16 +95,10 @@ export default function Home({
 
   const update = (patch: Partial<StoredPrefs>) => setPrefs((current) => ({ ...current, ...patch }));
 
-  const go = (next: View) => {
-    playTransitionSound(volume, isMuted);
-    setView(next);
-  };
-
   const openSolo = () => {
     playTransitionSound(volume, isMuted);
     setShowStats(false);
     setTab('solo');
-    setView('menu');
     update({ arena: 'local', multiplayer: 'solo' });
   };
 
@@ -108,7 +106,6 @@ export default function Home({
     playTransitionSound(volume, isMuted);
     setShowStats(false);
     setTab('online');
-    setView('menu');
     update({ arena: 'online' });
   };
 
@@ -120,21 +117,19 @@ export default function Home({
       marathonMs: prefs.marathonSeconds * 1000,
       multiplayer: 'solo',
       playerNames: [auth.displayName || t('you')],
+      snippetStart: 'chorus',
       // Só entra o que muda o jogo: o padrão continua sendo a partida de sempre.
       ...(prefs.powerUps ? { powerUps: true } : {}),
-      ...(prefs.hideCover ? { hideCover: true } : {}),
       ...(prefs.choices !== 4 ? { choices: prefs.choices } : {}),
-      ...(prefs.snippetStart !== 'start' ? { snippetStart: prefs.snippetStart } : {}),
     });
   };
 
-  const confirmRoom = (source: Source) => {
+  const confirmRoom = (source: Source, casual: boolean) => {
     if (!auth.isConfigured) {
       auth.openAuthModal('signup', t('supabaseMissingHint'));
       return;
     }
-    const casual = setupKind === 'casual';
-    const mode = prefs.mode === 'complete' ? 'classic' : prefs.mode;
+    const mode = roomModeOf(prefs.mode);
     update({ arena: 'online', onlineQueue: casual ? 'casual' : 'private', onlineTab: casual ? 'casual' : 'friends' });
     void onOnlineStart({
       kind: 'create_room',
@@ -170,12 +165,6 @@ export default function Home({
     });
   };
 
-  const chooseRoomSource = (source: Source) => {
-    setRoomSource(source);
-    setTab('online');
-    go('menu');
-  };
-
   const startOnline = (action: OnlineAction) => {
     // Defensivo: os botoes ficam `disabled` enquanto carrega, entao o clique nunca chega aqui.
     /* v8 ignore next -- @preserve */
@@ -206,13 +195,7 @@ export default function Home({
       return;
     }
     if (action === 'create_room' || action === 'create_casual') {
-      if (!auth.isConfigured) {
-        auth.openAuthModal('signup', t('supabaseMissingHint'));
-        return;
-      }
-      setSetupKind(action === 'create_casual' ? 'casual' : 'friends');
-      setTab('online');
-      go('setup-room');
+      confirmRoom(roomSourceQuick, action === 'create_casual');
       return;
     }
 
@@ -263,33 +246,30 @@ export default function Home({
 
   return (
     <div className="h-full min-h-0">
-      {view === 'menu' && (
-        <MainMenu
-          level={level}
-          tab={tab}
-          onSolo={openSolo}
-          onOnline={openOnline}
-          onStats={() => {
-            setView('menu');
-            setShowStats(true);
-          }}
-          onSettings={() => setShowSettings(true)}
-          onProfile={() => setShowProfile(true)}
-          hideTabs={showStats}
-        >
-          {showStats ? (
-            <StatsScreen onBack={() => setShowStats(false)} />
-          ) : tab === 'online' ? (
-            <>
-              <HomePulse onResume={(match) => onResumeMatch?.(match)} />
-              <OnlineMenu
+      <MainMenu
+        level={level}
+        tab={tab}
+        onSolo={openSolo}
+        onOnline={openOnline}
+        onStats={() => {
+          setShowStats(true);
+        }}
+        onSettings={() => setShowSettings(true)}
+        onProfile={() => setShowProfile(true)}
+        hideTabs={showStats}
+      >
+        {showStats ? (
+          <StatsScreen onBack={() => setShowStats(false)} />
+        ) : tab === 'online' ? (
+          <>
+            <HomePulse onResume={(match) => onResumeMatch?.(match)} />
+            <OnlineMenu
               embedded
               prefs={prefs}
               onPrefsChange={update}
               roomCode={roomCode}
               onRoomCodeChange={setRoomCode}
               isLoading={isLoading}
-              onBack={() => openSolo()}
               onAction={startOnline}
               onJoinOpenRoom={joinOpenRoom}
               onJoinFriendRoom={(code) =>
@@ -305,67 +285,22 @@ export default function Home({
                 })
               }
             />
-            </>
-          ) : (
-            <>
-              <HomePulse onResume={(match) => onResumeMatch?.(match)} />
-              <SetupWizard
-                prefs={prefs}
-                onChange={update}
-                taste={auth.taste}
-                isLoading={isLoading}
-                onStart={startGame}
-                onOpenProfile={() => setShowProfile(true)}
-              />
-            </>
-          )}
-        </MainMenu>
-      )}
-
-      {view === 'setup-room' && (
-        <MainMenu
-          level={level}
-          tab="online"
-          onSolo={openSolo}
-          onOnline={() => {
-            setShowStats(false);
-            go('menu');
-          }}
-          onStats={() => {
-            setView('menu');
-            setShowStats(true);
-          }}
-          onSettings={() => setShowSettings(true)}
-          onProfile={() => setShowProfile(true)}
-        >
-          <SetupWizard
-            room
-            prefs={prefs}
-            onChange={update}
-            taste={auth.taste}
-            isLoading={isLoading}
-            onStart={confirmRoom}
-            onOpenProfile={() => setShowProfile(true)}
-          />
-        </MainMenu>
-      )}
-
-      {view === 'pick-room' && (
-        <MusicPicker
-          room
-          prefs={prefs}
-          onPrefsChange={update}
-          taste={auth.taste}
-          isLoading={isLoading}
-          initialSource={roomSource}
-          onBack={() => {
-            setTab('online');
-            go('menu');
-          }}
-          onConfirm={chooseRoomSource}
-          onOpenProfile={() => setShowProfile(true)}
-        />
-      )}
+          </>
+        ) : (
+          <>
+            <HomePulse onResume={(match) => onResumeMatch?.(match)} />
+            <SoloHome
+              prefs={prefs}
+              onChange={update}
+              taste={auth.taste}
+              isLoading={isLoading}
+              initialSource={quickSource}
+              onStart={startGame}
+              onOpenProfile={() => setShowProfile(true)}
+            />
+          </>
+        )}
+      </MainMenu>
 
       <RulesModal isOpen={showRules} onClose={() => setShowRules(false)} />
       <SettingsSheet
@@ -385,7 +320,6 @@ export default function Home({
           update({ arena: 'online', onlineQueue: 'private', onlineTab: 'friends' });
           setRoomCode(code);
           setTab('online');
-          setView('menu');
           void onOnlineStart({
             kind: 'join_room',
             playlist: 'private',

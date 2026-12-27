@@ -9,7 +9,7 @@ interface Props {
   /** Muda a cada rodada para reiniciar a animacao de entrada. */
   roundKey: string;
   visualizerActive: boolean;
-  /** Esconde a capa e mostra um disco genérico (ajuste "Capa: esconder"). */
+  /** Esconde a capa e mostra um disco genérico até a revelação. */
   hidden?: boolean;
   /** Efeitos extras sobre a capa (ex.: chamas do combo). */
   children?: ReactNode;

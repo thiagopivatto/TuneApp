@@ -51,7 +51,7 @@ interface RawTrackOptions {
   preview?: string | null;
   rank?: number;
   artist?: { id: number; name: string } | null;
-  album?: { id: number; title: string; cover_medium?: string; cover_big?: string } | null;
+  album?: { id: number; title: string; cover_medium?: string; cover_big?: string; release_date?: string } | null;
   id?: number | null;
 }
 
@@ -545,6 +545,26 @@ describe('getTracksForSource', () => {
     expect(b.tracks).toHaveLength(12);
   });
 
+  it('cache de sessao: a 41a fonte descarta a mais antiga e clearSourceCache zera tudo', async () => {
+    const { getTracksForSource, clearSourceCache } = await loadMusic();
+    const routes: Record<string, unknown> = {};
+    for (let id = 1; id <= 41; id += 1) routes[`/chart/${id}/tracks?limit=100`] = { data: rawTracks(2, id * 10) };
+    const stub = stubDeezer(routes);
+    const started = Date.now();
+    vi.spyOn(Date, 'now').mockReturnValue(started);
+
+    for (let id = 1; id <= 41; id += 1) {
+      await getTracksForSource({ id: String(id), type: 'genre', name: `G${id}` }, 'classic');
+    }
+    vi.spyOn(Date, 'now').mockReturnValue(started + 6 * 60 * 1000);
+    await getTracksForSource({ id: '1', type: 'genre', name: 'G1' }, 'classic');
+    expect(stub.calls.filter((call) => call === '/chart/1/tracks?limit=100')).toHaveLength(2);
+
+    clearSourceCache();
+    await getTracksForSource({ id: '41', type: 'genre', name: 'G41' }, 'classic');
+    expect(stub.calls.filter((call) => call === '/chart/41/tracks?limit=100')).toHaveLength(2);
+  });
+
   it('cache de sessao: o modo artista tem entrada propria e erro nao fica guardado', async () => {
     const { getTracksForSource } = await loadMusic();
     stubDeezer({ '/artist/7/top?limit=50': new Error('falhou') });
@@ -558,6 +578,85 @@ describe('getTracksForSource', () => {
     await getTracksForSource(artistSource, 'artist');
     await getTracksForSource(artistSource, 'artist');
     expect(stub.calls.filter((call) => call === '/artist/7/related?limit=6')).toHaveLength(1);
+  });
+
+  it('modo ano: busca a data das faixas que a lista nao trouxe e guarda o resultado', async () => {
+    const { getTracksForSource } = await loadMusic();
+    const details = Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [`/track/${i + 1}`, { release_date: `${1990 + i}-01-01` }])
+    );
+    const stub = stubDeezer({
+      '/artist/7/top?limit=50': { data: rawTracks(12) },
+      ...details,
+    });
+
+    const loaded = await getTracksForSource(artistSource, 'year');
+    expect(loaded.tracks.every((track) => typeof track.year === 'number')).toBe(true);
+    expect(loaded.tracks[0].year).toBe(1990);
+    expect(stub.calls.filter((call) => call.startsWith('/track/'))).toHaveLength(12);
+
+    await getTracksForSource(artistSource, 'year');
+    expect(stub.calls.filter((call) => call.startsWith('/track/'))).toHaveLength(12);
+  });
+
+  it('modo ano: faixa que ja tem ano nao busca detalhe, e falha de detalhe deixa a faixa sem ano', async () => {
+    const { getTracksForSource } = await loadMusic();
+    const dated = rawTracks(12).map((track, i) => ({
+      ...track,
+      album: { ...track.album, release_date: i === 0 ? '2001-05-01' : undefined },
+    }));
+    const stub = stubDeezer({
+      '/artist/7/top?limit=50': { data: dated },
+      ...Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`/track/${i + 2}`, new Error('offline')])),
+    });
+
+    const loaded = await getTracksForSource(artistSource, 'year');
+    expect(loaded.tracks[0].year).toBe(2001);
+    expect(loaded.tracks.slice(1).every((track) => track.year === undefined)).toBe(true);
+    expect(stub.calls).not.toContain('/track/1');
+  });
+
+  it('modo ano: lista que ja traz a data nao busca detalhe', async () => {
+    const { getTracksForSource } = await loadMusic();
+    const dated = rawTracks(12).map((track) => ({
+      ...track,
+      album: { ...track.album, release_date: '1999-01-01' },
+    }));
+    const stub = stubDeezer({ '/artist/7/top?limit=50': { data: dated } });
+    const loaded = await getTracksForSource(artistSource, 'year');
+    expect(loaded.tracks.every((track) => track.year === 1999)).toBe(true);
+    expect(stub.calls).toEqual(['/artist/7/top?limit=50']);
+  });
+
+  it('modo ano: algumas datas falham e as outras entram na faixa', async () => {
+    const { getTracksForSource } = await loadMusic();
+    stubDeezer({
+      '/artist/7/top?limit=50': { data: rawTracks(12) },
+      ...Object.fromEntries(
+        Array.from({ length: 12 }, (_, i) => [
+          `/track/${i + 1}`,
+          i < 6 ? { release_date: '1977-03-03' } : new Error('offline'),
+        ])
+      ),
+    });
+    const loaded = await getTracksForSource(artistSource, 'year');
+    expect(loaded.tracks.filter((track) => track.year === 1977)).toHaveLength(6);
+    expect(loaded.tracks.filter((track) => track.year === undefined)).toHaveLength(6);
+  });
+
+  it('modo ano: Surpresa tambem hidrata os anos, sem cache', async () => {
+    const { getTracksForSource } = await loadMusic();
+    const details = Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [`/track/${i + 1}`, { album: { release_date: '1988-02-02' } }])
+    );
+    stubDeezer({
+      '/genre': { data: [{ id: 132, name: 'Pop' }] },
+      '/chart/132/tracks?limit=100': { data: rawTracks(12) },
+      ...details,
+    });
+    const random: Source = { id: 'random', type: 'random', name: 'Surpresa' };
+    const loaded = await getTracksForSource(random, 'year');
+    expect(loaded.tracks.every((track) => track.year === 1988)).toBe(true);
   });
 
   it('cache de sessao: Surpresa e DNA nunca ficam em cache (a escolha muda a cada vez)', async () => {
@@ -661,6 +760,119 @@ describe('getTracksForSource', () => {
     expect(loaded.tracks).toHaveLength(2);
     expect(loaded.label).toBe('Pop');
     expect(loaded.image).toBeUndefined();
+  });
+
+  it('artistas parecidos: ate 5, e lista vazia se a rede falhar', async () => {
+    const { relatedArtists } = await loadMusic();
+    stubDeezer({
+      '/artist/7/related?limit=5': {
+        data: [
+          { id: 1, name: 'A', picture_medium: 'a.jpg', nb_fan: 3 },
+          { id: 2, name: 'B' },
+          { id: 3, name: 'C' },
+          { id: 4, name: 'D' },
+          { id: 5, name: 'E' },
+          { id: 6, name: 'F' },
+        ],
+      },
+    });
+    await expect(relatedArtists('7')).resolves.toHaveLength(5);
+
+    stubDeezer({ '/artist/8/related?limit=5': new Error('offline') });
+    await expect(relatedArtists('8')).resolves.toEqual([]);
+  });
+
+  it('genero curado usa o top do Deezer quando ha faixas suficientes', async () => {
+    const { getTracksForSource } = await loadMusic();
+    const stub = stubDeezer({ '/chart/152/tracks?limit=100': { data: rawTracks(20) } });
+
+    const loaded = await getTracksForSource({ id: 'rock', type: 'genre', name: 'Rock', image: 'rock.jpg' }, 'classic');
+
+    expect(stub.calls).toEqual(['/chart/152/tracks?limit=100']);
+    expect(loaded.tracks).toHaveLength(20);
+    expect(loaded.label).toBe('Rock');
+    expect(loaded.image).toBe('rock.jpg');
+  });
+
+  it('genero curado cai na playlist se o top falhar ou vier curto', async () => {
+    const { getTracksForSource } = await loadMusic();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const queryEndpoint = (q: string) => `/search/playlist?q=${encodeURIComponent(q)}&limit=10`;
+    stubDeezer({
+      '/chart/152/tracks?limit=100': new Error('chart fora'),
+      [queryEndpoint('Rock hits')]: { data: [{ id: 4, title: 'Rock', nb_tracks: 40, picture_medium: 'p.jpg' }] },
+      [queryEndpoint('Rock')]: { data: [] },
+      '/playlist/4/tracks?limit=100': { data: rawTracks(3) },
+    });
+    const failed = await getTracksForSource({ id: 'rock', type: 'genre', name: 'Rock' }, 'classic');
+    expect(failed.tracks).toHaveLength(3);
+    expect(failed.image).toBe('p.jpg');
+
+    stubDeezer({
+      '/chart/464/tracks?limit=100': { data: rawTracks(2) },
+      [queryEndpoint('heavy metal essentials')]: { data: [{ id: 5, title: 'Metal', nb_tracks: 50 }] },
+      [queryEndpoint('metal classics')]: { data: [] },
+      '/playlist/5/tracks?limit=100': { data: rawTracks(3, 10) },
+    });
+    const short = await getTracksForSource({ id: 'metal', type: 'genre', name: 'Metal', image: 'metal.jpg' }, 'classic');
+    expect(short.tracks.length).toBeGreaterThanOrEqual(3);
+    expect(short.image).toBe('metal.jpg');
+  });
+
+  it('genero so com busca usa as consultas da estrategia ou o nome', async () => {
+    const { getTracksForSource } = await loadMusic();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const queryEndpoint = (q: string) => `/search/playlist?q=${encodeURIComponent(q)}&limit=10`;
+    stubDeezer({
+      [queryEndpoint('punk rock classics')]: { data: [{ id: 6, title: 'Punk', nb_tracks: 40 }] },
+      [queryEndpoint('punk essentials')]: { data: [] },
+      '/playlist/6/tracks?limit=100': { data: rawTracks(2) },
+    });
+    await expect(getTracksForSource({ id: 'punk', type: 'genre', name: 'Punk' }, 'classic')).resolves.toMatchObject({
+      label: 'Punk',
+    });
+
+    stubDeezer({
+      [queryEndpoint('Custom hits')]: { data: [{ id: 9, title: 'C', nb_tracks: 40 }] },
+      [queryEndpoint('Custom')]: { data: [] },
+      '/playlist/9/tracks?limit=100': { data: rawTracks(1) },
+    });
+    const custom = await getTracksForSource({ id: 'custom-slug', type: 'genre', name: 'Custom' }, 'classic');
+    expect(custom.tracks).toHaveLength(1);
+  });
+
+  it('pais busca a playlist em ingles e usa a capa dela', async () => {
+    const { getTracksForSource } = await loadMusic();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const queryEndpoint = (q: string) => `/search/playlist?q=${encodeURIComponent(q)}&limit=10`;
+    const stub = stubDeezer({
+      [queryEndpoint('Brazil hits')]: { data: [{ id: 3, title: 'BR', nb_tracks: 40, picture_medium: 'br.jpg' }] },
+      [queryEndpoint('Brazil')]: { data: [] },
+      '/playlist/3/tracks?limit=100': { data: rawTracks(2) },
+    });
+
+    const loaded = await getTracksForSource({ id: 'geo:BR', type: 'genre', name: 'Brasil' }, 'classic');
+
+    expect(stub.calls).toContain(queryEndpoint('Brazil hits'));
+    expect(loaded.tracks).toHaveLength(2);
+    expect(loaded.label).toBe('Brasil');
+    expect(loaded.image).toBe('br.jpg');
+  });
+
+  it('pais desconhecido busca pelo nome da fonte', async () => {
+    const { getTracksForSource } = await loadMusic();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    const queryEndpoint = (q: string) => `/search/playlist?q=${encodeURIComponent(q)}&limit=10`;
+    stubDeezer({
+      [queryEndpoint('Atlantis hits')]: { data: [{ id: 8, title: 'Atl', nb_tracks: 40 }] },
+      [queryEndpoint('Atlantis')]: { data: [] },
+      '/playlist/8/tracks?limit=100': { data: rawTracks(1) },
+    });
+
+    const loaded = await getTracksForSource({ id: 'geo:ZZ', type: 'genre', name: 'Atlantis', image: 'atl.jpg' }, 'classic');
+
+    expect(loaded.tracks).toHaveLength(1);
+    expect(loaded.image).toBe('atl.jpg');
   });
 
   it('chart (top global)', async () => {
@@ -1028,6 +1240,29 @@ describe('getTracksForSource: mix do DNA musical', () => {
     expect(loaded.image).toBe('dna.jpg');
   });
 
+  it('genero em slug usa o id do Deezer e ignora slug desconhecido', async () => {
+    const { getTracksForSource } = await loadMusic();
+    const stub = stubDeezer({
+      '/chart/152/tracks?limit=25': { data: rawTracks(2) },
+      '/chart/0/tracks?limit=100': { data: rawTracks(1, 90) },
+    });
+
+    const loaded = await getTracksForSource(
+      dnaSource,
+      'classic',
+      taste(
+        [],
+        [
+          { id: 'rock', type: 'genre', name: 'Rock' },
+          { id: 'nao-existe', type: 'genre', name: 'X' },
+        ]
+      )
+    );
+
+    expect(stub.calls).toEqual(['/chart/152/tracks?limit=25']);
+    expect(loaded.tracks).toHaveLength(2);
+  });
+
   it('so com generos favoritos usa apenas o chart dos generos', async () => {
     const { getTracksForSource } = await loadMusic();
     const stub = stubDeezer({ '/chart/10/tracks?limit=25': { data: rawTracks(2) } });
@@ -1204,6 +1439,18 @@ describe('buildQuestions', () => {
       const { buildQuestions } = await loadMusic();
       const { questions } = buildQuestions(pool(12), makeSettings({ questionsCount: 5 }));
       for (const q of questions) expect(q.options).toHaveLength(4);
+    });
+
+    it('no modo ano, se o repertorio tem poucos anos distintos, completa com anos vizinhos', async () => {
+      const { buildQuestions } = await loadMusic();
+      const sameYear = pool(12).map((track) => ({ ...track, year: 2000 }));
+      const { questions } = buildQuestions(sameYear, makeSettings({ mode: 'year', questionsCount: 5, choices: 4 }));
+      for (const q of questions) {
+        expect(q.kind).toBe('year');
+        expect(q.options).toHaveLength(4);
+        expect(q.options).toContain('2000');
+        expect(q.options.some((option) => option !== '2000')).toBe(true);
+      }
     });
 
     it('com 5 alternativas cada pergunta tem 5 opcoes unicas, tambem em artista e ano', async () => {

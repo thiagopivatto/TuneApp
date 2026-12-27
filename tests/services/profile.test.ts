@@ -17,11 +17,13 @@ import {
   BANNER_PRESETS,
   TITLE_IDS,
   bannerGradient,
+  isTitleUnlocked,
   buildTasteCandidates,
   computeUpdatedAffinities,
   createDefaultRating,
   createDefaultRatingsMap,
   createEmptyTaste,
+  artistNote,
   fetchFriendsList,
   fetchLeaderboard,
   fetchPublicProfile,
@@ -85,6 +87,12 @@ describe('constantes de apresentacao', () => {
     expect(new Set(BANNER_PRESETS.map((b) => b.id)).size).toBe(BANNER_PRESETS.length);
     expect(TITLE_IDS[0]).toBe('rookie_listener');
     expect(TITLE_IDS).toContain('supersonic_legend');
+  });
+
+  it('isTitleUnlocked exige a conquista correspondente', () => {
+    expect(isTitleUnlocked('rookie_listener', ['first_game'])).toBe(true);
+    expect(isTitleUnlocked('rookie_listener', [])).toBe(false);
+    expect(isTitleUnlocked('titulo_desconhecido', ['first_game'])).toBe(false);
   });
 
   it('bannerGradient devolve o gradiente do banner conhecido', () => {
@@ -851,6 +859,37 @@ describe('fetchFriendsList', () => {
     fake.enqueue('friendships', { data: [{ id: 'f1', requester_id: 'u1', addressee_id: 'p2', status: 'accepted' }] });
     fake.enqueue('profiles', { data: null });
     await expect(fetchFriendsList('u1')).resolves.toEqual([]);
+  });
+
+  it('escolhe o melhor rank do amigo entre as filas', async () => {
+    fake.enqueue('friendships', { data: [{ id: 'f1', requester_id: 'u1', addressee_id: 'p2', status: 'accepted' }] });
+    fake.enqueue('profiles', { data: [{ id: 'p2' }] });
+    fake.enqueue('player_ratings', {
+      data: [
+        { user_id: 'p2', tier: 2, division: 1, mmr: 800 },
+        { user_id: 'p2', tier: 2, division: 3, mmr: 950 },
+        { user_id: 'p2', tier: 1, division: 4, mmr: 2000 },
+        { user_id: 'p2' },
+        {},
+      ],
+    });
+    const [friend] = await fetchFriendsList('u1');
+    expect(friend.tier).toBe(2);
+    expect(friend.division).toBe(3);
+    expect(friend.mmr).toBe(950);
+  });
+});
+
+describe('artistNote', () => {
+  it('sem partidas a nota e zero', () => {
+    expect(artistNote(0, 0)).toBe(0);
+    expect(artistNote(-1, 3)).toBe(0);
+  });
+
+  it('acerto pesa mais e o volume sobe ate o teto', () => {
+    expect(artistNote(1, 1)).toBe(73);
+    expect(artistNote(10, 5)).toBe(65);
+    expect(artistNote(20, 20)).toBe(100);
   });
 });
 

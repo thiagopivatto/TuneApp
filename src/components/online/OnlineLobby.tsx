@@ -16,7 +16,7 @@ import {
   type OnlineSeedOptions,
 } from '../../online/matchmaking';
 import SetupWizard from '../home/SetupWizard';
-import { loadPrefs, roomSettingsFromPrefs, type StoredPrefs } from '../home/prefs';
+import { ROOM_MODES, loadPrefs, roomSettingsFromPrefs, type StoredPrefs } from '../home/prefs';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 import UserStanding from '../game/UserStanding';
@@ -44,9 +44,6 @@ interface ChatLine {
   sender: string;
   text: string;
 }
-
-/** Modos que a sala aceita (o servidor confere a mesma lista). */
-const ROOM_MODES: GameMode[] = ['classic', 'artist', 'year', 'marathon'];
 
 /** Diferença de MMR a partir da qual a sala ranqueada avisa sobre a disparidade. */
 export const RANK_GAP_WARNING_MMR = 180;
@@ -271,6 +268,8 @@ export default function OnlineLobby({
 
   /** Liga/desliga o "estou pronto" do próprio jogador (o padrão é ligado). */
   const handleReady = async () => {
+    // v8 ignore: defensivo; o interruptor de pronto so existe quando `match` ja esta na tela.
+    /* v8 ignore next -- @preserve */
     if (!match) return;
     const mine = players.find((p) => p.actorKey === auth.actorKey);
     const next = !(readyOverride[auth.actorKey] ?? mine?.ready ?? true);
@@ -391,7 +390,7 @@ export default function OnlineLobby({
       multiplayer: 'solo',
       choices: match.settings.choices ?? 4,
       hideCover: match.settings.hideCover === true,
-      snippetStart: match.settings.snippetStart ?? 'start',
+      snippetStart: match.settings.snippetStart ?? 'chorus',
       marathonSeconds: (match.settings.marathonSeconds as StoredPrefs['marathonSeconds'] | undefined) ?? base.marathonSeconds,
     });
     setPicking(true);
@@ -446,7 +445,13 @@ export default function OnlineLobby({
           lobbyEdit
           modes={ROOM_MODES}
           prefs={editPrefs}
-          onChange={(patch) => setEditPrefs((current) => (current ? { ...current, ...patch } : current))}
+          onChange={(patch) =>
+            setEditPrefs((current) => {
+              // v8 ignore: o assistente so monta com editPrefs preenchido.
+              /* v8 ignore next -- @preserve */
+              return current ? { ...current, ...patch } : current;
+            })
+          }
           taste={auth.taste}
           isLoading={saving}
           initialSource={shownSource}

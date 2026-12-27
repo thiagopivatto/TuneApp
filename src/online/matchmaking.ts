@@ -332,6 +332,8 @@ async function seedRoundsFromCatalog(
   options: OnlineSeedOptions = {},
 ): Promise<void> {
   const client = supabase;
+  // Defensivo: seedOnlineMatchRounds ja aborta sem cliente antes de chegar aqui.
+  /* v8 ignore next -- @preserve */
   if (!client) throw new Error('SUPABASE_NOT_CONFIGURED');
 
   const loaded = taste

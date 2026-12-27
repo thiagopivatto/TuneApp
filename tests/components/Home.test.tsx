@@ -1,10 +1,11 @@
-import { render, screen, within } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Home, { OnlineLaunchRequest } from '../../src/components/Home';
 import { LanguageProvider } from '../../src/context/LanguageContext';
 import { VolumeProvider } from '../../src/context/VolumeContext';
 import { translations } from '../../src/i18n/translations';
 import type { GameSettings, Source } from '../../src/types/game';
+import type { ActiveMatch } from '../../src/services/social';
 import type { UserProfile } from '../../src/types/online';
 import { makeSource, makeTaste, setAuth, type AuthValue } from '../helpers/g9-auth';
 import { resetMusicMock } from '../helpers/s4-music';
@@ -19,6 +20,11 @@ vi.mock('../../src/utils/sound', () => ({ playTransitionSound: sound.playTransit
 vi.mock('../../src/audio/audioEngine', () => ({ audioEngine: { setVolume: vi.fn() } }));
 
 vi.mock('../../src/services/music', async () => (await import('../helpers/s4-music')).mockMusicModule());
+
+const { listOpenRooms } = vi.hoisted(() => ({
+  listOpenRooms: vi.fn(async () => [] as { id: string; code: string; hostName: string; mode: string; difficulty: string; questionsCount: number; maxPlayers: number; playerCount: number }[]),
+}));
+vi.mock('../../src/online/matchmaking', () => ({ listOpenRooms }));
 
 vi.mock('../../src/context/AuthContext', async () => {
   const helper = await import('../helpers/g9-auth');
@@ -63,6 +69,19 @@ vi.mock('../../src/components/LanguageSelector', () => ({
   default: () => <div data-testid="language-selector" />,
 }));
 
+const social = vi.hoisted(() => ({
+  findActiveMatch: vi.fn(async (): Promise<ActiveMatch | null> => null),
+}));
+vi.mock('../../src/services/social', () => social);
+
+vi.mock('../../src/components/home/FriendsPanel', () => ({
+  default: ({ onJoinRoom }: { onJoinRoom: (code: string) => void }) => (
+    <button type="button" onClick={() => onJoinRoom('ROOM1')}>
+      friend-join
+    </button>
+  ),
+}));
+
 const ROCK: Source = { id: 'rock', type: 'genre', name: 'Rock', emoji: '🤘' };
 
 interface RenderOptions {
@@ -72,16 +91,18 @@ interface RenderOptions {
   isLoading?: boolean;
   inspectUserId?: string | null;
   onClearInspectUser?: () => void;
+  onResumeMatch?: (match: ActiveMatch) => void;
 }
 
 function renderHome(options: RenderOptions = {}) {
   if (options.rawPrefs !== undefined) localStorage.setItem(PREFS_KEY, options.rawPrefs);
   else if (options.prefs !== undefined) {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ settingsV: 3, ...(options.prefs as object) }));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ settingsV: 4, ...(options.prefs as object) }));
   }
   const auth = setAuth(options.auth);
   const onGameStart = vi.fn<(source: Source, settings: GameSettings) => Promise<void>>(async () => undefined);
   const onOnlineStart = vi.fn<(request: OnlineLaunchRequest) => Promise<void>>(async () => undefined);
+  const onResumeMatch = options.onResumeMatch ?? vi.fn();
   const user = userEvent.setup();
   render(
     <LanguageProvider>
@@ -92,11 +113,12 @@ function renderHome(options: RenderOptions = {}) {
           isLoading={options.isLoading ?? false}
           inspectUserId={options.inspectUserId}
           onClearInspectUser={options.onClearInspectUser}
+          onResumeMatch={onResumeMatch}
         />
       </VolumeProvider>
     </LanguageProvider>
   );
-  return { user, auth, onGameStart, onOnlineStart };
+  return { user, auth, onGameStart, onOnlineStart, onResumeMatch };
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -108,44 +130,50 @@ const exact = (text: string) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/
 
 const goSolo = (user: User) => user.click(button(rx(pt.homePlaySolo)));
 const goOnline = (user: User) => user.click(button(rx(pt.homePlayOnline)));
-function stepHeading(label: string) {
-  return screen.queryByRole('heading', { level: 2, name: label });
+const goRanked = async (user: User) => {
+  await goOnline(user);
+  await user.click(button(rx(pt.onlineTabRanked)));
+};
+async function expandMode(user: User) {
+  const toggle = screen.queryByRole('button', { name: new RegExp(`^${pt.stepMode}:`) });
+  if (toggle?.getAttribute('aria-expanded') === 'false') await user.click(toggle);
 }
-
-async function openStep(user: User, label: string) {
-  const shown = label === pt.stepSource ? pt.musicType : label;
-  if (stepHeading(shown)) return;
-  // No celular os numeros 1, 2 e 3 levam direto a cada passo.
-  const stepNumber = label === pt.stepMode ? '1' : label === pt.stepSettings ? '3' : '2';
-  const steps = within(screen.getByTestId('wizard-steps')).getAllByRole('button');
-  await user.click(steps[Number(stepNumber) - 1]);
+async function openMusic(user: User) {
+  const clear = screen.queryByRole('button', { name: pt.homeClearSource });
+  if (clear) await user.click(clear);
 }
 async function pickDecade(user: User) {
-  await openStep(user, pt.stepSource);
+  await openMusic(user);
   await user.click(button(rx(pt.tabSuggestions)));
   await user.click(button(/^Rock/));
 }
 async function play(user: User) {
-  const ready = () =>
-    screen.queryByRole('button', { name: exact(pt.pickPlay) }) ??
-    screen.queryByRole('button', { name: exact(pt.homeCreateRoom) });
-  if (!ready()) await openStep(user, pt.stepSettings);
-  await user.click(ready() as HTMLElement);
+  await user.click(screen.getByTestId('solo-play'));
 }
 
 beforeEach(() => {
   localStorage.setItem('language', 'pt');
   resetMusicMock();
+  listOpenRooms.mockReset();
+  listOpenRooms.mockResolvedValue([]);
+  social.findActiveMatch.mockReset();
+  social.findActiveMatch.mockResolvedValue(null);
 });
 
 describe('Home', () => {
   describe('preferencias persistidas', () => {
+    it('preferencia online abre direto na arena online', async () => {
+      renderHome({ prefs: { arena: 'online' } });
+      expect(screen.getByRole('heading', { level: 2, name: pt.arenaOnline })).toBeInTheDocument();
+      expect(await screen.findByText(pt.openRoomsEmpty)).toBeInTheDocument();
+    });
+
     it('usa os padroes (solo, classico, facil, 10 questoes, 4 alternativas, refrao, regiao do usuario) e persiste no storage', () => {
       renderHome({ auth: { region: 'EU' } });
       expect(storedPrefs()).toEqual({
         arena: 'local',
         onlineQueue: 'duel_1v1',
-        onlineTab: 'ranked',
+        onlineTab: 'casual',
         casualMaxPlayers: 4,
         rankedMode: 'classic',
         rankedPlaylist: 'duel_1v1',
@@ -160,7 +188,7 @@ describe('Home', () => {
         hideCover: false,
         choices: 4,
         snippetStart: 'chorus',
-        settingsV: 3,
+        settingsV: 4,
       });
     });
 
@@ -169,15 +197,15 @@ describe('Home', () => {
         prefs: { mode: 'artist', difficulty: 'hard', questionsCount: 15, multiplayer: 'duel', names: ['Ana', 'Beto'] },
       });
       await goSolo(user);
-      await pickDecade(user);
       expect(screen.getByRole('radio', { name: pt.diff_hard })).toHaveAttribute('aria-checked', 'true');
       expect(screen.getByRole('radio', { name: '15' })).toHaveAttribute('aria-checked', 'true');
-      await openStep(user, pt.stepMode);
+      await expandMode(user);
       expect(screen.getByRole('button', { name: exact(pt.mode_artist), pressed: true })).toBeInTheDocument();
     });
 
     it('na maratona da para escolher 60, 90, 120 ou 180 segundos', async () => {
       const { user, onGameStart } = renderHome();
+      await expandMode(user);
       await user.click(button(rx(pt.mode_marathon)));
       await pickDecade(user);
       expect(screen.getByRole('radio', { name: '90s' })).toHaveAttribute('aria-checked', 'true');
@@ -201,33 +229,35 @@ describe('Home', () => {
       for (const key of ['powerUps', 'hideCover', 'choices']) {
         expect(onGameStart.mock.calls[0][1]).not.toHaveProperty(key);
       }
-      // O trecho padrao e o refrao e vai junto.
       expect(onGameStart.mock.calls[0][1]).toMatchObject({ snippetStart: 'chorus' });
 
       await goSolo(user);
       await pickDecade(user);
       const group = (name: string) => within(screen.getByRole('radiogroup', { name }));
-      // Power-ups e capa sao interruptores, nao pilulas Sim/Nao.
       expect(screen.queryByRole('radiogroup', { name: pt.powerUps })).toBeNull();
+      expect(screen.queryByRole('radiogroup', { name: pt.settingSnippetStart })).toBeNull();
+      expect(screen.queryByRole('switch', { name: pt.settingCover })).toBeNull();
       await user.click(screen.getByRole('switch', { name: pt.powerUps }));
-      await user.click(screen.getByRole('switch', { name: pt.settingCover }));
       await user.click(group(pt.settingChoices).getByRole('radio', { name: '5' }));
-      await user.click(group(pt.settingSnippetStart).getByRole('radio', { name: pt.startRandom }));
       expect(storedPrefs()).toMatchObject({
         powerUps: true,
-        hideCover: true,
         choices: 5,
-        snippetStart: 'random',
       });
       await play(user);
       expect(onGameStart.mock.calls[1][1]).toMatchObject({
         powerUps: true,
-        hideCover: true,
         choices: 5,
-        snippetStart: 'random',
+        snippetStart: 'chorus',
       });
+      expect(onGameStart.mock.calls[1][1]).not.toHaveProperty('hideCover');
       expect(onGameStart.mock.calls[1][1]).not.toHaveProperty('allowSkip');
       expect(onGameStart.mock.calls[1][1]).not.toHaveProperty('order');
+    });
+
+    it('a partida sempre envia o refrao, mesmo com trecho antigo salvo', async () => {
+      const { user, onGameStart } = renderHome({ prefs: { snippetStart: 'start' } });
+      await play(user);
+      expect(onGameStart.mock.calls[0][1]).toMatchObject({ snippetStart: 'chorus' });
     });
 
     it('todas as pilulas de um grupo tem o mesmo tamanho e a mesma fonte', async () => {
@@ -235,7 +265,7 @@ describe('Home', () => {
       await goSolo(user);
       await pickDecade(user);
       const pills = screen.getAllByRole('radio');
-      expect(pills.length).toBeGreaterThan(10);
+      expect(pills.length).toBeGreaterThan(6);
       const shape = (pill: HTMLElement) =>
         ['h-8', 'w-[3.8rem]', 'text-[11px]', 'sm:h-9', 'sm:w-[5.25rem]', 'sm:text-xs'].every((token) => pill.className.split(/\s+/).includes(token));
       expect(pills.every(shape)).toBe(true);
@@ -247,7 +277,7 @@ describe('Home', () => {
       await pickDecade(user);
       await user.click(screen.getByRole('radio', { name: pt.diff_hard }));
       await user.click(within(screen.getByRole('radiogroup', { name: pt.questionsCount })).getByRole('radio', { name: '5' }));
-      await openStep(user, pt.stepMode);
+      await expandMode(user);
       await user.click(button(rx(pt.mode_snippets)));
       expect(storedPrefs()).toMatchObject({ difficulty: 'hard', questionsCount: 5, mode: 'snippets' });
     });
@@ -376,10 +406,11 @@ describe('Home', () => {
   });
 
   describe('navegacao entre etapas', () => {
-    it('solo mostra a escolha de tipo na propria tela e toca o som', async () => {
+    it('solo mostra JOGAR na propria tela e toca o som', async () => {
       const { user } = renderHome();
       await goSolo(user);
-      expect(screen.getByRole('heading', { level: 2, name: pt.stepMode })).toBeInTheDocument();
+      expect(screen.queryByTestId('quick-play')).toBeNull();
+      expect(screen.getByTestId('solo-play')).toBeEnabled();
       expect(sound.playTransitionSound).toHaveBeenCalledWith(100, false);
       expect(storedPrefs()).toMatchObject({ arena: 'local', multiplayer: 'solo' });
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(pt.title);
@@ -401,7 +432,7 @@ describe('Home', () => {
       expect(storedPrefs().arena).toBe('online');
       await goSolo(user);
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(pt.title);
-      expect(screen.getByRole('heading', { level: 2, name: pt.stepMode })).toBeInTheDocument();
+      expect(screen.getByTestId('solo-home')).toBeInTheDocument();
       expect(sound.playTransitionSound).toHaveBeenCalledTimes(2);
     });
   });
@@ -416,29 +447,106 @@ describe('Home', () => {
   });
 
   describe('partida local', () => {
-    it('solo: JOGAR! inicia com a fonte e as configuracoes atuais (2 toques apos a categoria)', async () => {
+    it('solo: JOGAR! inicia em 1 toque com Surpreenda-me e os padroes', async () => {
       const { user, onGameStart } = renderHome({ prefs: { difficulty: 'hard', questionsCount: 5, mode: 'artist' } });
       await goSolo(user);
-      await pickDecade(user);
       await play(user);
       expect(onGameStart).toHaveBeenCalledTimes(1);
-      expect(onGameStart).toHaveBeenCalledWith(ROCK, {
-        mode: 'artist',
-        difficulty: 'hard',
-        questionsCount: 5,
-        marathonMs: 90_000,
-        multiplayer: 'solo',
-        playerNames: ['Me'],
-        snippetStart: 'chorus',
-      });
+      expect(onGameStart).toHaveBeenCalledWith(
+        { id: 'random', type: 'random', name: pt.surprise, emoji: '🎲' },
+        {
+          mode: 'artist',
+          difficulty: 'hard',
+          questionsCount: 5,
+          marathonMs: 90_000,
+          multiplayer: 'solo',
+          playerNames: ['Me'],
+          snippetStart: 'chorus',
+        }
+      );
     });
 
-    it('padroes (classico, facil, 10) permitem jogar sem abrir os ajustes', async () => {
+    it('JOGAR usa a ultima fonte recente quando existe', async () => {
+      localStorage.setItem(
+        'tuneapp.progress.v1',
+        JSON.stringify({ recents: [ROCK] })
+      );
+      const { user, onGameStart } = renderHome();
+      expect(screen.getByTestId('selected-source')).toHaveTextContent('Rock');
+      await play(user);
+      expect(onGameStart).toHaveBeenCalledWith(ROCK, expect.objectContaining({ mode: 'classic' }));
+    });
+
+    it('no modo artista, recente de artista cai para Surpreenda-me', async () => {
+      localStorage.setItem(
+        'tuneapp.progress.v1',
+        JSON.stringify({ recents: [{ id: '7', type: 'artist', name: 'Queen' }] })
+      );
+      const { user, onGameStart } = renderHome({ prefs: { mode: 'artist' } });
+      expect(screen.getByTestId('selected-source')).toHaveTextContent(pt.surprise);
+      await play(user);
+      expect(onGameStart.mock.calls[0][0]).toMatchObject({ type: 'random' });
+    });
+
+    it('escolher modo, fonte e jogar inicia a partida montada', async () => {
       const { user, onGameStart } = renderHome();
       await goSolo(user);
+      await expandMode(user);
+      await user.click(button(rx(pt.mode_year)));
       await pickDecade(user);
       await play(user);
-      expect(onGameStart.mock.calls[0][1]).toMatchObject({ mode: 'classic', difficulty: 'easy', questionsCount: 10 });
+      expect(onGameStart).toHaveBeenCalledWith(ROCK, expect.objectContaining({ mode: 'year', difficulty: 'easy', questionsCount: 10, snippetStart: 'chorus' }));
+    });
+
+    it('a home solo mostra o modo, a fonte e os ajustes na mesma tela', () => {
+      renderHome();
+      expect(screen.getByTestId('solo-home')).toBeInTheDocument();
+      expect(screen.queryByTestId('quick-play')).toBeNull();
+      expect(screen.getByRole('heading', { level: 2, name: `${pt.stepMode}: ${pt.mode_classic}` })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: `${pt.musicType}: ${pt.surprise}` })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: `${pt.stepSettings}: ${pt.diff_easy}` })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: rx(pt.homeCustomize) })).toBeNull();
+    });
+
+    it('estatisticas e a aba online saem da home solo', async () => {
+      const { user } = renderHome();
+      await user.click(button(rx(pt.homeStats)));
+      expect(screen.getByRole('heading', { level: 1, name: pt.statTitle })).toBeInTheDocument();
+      await user.click(button(exact(pt.back)));
+      await user.click(button(rx(pt.homePlayOnline)));
+      expect(screen.getByRole('heading', { level: 2, name: pt.arenaOnline })).toBeInTheDocument();
+    });
+
+    it('continuar partida no solo e no online chama onResumeMatch', async () => {
+      const live: ActiveMatch = { id: 'm1', status: 'playing', code: 'ABCD', playlist: 'casual', region: 'SA', mode: 'classic' };
+      social.findActiveMatch.mockResolvedValue(live);
+      const first = renderHome();
+      await first.user.click(await screen.findByRole('button', { name: new RegExp(pt.socialResume) }));
+      expect(first.onResumeMatch).toHaveBeenCalledWith(live);
+      cleanup();
+      const second = renderHome();
+      await goOnline(second.user);
+      await second.user.click(await screen.findByRole('button', { name: new RegExp(pt.socialResume) }));
+      expect(second.onResumeMatch).toHaveBeenCalledWith(live);
+    });
+
+    it('ajustes, perfil e a aba solo continuam no menu da home', async () => {
+      const { user } = renderHome();
+      await user.click(button(pt.settingsTitle));
+      expect(screen.getByRole('button', { name: pt.rules })).toBeInTheDocument();
+      await user.click(button(pt.settingsProfile));
+      expect(screen.getByTestId('profile')).toHaveAttribute('data-open', 'true');
+      await user.click(screen.getByText('profile-close'));
+      await user.click(button(exact(pt.profile)));
+      expect(screen.getByTestId('profile')).toHaveAttribute('data-open', 'true');
+      await user.click(screen.getByText('profile-close'));
+      await user.click(button(rx(pt.homePlaySolo)));
+      expect(screen.getByTestId('solo-home')).toBeInTheDocument();
+    });
+
+    it('a maratona mostra o relogio no titulo dos ajustes', () => {
+      renderHome({ prefs: { mode: 'marathon', marathonSeconds: 120 } });
+      expect(screen.getByRole('heading', { level: 2, name: `${pt.stepSettings}: ${pt.marathonClock.replace('{n}', '120')}` })).toBeInTheDocument();
     });
 
     it('solo sem nome de exibicao usa "Voce"', async () => {
@@ -460,7 +568,7 @@ describe('Home', () => {
     it('Aleatorio: "Surpreenda-me" marca a fonte e o ultimo passo inicia', async () => {
       const { user, onGameStart } = renderHome();
       await goSolo(user);
-      await openStep(user, pt.stepSource);
+      await openMusic(user);
       await user.click(button(rx(pt.tabRandom)));
       await user.click(button(exact(pt.surprise)));
       expect(onGameStart).not.toHaveBeenCalled();
@@ -475,7 +583,7 @@ describe('Home', () => {
       const taste = makeTaste({ favoriteArtists: [makeSource({ id: '5', name: 'Fav' })] });
       const first = renderHome({ auth: { taste } });
       await goSolo(first.user);
-      await openStep(first.user, pt.stepSource);
+      await openMusic(first.user);
       await first.user.click(button(rx(pt.tabMusicDna)));
       const mix = screen
         .getAllByRole('button', { name: rx(pt.pickDnaMix) })
@@ -488,7 +596,7 @@ describe('Home', () => {
     it('Meu DNA sem favoritos: o botao abre o perfil', async () => {
       const { user } = renderHome();
       await goSolo(user);
-      await openStep(user, pt.stepSource);
+      await openMusic(user);
       await user.click(button(rx(pt.tabMusicDna)));
       await user.click(button(pt.customizeMusicDnaBtn));
       expect(screen.getByTestId('profile')).toHaveAttribute('data-open', 'true');
@@ -497,8 +605,6 @@ describe('Home', () => {
     it('enquanto carrega, JOGAR! fica desabilitado', async () => {
       const { user, onGameStart } = renderHome({ isLoading: true });
       await goSolo(user);
-      await pickDecade(user);
-      await openStep(user, pt.stepSettings);
       const spinnerButton = screen.getAllByRole('button').find((b) => b.textContent?.includes('🎵')) as HTMLElement;
       expect(spinnerButton).toBeDisabled();
       await user.click(spinnerButton);
@@ -509,7 +615,7 @@ describe('Home', () => {
   describe('online', () => {
     it('fila ranqueada: 1v1 no modo escolhido, sempre 10 questoes', async () => {
       const { user, onOnlineStart } = renderHome({ prefs: { difficulty: 'hard', mode: 'artist', questionsCount: 15 } });
-      await goOnline(user);
+      await goRanked(user);
       await user.click(button(rx(pt.mode_year)));
       await user.click(button(rx(pt.searchRegionalBtn)));
       expect(onOnlineStart).toHaveBeenCalledTimes(1);
@@ -527,7 +633,7 @@ describe('Home', () => {
 
     it('visitante: ranked bloqueado abre o cadastro e nao inicia', async () => {
       const { user, auth, onOnlineStart } = renderHome({ auth: { isGuest: true, isAuthenticated: false } });
-      await goOnline(user);
+      await goRanked(user);
       await user.click(button(rx(pt.unlockRankedBtn)));
       expect(auth.openAuthModal).toHaveBeenCalledWith('signup', pt.rankedLockedGuestTitle);
       expect(onOnlineStart).not.toHaveBeenCalled();
@@ -545,7 +651,7 @@ describe('Home', () => {
 
     it('sem Supabase configurado abre o cadastro com a dica e nao inicia', async () => {
       const { user, auth, onOnlineStart } = renderHome({ auth: { isConfigured: false } });
-      await goOnline(user);
+      await goRanked(user);
       await user.click(button(rx(pt.searchRegionalBtn)));
       expect(auth.openAuthModal).toHaveBeenCalledWith('signup', pt.supabaseMissingHint);
       expect(onOnlineStart).not.toHaveBeenCalled();
@@ -560,9 +666,113 @@ describe('Home', () => {
       expect(onOnlineStart).not.toHaveBeenCalled();
     });
 
-    it('a busca segue sem seletor de regiao e manda a regiao salva', async () => {
+    it('criar sala ranqueada manda o payload ranqueado', async () => {
+      const { user, onOnlineStart } = renderHome({ prefs: { rankedMode: 'artist', rankedPlaylist: 'duel_1v1' } });
+      await goRanked(user);
+      await user.click(button(pt.rankedCreateRoomBtn));
+      expect(onOnlineStart).toHaveBeenCalledWith({
+        kind: 'create_room',
+        playlist: 'duel_1v1',
+        ranked: true,
+        regions: ['SA'],
+        roomCode: '',
+        mode: 'artist',
+        difficulty: 'medium',
+        questionsCount: 10,
+        preferredSource: null,
+        maxPlayers: undefined,
+      });
+    });
+
+    it('sala ranqueada na maratona e na arena usa 24 questoes e o teto de jogadores', async () => {
+      const { user, onOnlineStart } = renderHome({
+        prefs: { rankedMode: 'marathon', rankedPlaylist: 'arena_ffa', casualMaxPlayers: 6 },
+      });
+      await goRanked(user);
+      await user.click(button(pt.rankedCreateRoomBtn));
+      expect(onOnlineStart).toHaveBeenCalledWith(
+        expect.objectContaining({ ranked: true, playlist: 'arena_ffa', mode: 'marathon', questionsCount: 24, maxPlayers: 6 })
+      );
+    });
+
+    it('fila ranqueada na maratona manda 24 questoes', async () => {
+      const { user, onOnlineStart } = renderHome({ prefs: { rankedMode: 'marathon' } });
+      await goRanked(user);
+      await user.click(button(rx(pt.searchRegionalBtn)));
+      expect(onOnlineStart).toHaveBeenCalledWith(expect.objectContaining({ kind: 'queue', questionsCount: 24 }));
+    });
+
+    it('visitante: criar sala ranqueada abre o cadastro e nao inicia', async () => {
+      const { user, auth, onOnlineStart } = renderHome({ auth: { isGuest: true, isAuthenticated: false } });
+      await goRanked(user);
+      await user.click(button(new RegExp(pt.rankedCreateRoomBtn)));
+      expect(auth.openAuthModal).toHaveBeenCalledWith('signup', pt.rankedLockedGuestTitle);
+      expect(onOnlineStart).not.toHaveBeenCalled();
+    });
+
+    it('sem Supabase, criar sala ranqueada abre o cadastro com a dica', async () => {
+      const { user, auth, onOnlineStart } = renderHome({ auth: { isConfigured: false } });
+      await goRanked(user);
+      await user.click(button(pt.rankedCreateRoomBtn));
+      expect(auth.openAuthModal).toHaveBeenCalledWith('signup', pt.supabaseMissingHint);
+      expect(onOnlineStart).not.toHaveBeenCalled();
+    });
+
+    it('entrar numa sala ranqueada pelo codigo nao muda a aba', async () => {
+      const { user, onOnlineStart } = renderHome({ prefs: { onlineTab: 'ranked', mode: 'artist' } });
+      await goOnline(user);
+      await user.click(button(rx(pt.onlineTabRanked)));
+      await user.type(screen.getByPlaceholderText(pt.enterCodePlaceholder), 'ab1c');
+      await user.click(button(pt.joinRoomBtn));
+      expect(onOnlineStart).toHaveBeenCalledWith(
+        expect.objectContaining({ kind: 'join_room', playlist: 'private', roomCode: 'AB1C', mode: 'artist' })
+      );
+      expect(storedPrefs().onlineTab).toBe('ranked');
+    });
+
+    it('sem Supabase, entrar com codigo abre o cadastro com a dica', async () => {
+      const { user, auth, onOnlineStart } = renderHome({ auth: { isConfigured: false } });
+      await goOnline(user);
+      await user.click(button(rx(pt.onlineTabFriends)));
+      await user.type(screen.getByPlaceholderText(pt.enterCodePlaceholder), 'AB1C');
+      await user.click(button(pt.joinRoomBtn));
+      expect(auth.openAuthModal).toHaveBeenCalledWith('signup', pt.supabaseMissingHint);
+      expect(onOnlineStart).not.toHaveBeenCalled();
+    });
+
+    it('entrar numa sala aberta manda o join casual', async () => {
+      listOpenRooms.mockResolvedValue([
+        { id: 'room-1', code: 'ZZ99', hostName: 'Pivatto', mode: 'classic', difficulty: 'easy', questionsCount: 10, maxPlayers: 4, playerCount: 1 },
+      ]);
       const { user, onOnlineStart } = renderHome();
       await goOnline(user);
+      await user.click(await screen.findByRole('button', { name: /Pivatto/ }));
+      expect(onOnlineStart).toHaveBeenCalledWith({
+        kind: 'join_room',
+        playlist: 'casual',
+        regions: ['SA'],
+        roomCode: 'ZZ99',
+        mode: 'classic',
+        difficulty: 'medium',
+        questionsCount: 10,
+        preferredSource: null,
+      });
+    });
+
+    it('sem Supabase, entrar numa sala aberta abre o cadastro com a dica', async () => {
+      listOpenRooms.mockResolvedValue([
+        { id: 'room-1', code: 'ZZ99', hostName: 'Pivatto', mode: 'classic', difficulty: 'easy', questionsCount: 10, maxPlayers: 4, playerCount: 1 },
+      ]);
+      const { user, auth, onOnlineStart } = renderHome({ auth: { isConfigured: false } });
+      await goOnline(user);
+      await user.click(await screen.findByRole('button', { name: /Pivatto/ }));
+      expect(auth.openAuthModal).toHaveBeenCalledWith('signup', pt.supabaseMissingHint);
+      expect(onOnlineStart).not.toHaveBeenCalled();
+    });
+
+    it('a busca segue sem seletor de regiao e manda a regiao salva', async () => {
+      const { user, onOnlineStart } = renderHome();
+      await goRanked(user);
       expect(screen.queryByRole('button', { name: new RegExp(pt.homeRegionLabel) })).toBeNull();
       await user.click(button(rx(pt.searchRegionalBtn)));
       expect(onOnlineStart).toHaveBeenCalledWith(expect.objectContaining({ regions: ['SA'] }));
@@ -570,7 +780,7 @@ describe('Home', () => {
 
     it('enquanto carrega o botao de buscar fica desabilitado', async () => {
       const { user, onOnlineStart } = renderHome({ isLoading: true });
-      await goOnline(user);
+      await goRanked(user);
       const spinnerButton = screen.getAllByRole('button').find((b) => b.textContent === '🎵') as HTMLElement;
       expect(spinnerButton).toBeDisabled();
       await user.click(spinnerButton);
@@ -582,40 +792,28 @@ describe('Home', () => {
         await goOnline(user);
         await user.click(button(rx(pt.onlineTabFriends)));
       };
-      const openSetup = async (user: User) => {
+      it('os ajustes salvos entram no payload de criar sala', async () => {
+        const { user, onOnlineStart } = renderHome({
+          prefs: { mode: 'artist', difficulty: 'easy', questionsCount: 5 },
+        });
         await openFriends(user);
         await user.click(button(pt.homeCreateRoom));
-      };
-
-      it('os ajustes visiveis entram no payload de criar sala', async () => {
-        const { user, onOnlineStart } = renderHome();
-        await openSetup(user);
-        await user.click(button(rx(pt.mode_artist)));
-        await pickDecade(user);
-        await user.click(screen.getByRole('radio', { name: pt.diff_easy }));
-        await user.click(within(screen.getByRole('radiogroup', { name: pt.questionsCount })).getByRole('radio', { name: '5' }));
-        await play(user);
         expect(onOnlineStart).toHaveBeenCalledWith(
           expect.objectContaining({
             kind: 'create_room',
             mode: 'artist',
             difficulty: 'easy',
             questionsCount: 5,
-            preferredSource: ROCK,
+            preferredSource: { id: 'random', type: 'random', name: pt.surprise, emoji: '🎲' },
           })
         );
       });
 
-      it('criar sala so abre tipos e ajustes, e confirma com a fonte escolhida', async () => {
+      it('criar sala vai direto ao lobby com a fonte atual', async () => {
         const { user, onOnlineStart } = renderHome();
         await openFriends(user);
         expect(screen.queryByRole('button', { name: rx(pt.tabGenres) })).toBeNull();
         await user.click(button(pt.homeCreateRoom));
-        expect(onOnlineStart).not.toHaveBeenCalled();
-        await openStep(user, pt.stepSource);
-        expect(screen.getByRole('button', { name: rx(pt.tabGenres) })).toBeInTheDocument();
-        await pickDecade(user);
-        await play(user);
         expect(onOnlineStart).toHaveBeenCalledWith({
           kind: 'create_room',
           playlist: 'private',
@@ -624,10 +822,10 @@ describe('Home', () => {
           mode: 'classic',
           difficulty: 'easy',
           questionsCount: 10,
-          preferredSource: ROCK,
+          preferredSource: { id: 'random', type: 'random', name: pt.surprise, emoji: '🎲' },
           listed: false,
           maxPlayers: 4,
-          settings: { snippetStart: 'chorus' },
+          settings: {},
         });
       });
 
@@ -653,34 +851,53 @@ describe('Home', () => {
         });
       });
 
-      it('amigos usa o modo escolhido e o teto de jogadores do anfitriao', async () => {
+      it('amigos usa o teto de jogadores e converte modo so-solo para classico', async () => {
         const { user, onOnlineStart } = renderHome({ prefs: { mode: 'snippets', casualMaxPlayers: 8 } });
-        await openSetup(user);
-        expect(button(rx(pt.mode_year))).toBeEnabled();
-        await pickDecade(user);
-        expect(screen.getByRole('radiogroup', { name: pt.casualPlayers })).toBeInTheDocument();
-        // A sala usa os mesmos ajustes do solo, menos power-ups (sem barra deles online).
-        expect(screen.getByRole('radiogroup', { name: pt.settingChoices })).toBeInTheDocument();
-        expect(screen.getByRole('radiogroup', { name: pt.settingSnippetStart })).toBeInTheDocument();
-        expect(screen.queryByRole('radiogroup', { name: pt.powerUps })).toBeNull();
-        expect(screen.getByRole('radio', { name: pt.casualPlayerOption.replace('{n}', '8') })).toHaveAttribute(
-          'aria-checked',
-          'true',
-        );
-        await pickDecade(user);
-        await play(user);
+        await openFriends(user);
+        await user.click(button(pt.homeCreateRoom));
         expect(onOnlineStart).toHaveBeenCalledWith(
-          expect.objectContaining({ kind: 'create_room', mode: 'snippets', maxPlayers: 8, listed: false }),
+          expect.objectContaining({ kind: 'create_room', mode: 'classic', maxPlayers: 8, listed: false }),
         );
       });
 
-      it('criar sala abre os tipos sem sair do online', async () => {
+      it('criar sala na maratona manda 24 questoes', async () => {
+        const { user, onOnlineStart } = renderHome({ prefs: { mode: 'marathon' } });
+        await goOnline(user);
+        await user.click(button(pt.homeCreateRoom));
+        expect(onOnlineStart).toHaveBeenCalledWith(expect.objectContaining({ mode: 'marathon', questionsCount: 24 }));
+      });
+
+      it('entrar na sala de um amigo pelo painel inicia o join privado', async () => {
+        const { user, onOnlineStart } = renderHome({ prefs: { mode: 'year', difficulty: 'hard', questionsCount: 15 } });
+        await goOnline(user);
+        await user.click(button(rx(pt.onlineTabFriends)));
+        await user.click(screen.getByRole('button', { name: 'friend-join' }));
+        expect(onOnlineStart).toHaveBeenCalledWith({
+          kind: 'join_room',
+          playlist: 'private',
+          regions: ['SA'],
+          roomCode: 'ROOM1',
+          mode: 'year',
+          difficulty: 'hard',
+          questionsCount: 15,
+          preferredSource: null,
+        });
+      });
+
+      it('criar sala casual lista a sala e usa a ultima fonte', async () => {
+        localStorage.setItem('tuneapp.progress.v1', JSON.stringify({ recents: [ROCK] }));
         const { user, onOnlineStart } = renderHome();
-        await openSetup(user);
-        expect(button(rx(pt.homePlayOnline))).toHaveAttribute('aria-pressed', 'true');
-        await openStep(user, pt.stepSource);
-        expect(screen.getByRole('button', { name: rx(pt.tabGenres) })).toBeInTheDocument();
-        expect(onOnlineStart).not.toHaveBeenCalled();
+        await goOnline(user);
+        expect(screen.getByTestId('room-summary')).toHaveTextContent('Rock');
+        await user.click(button(pt.homeCreateRoom));
+        expect(onOnlineStart).toHaveBeenCalledWith(
+          expect.objectContaining({
+            kind: 'create_room',
+            playlist: 'casual',
+            listed: true,
+            preferredSource: ROCK,
+          }),
+        );
       });
     });
   });

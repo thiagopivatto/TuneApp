@@ -8,6 +8,8 @@ export default defineText({
     gameResultsIn: 'Results in {n}s',
     gameResultCorrect: 'Correct!',
     gameResultWrong: 'Wrong',
+    gamePause: 'Pause',
+    gamePaused: 'Paused',
   },
   pt: {
     gameRoundShort: 'Rodada {n}/{total}',
@@ -15,6 +17,8 @@ export default defineText({
     gameResultsIn: 'Resultado em {n}s',
     gameResultCorrect: 'Acertou!',
     gameResultWrong: 'Errou',
+    gamePause: 'Pausar',
+    gamePaused: 'Pausado',
   },
   es: {
     gameRoundShort: 'Ronda {n}/{total}',
@@ -22,5 +26,7 @@ export default defineText({
     gameResultsIn: 'Resultado en {n}s',
     gameResultCorrect: '¡Acertaste!',
     gameResultWrong: 'Fallaste',
+    gamePause: 'Pausar',
+    gamePaused: 'Pausado',
   },
 });

@@ -1,17 +1,48 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { LanguageProvider } from '../../../src/context/LanguageContext';
 import SetupWizard from '../../../src/components/home/SetupWizard';
 import { loadPrefs } from '../../../src/components/home/prefs';
 import type { GameMode, Source } from '../../../src/types/game';
+import { musicMock, resetMusicMock } from '../../helpers/s4-music';
 
+const SOURCE: Source = vi.hoisted(() => ({ id: '1', type: 'artist', name: 'Queen', emoji: '👑' }));
+
+vi.mock('../../../src/services/music', async () => (await import('../../helpers/s4-music')).mockMusicModule());
 vi.mock('../../../src/components/home/MusicPicker', () => ({
-  default: () => <div data-testid="music-picker" />,
+  default: ({
+    onBack,
+    onConfirm,
+    onSourceChange,
+  }: {
+    onBack: () => void;
+    onConfirm: (source: Source) => void;
+    onSourceChange?: (source: Source | null) => void;
+  }) => (
+    <div data-testid="music-picker">
+      <button type="button" onClick={onBack}>
+        picker-back
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onSourceChange?.(SOURCE);
+          onConfirm(SOURCE);
+        }}
+      >
+        picker-pick
+      </button>
+    </div>
+  ),
 }));
 vi.mock('../../../src/components/home/ModePicker', () => ({
-  default: ({ modes }: { modes?: GameMode[] }) => <div data-testid="mode-picker" data-modes={(modes ?? ['all']).join(',')} />,
+  default: ({ modes, onChange }: { modes?: GameMode[]; onChange: (mode: GameMode) => void }) => (
+    <div data-testid="mode-picker" data-modes={(modes ?? ['all']).join(',')}>
+      <button type="button" onClick={() => onChange('artist')}>
+        pick-mode
+      </button>
+    </div>
+  ),
 }));
-
-const SOURCE: Source = { id: '1', type: 'artist', name: 'Queen', emoji: '👑' };
 
 function renderWizard(props: Partial<React.ComponentProps<typeof SetupWizard>> = {}) {
   const onStart = vi.fn();
@@ -34,12 +65,13 @@ function renderWizard(props: Partial<React.ComponentProps<typeof SetupWizard>> =
 
 /** Passa para o passo 3 (ajustes) tocando no numero 3, como no celular. */
 function goToSettings() {
-  fireEvent.click(screen.getByRole('button', { name: '3. Settings' }));
+  fireEvent.click(screen.getByRole('button', { name: '3. Match settings' }));
 }
 
 beforeEach(() => {
   localStorage.setItem('language', 'en');
   localStorage.removeItem('tuneapp.prefs.v2');
+  resetMusicMock();
 });
 
 describe('SetupWizard - alterar a partida com a sala aberta', () => {
@@ -108,7 +140,7 @@ describe('SetupWizard - alterar a partida com a sala aberta', () => {
         const headings = within(layout)
           .getAllByRole('heading', { level: 2 })
           .map((heading) => heading.textContent);
-        expect(headings).toEqual(['Game mode', 'Music type', 'Settings']);
+        expect(headings).toEqual(['Game mode', 'Music type', 'Match settings']);
         expect(screen.queryByTestId('wizard-steps')).not.toBeInTheDocument();
         expect(screen.getByTestId('mode-picker')).toBeInTheDocument();
         expect(screen.getByTestId('music-picker')).toBeInTheDocument();
@@ -156,40 +188,32 @@ describe('SetupWizard - alterar a partida com a sala aberta', () => {
       expect(screen.getByRole('radiogroup', { name: 'Difficulty' })).toBeInTheDocument();
     });
 
-    it('power-ups e capa sao interruptores (sem Sim/Nao nem Mostrar/Esconder)', () => {
+    it('power-ups e um interruptor e nao ha mais trecho nem capa', () => {
       const { onChange } = renderWizard({ initialSource: SOURCE });
       goToSettings();
       const powerUps = screen.getByRole('switch', { name: 'Power-ups' });
-      const cover = screen.getByRole('switch', { name: 'Cover' });
       expect(powerUps).toHaveAttribute('aria-checked', 'false');
-      expect(cover).toHaveAttribute('aria-checked', 'true');
+      expect(screen.queryByRole('switch', { name: 'Cover' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('radiogroup', { name: 'Song clip' })).not.toBeInTheDocument();
       expect(screen.queryByRole('radio', { name: 'Yes' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('radio', { name: 'Show' })).not.toBeInTheDocument();
 
       fireEvent.click(powerUps);
       expect(onChange).toHaveBeenCalledWith({ powerUps: true });
-      fireEvent.click(cover);
-      expect(onChange).toHaveBeenCalledWith({ hideCover: true });
     });
 
-    it('no celular abre direto no passo 3, com as 3 opcoes de alternativas e o trecho (refrao/inicio/aleatorio)', () => {
+    it('no celular abre direto no passo 3, com as 3 opcoes de alternativas', () => {
       renderWizard({ initialSource: SOURCE });
       goToSettings();
 
       const choices = screen.getByRole('radiogroup', { name: 'Choices' });
       expect(within(choices).getAllByRole('radio').map((radio) => radio.textContent)).toEqual(['3', '4', '5']);
-
-      const clip = screen.getByRole('radiogroup', { name: 'Song clip' });
-      expect(within(clip).getAllByRole('radio').map((radio) => radio.textContent)).toEqual(['Chorus', 'Start', 'Random']);
     });
 
-    it('escolher 5 alternativas e o trecho aleatorio avisa a mudanca', () => {
+    it('escolher 5 alternativas avisa a mudanca', () => {
       const { onChange } = renderWizard({ initialSource: SOURCE });
       goToSettings();
       fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Choices' })).getByRole('radio', { name: '5' }));
       expect(onChange).toHaveBeenCalledWith({ choices: 5 });
-      fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Song clip' })).getByRole('radio', { name: 'Random' }));
-      expect(onChange).toHaveBeenCalledWith({ snippetStart: 'random' });
     });
 
     it('nao oferece mais ordem das musicas nem pular musica', () => {
@@ -203,5 +227,111 @@ describe('SetupWizard - alterar a partida com a sala aberta', () => {
   it('repassa os modos aceitos pela sala ao seletor de modos', () => {
     renderWizard({ room: true, lobbyEdit: true, modes: ['classic', 'artist'] });
     expect(screen.getByTestId('mode-picker')).toHaveAttribute('data-modes', 'classic,artist');
+  });
+
+  it('no celular escolher o modo avisa a mudanca e vai para o tipo de musica', () => {
+    const { onChange } = renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: 'pick-mode' }));
+    expect(onChange).toHaveBeenCalledWith({ mode: 'artist' });
+    expect(screen.getByTestId('music-picker')).toBeInTheDocument();
+  });
+
+  it('no celular o seletor de musica volta ao modo e, ao confirmar, abre os ajustes', () => {
+    renderWizard();
+    fireEvent.click(screen.getByRole('button', { name: '2. Music type' }));
+    fireEvent.click(screen.getByRole('button', { name: 'picker-back' }));
+    expect(screen.getByTestId('mode-picker')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '2. Music type' }));
+    fireEvent.click(screen.getByRole('button', { name: 'picker-pick' }));
+    expect(screen.getByRole('heading', { level: 2, name: 'Match settings' })).toBeInTheDocument();
+  });
+
+  it('no celular os detalhes da fonte abrem e fecham no passo de ajustes', async () => {
+    renderWizard({ initialSource: SOURCE });
+    goToSettings();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    expect(await screen.findByRole('dialog', { name: 'Details' })).toBeInTheDocument();
+    expect(musicMock.getTracksForSource).toHaveBeenCalledWith(SOURCE, 'classic');
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('enquanto carrega o botao de jogar mostra o spinner e fica desabilitado', () => {
+    renderWizard({ initialSource: SOURCE, isLoading: true });
+    goToSettings();
+    const play = screen.getByRole('button', { name: /🎵/ });
+    expect(play).toBeDisabled();
+  });
+
+  it('na maratona o resumo mostra o relogio', () => {
+    renderWizard({
+      initialSource: SOURCE,
+      prefs: { ...loadPrefs('SA'), mode: 'marathon', marathonSeconds: 90 },
+    });
+    goToSettings();
+    expect(screen.getAllByText(/90s on the clock/).length).toBeGreaterThan(0);
+  });
+
+  it('no computador escolher o modo so avisa a mudanca, e os detalhes abrem pelo i', async () => {
+    const original = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: true,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      onchange: null,
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const { onChange } = renderWizard({ initialSource: SOURCE });
+      fireEvent.click(screen.getByRole('button', { name: 'pick-mode' }));
+      expect(onChange).toHaveBeenCalledWith({ mode: 'artist' });
+      fireEvent.click(screen.getByRole('button', { name: 'picker-pick' }));
+      expect(screen.getByTestId('wide-layout')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+      expect(await screen.findByRole('dialog', { name: 'Details' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    } finally {
+      window.matchMedia = original;
+    }
+  });
+
+  it('no computador o listener de largura atualiza o layout e e removido ao desmontar', () => {
+    const original = window.matchMedia;
+    let matches = false;
+    const listeners = new Set<() => void>();
+    window.matchMedia = ((query: string) => ({
+      get matches() {
+        return matches;
+      },
+      media: query,
+      addEventListener: (_event: string, listener: () => void) => {
+        listeners.add(listener);
+      },
+      removeEventListener: (_event: string, listener: () => void) => {
+        listeners.delete(listener);
+      },
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      onchange: null,
+      dispatchEvent: vi.fn(),
+    })) as unknown as typeof window.matchMedia;
+    try {
+      const { unmount } = renderWizard({ initialSource: SOURCE });
+      expect(screen.getByTestId('wizard-steps')).toBeInTheDocument();
+      matches = true;
+      act(() => {
+        listeners.forEach((listener) => listener());
+      });
+      expect(screen.getByTestId('wide-layout')).toBeInTheDocument();
+      unmount();
+      expect(listeners.size).toBe(0);
+    } finally {
+      window.matchMedia = original;
+    }
   });
 });

@@ -288,7 +288,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
               blurPx={blurPx}
               roundKey={`online-${roundIndex}`}
               visualizerActive={!lite && running && !buffering}
-              hidden={match.settings?.hideCover === true && !revealed}
+              hidden={!revealed}
             />
 
             <FloatingPoints

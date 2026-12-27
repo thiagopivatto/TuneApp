@@ -94,9 +94,11 @@ interface Props {
   /** Dentro da tela inicial: sem cabecalho proprio e sem modal de ajustes. */
   embedded?: boolean;
   initialSource?: Source | null;
-  onBack: () => void;
+  onBack?: () => void;
   onConfirm: (source: Source) => void;
   onOpenProfile: () => void;
+  /** Na home solo, com a fonte já escolhida, some a busca e as categorias. */
+  collapsed?: boolean;
 }
 
 /** Tela cheia "Escolher musica": 8 categorias, lista da categoria, barra inferior com JOGAR! e ajustes. */
@@ -114,6 +116,7 @@ export default function MusicPicker({
   onBack,
   onConfirm,
   onOpenProfile,
+  collapsed = false,
 }: Props) {
   const { t } = useLanguage();
   const [category, setCategory] = useState<Category | null>(null);
@@ -316,6 +319,8 @@ export default function MusicPicker({
     }
   };
 
+  if (collapsed) return null;
+
   return (
     <SourceInfoProvider mode={prefs.mode} source={infoSource} onOpen={setInfoSource} onClose={() => setInfoSource(null)}>
     <div className={`flex w-full flex-col ${embedded ? 'xl:h-full xl:min-h-0 xl:flex-1' : 'mx-auto h-full min-h-0 max-w-6xl flex-1'}`}>
@@ -323,7 +328,7 @@ export default function MusicPicker({
         <ScreenHeader
           title={current ? t(current.label) : t('stepSource')}
           backLabel={t('back')}
-          onBack={() => (category ? setCategory(null) : onBack())}
+          onBack={() => (category ? setCategory(null) : onBack?.())}
         />
       )}
       {embedded && !deferConfirm && (
@@ -414,7 +419,7 @@ export default function MusicPicker({
                 disabled={isLoading}
                 onClick={() => onConfirm(selected)}
               >
-                {isLoading ? <LoadingSpinner size="small" /> : room ? t('pickUseForRoom') : t('pickPlay')}
+                {isLoading ? <LoadingSpinner size="small" /> : t('pickPlay')}
               </Button>
             </div>
           </Card>

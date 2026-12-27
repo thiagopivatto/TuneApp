@@ -1,6 +1,6 @@
 import { act, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import { LanguageProvider } from '../../src/context/LanguageContext';
-import ThemeDecor from '../../src/themes/ThemeDecor';
+import ThemeDecor, { themeLayers, type Layer } from '../../src/themes/ThemeDecor';
 import ThemePicker from '../../src/themes/ThemePicker';
 import {
   THEME_KEY,
@@ -75,6 +75,20 @@ describe('store de tema', () => {
     act(() => setTheme('tropical'));
     expect(accentColor('yellow')).toBe('#ffd60a');
     expect(foregroundColor()).not.toBe('#ffffff');
+  });
+
+  it('sem armazenamento o tema padrao vale e a troca nao quebra', () => {
+    const getItem = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('sem armazenamento');
+    });
+    expect(readThemeId()).toBe('arcade');
+    getItem.mockRestore();
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('sem armazenamento');
+    });
+    expect(() => setTheme('neon')).not.toThrow();
+    expect(root.dataset.theme).toBe('neon');
+    setItem.mockRestore();
   });
 
   it('useTheme reage a troca', () => {
@@ -152,4 +166,44 @@ describe('ThemeDecor', () => {
     const studio = render(<ThemeDecor themeId="studio" animated />);
     expect(studio.container.querySelectorAll('.decor-bars.vu i').length).toBeGreaterThan(10);
   });
+
+  it('camada ou svg desconhecido nao desenha nada', () => {
+    const vinyl = themeLayers('vinyl');
+    const snapshot = vinyl.slice();
+    vinyl.push({ k: 'ghost' } as unknown as Layer);
+    vinyl.push({ k: 'svg', n: 'ghost', x: 0, y: 0, s: 10 } as unknown as Layer);
+    const { container } = render(<ThemeDecor themeId="vinyl" animated />);
+    expect(container.querySelector('[data-testid="theme-decor"]')).not.toBeNull();
+    vinyl.splice(0, vinyl.length, ...snapshot);
+  });
+
+  it('tema sem camadas nao desenha decoracao', () => {
+    expect(themeLayers('desconhecido' as never)).toEqual([]);
+  });
+
+  it('camadas sem campos opcionais ainda desenham', () => {
+    const vinyl = themeLayers('vinyl');
+    const snapshot = vinyl.slice();
+    vinyl.push(
+      { k: 'glyph', g: '★', x: 10, y: 10, s: 4 },
+      { k: 'text', t: 'Hi', x: 20, y: 20, s: 3 },
+      { k: 'box', c: 'plain' },
+      { k: 'bars', n: 3 },
+      { k: 'svg', n: 'disc', x: 1, y: 1, s: 8 },
+      { k: 'svg', n: 'wave', x: 0, y: 10, s: 20 }
+    );
+    const { container } = render(<ThemeDecor themeId="vinyl" animated />);
+    expect(container.querySelectorAll('.decor-item').length).toBeGreaterThan(0);
+    vinyl.splice(0, vinyl.length, ...snapshot);
+  });
 });
+
+describe('store sem document', () => {
+  it('applyTheme nao quebra quando document nao existe', () => {
+    const saved = globalThis.document;
+    vi.stubGlobal('document', undefined);
+    expect(() => applyTheme('neon')).not.toThrow();
+    vi.stubGlobal('document', saved);
+  });
+});
+

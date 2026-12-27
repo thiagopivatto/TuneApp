@@ -653,6 +653,17 @@ describe('GameOver - partida online', () => {
     expect(screen.queryByText('Jogador7')).not.toBeInTheDocument();
   });
 
+  it('mostra o tempo mais rapido quando o jogador tem fastestMs', () => {
+    const meta = makeOnlineMeta({
+      players: [
+        makeOnlinePlayer({ fastestMs: 1500 }),
+        makeOnlinePlayer({ actorKey: 'u:rival', userId: 'rival', displayName: 'Rival', placement: 2, fastestMs: null }),
+      ],
+    });
+    renderGameOver({ summary: onlineSummary(meta) });
+    expect(screen.getByText('1.5s')).toBeInTheDocument();
+  });
+
   it('cores dos cartoes: equipes em 2v2; proprio jogador amarelo; demais brancos', () => {
     const doubles = makeOnlineMeta({
       playlist: 'doubles_2v2',
@@ -767,6 +778,16 @@ describe('GameOver - imagem de estatisticas', () => {
     expect(shareOrSaveImage).toHaveBeenCalledWith(blob, 'tuneapp-stats.png', 'I scored 1234 on Guess That Tune!');
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.getByRole('button', { name: /Share image/ })).toBeEnabled();
+  });
+
+  it('sem host na URL o cartao usa o titulo do jogo', async () => {
+    vi.mocked(renderShareImage).mockResolvedValue(blob);
+    vi.mocked(shareOrSaveImage).mockResolvedValue('shared');
+    vi.stubGlobal('location', { ...window.location, host: '' });
+    const user = userEvent.setup();
+    renderGameOver();
+    await user.click(screen.getByRole('button', { name: /Share image/ }));
+    expect(vi.mocked(renderShareImage).mock.calls[0][0].footer).toBe('Guess That Tune');
   });
 
   it('enquanto cria a imagem o botao fica desativado e mostra "Creating..."', async () => {

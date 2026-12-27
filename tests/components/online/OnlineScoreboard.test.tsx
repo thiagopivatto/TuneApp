@@ -99,6 +99,28 @@ describe('OnlineScoreboard - 2v2 (times)', () => {
     expect(screen.queryByText(/✓/)).not.toBeInTheDocument();
   });
 
+  it('no 2v2 o jogador local usa o rank da conta ou o da partida', () => {
+    render(
+      <LanguageProvider>
+        <OnlineScoreboard
+          playlist="doubles_2v2"
+          players={[
+            makePlayer({ actorKey: 'me', displayName: 'Eu', team: 0, tierBefore: 2, divBefore: 1, level: 1, xp: 0 }),
+            makePlayer({ actorKey: 'o', displayName: 'Outro', team: 1, tierBefore: 1, divBefore: 0 }),
+          ]}
+          selfActorKey="me"
+          answeredActors={[]}
+          answering={false}
+          selfTier={0}
+          selfDivision={0}
+          selfLevel={4}
+          selfXp={10}
+        />
+      </LanguageProvider>
+    );
+    expect(screen.getByText('Eu')).toBeInTheDocument();
+  });
+
   it('renderiza times vazios com pontuacao zero', () => {
     renderBoard({ playlist: 'doubles_2v2', players: [] });
     expect(screen.getAllByText('0')).toHaveLength(2);
@@ -175,6 +197,28 @@ describe('OnlineScoreboard - 1v1 / FFA', () => {
 
     renderBoard({ players, answering: false, answeredActors: ['o'] });
     expect(screen.queryByTestId('answered-badge')).not.toBeInTheDocument();
+  });
+
+  it('usa nivel, xp, tier e divisao da conta no jogador local', () => {
+    render(
+      <LanguageProvider>
+        <OnlineScoreboard
+          playlist="casual"
+          players={[
+            makePlayer({ actorKey: 'me', displayName: 'Eu', level: 1, xp: 0, tierBefore: 1, divBefore: 1 }),
+            makePlayer({ actorKey: 'o', displayName: 'Outro', level: 3, xp: 40, tierBefore: 2, divBefore: 2 }),
+          ]}
+          selfActorKey="me"
+          answeredActors={[]}
+          answering={false}
+          selfLevel={8}
+          selfXp={120}
+          selfTier={5}
+          selfDivision={3}
+        />
+      </LanguageProvider>
+    );
+    expect(cardOf('Eu')).toHaveTextContent('8');
   });
 
   it('mostra o avatar emoji, a imagem quando e URL e o emoji padrao quando vazio', () => {

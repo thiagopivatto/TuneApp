@@ -10,7 +10,8 @@ import LoadingSpinner from '../LoadingSpinner';
 import ModePicker from './ModePicker';
 import { Button, Card, ScreenHeader } from '../ui';
 import { INPUT_CLASS } from './styles';
-import { OnlineTab, RankedMode, StoredPrefs } from './prefs';
+import { getRecents } from '../../storage/progress';
+import { OnlineTab, RankedMode, StoredPrefs, resolveQuickSource, roomModeOf, surpriseSource } from './prefs';
 import FriendsPanel from './FriendsPanel';
 import { playUiClick } from '../../utils/uiSound';
 
@@ -24,7 +25,7 @@ interface Props {
   roomCode: string;
   onRoomCodeChange: (code: string) => void;
   isLoading: boolean;
-  onBack: () => void;
+  onBack?: () => void;
   onAction: (action: OnlineAction) => void;
   onJoinOpenRoom: (code: string) => void;
   onJoinFriendRoom?: (code: string) => void;
@@ -96,10 +97,17 @@ export default function OnlineMenu({
   ) : (
     t('searchRegionalBtn')
   );
+  const roomMode = roomModeOf(prefs.mode);
+  const roomSource = resolveQuickSource(roomMode, getRecents(), surpriseSource(t('surprise')));
+  const roomSummary = [
+    t(`mode_${roomMode}` as TranslationKey),
+    roomSource.name,
+    roomMode === 'marathon' ? t('marathonClock', { n: prefs.marathonSeconds }) : t(`diff_${prefs.difficulty}` as TranslationKey),
+  ].join(' · ');
 
   return (
     <div className={`flex h-full min-h-0 w-full flex-col ${embedded ? 'mx-auto max-w-xl flex-1 justify-center' : 'max-w-6xl'}`}>
-      {!embedded && <ScreenHeader title={t('arenaOnline')} backLabel={t('back')} onBack={onBack} />}
+      {!embedded && onBack && <ScreenHeader title={t('arenaOnline')} backLabel={t('back')} onBack={onBack} />}
       {embedded && <h2 className="font-display text-lg font-bold text-white text-outline">{t('arenaOnline')}</h2>}
 
       <div className={`flex flex-col gap-2 ${embedded ? 'max-h-full overflow-y-auto' : 'min-h-0 flex-1 scroll-y px-3 pb-3 sm:px-5'}`}>
@@ -125,6 +133,9 @@ export default function OnlineMenu({
         {tab === 'casual' && (
           <>
             <p className="text-sm font-semibold leading-snug text-white/90">{t('guestOnlineOk')}</p>
+            <p className="text-sm font-bold text-white" data-testid="room-summary">
+              {roomSummary}
+            </p>
             <Button variant="primary" size="md" block disabled={isLoading} onClick={() => onAction('create_casual')}>
               {isLoading ? <LoadingSpinner size="small" /> : t('homeCreateRoom')}
             </Button>
@@ -223,6 +234,9 @@ export default function OnlineMenu({
           )}
           <Card tone="white" className="flex flex-col gap-2 !p-3">
             <p className="text-sm font-semibold leading-snug">{t('guestOnlineOk')}</p>
+            <p className="text-sm font-bold" data-testid="room-summary">
+              {roomSummary}
+            </p>
             <h2 className="font-display text-base font-bold leading-tight">{t('homeCreateRoom')}</h2>
             <Button variant="primary" size="md" block disabled={isLoading} onClick={() => onAction('create_room')}>
               {isLoading ? <LoadingSpinner size="small" /> : t('homeCreateRoom')}

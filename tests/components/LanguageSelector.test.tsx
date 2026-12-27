@@ -1,13 +1,35 @@
-import { screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import LanguageSelector from '../../src/components/LanguageSelector';
+import { LanguageProvider } from '../../src/context/LanguageContext';
 import { renderWithProviders } from '../helpers/g8-render';
+
+const languageState = vi.hoisted(() => ({ language: 'en' as string }));
+vi.mock('../../src/context/LanguageContext', async () => {
+  const actual = await vi.importActual<typeof import('../../src/context/LanguageContext')>(
+    '../../src/context/LanguageContext'
+  );
+  return {
+    ...actual,
+    useLanguage: () => {
+      const real = actual.useLanguage();
+      if (languageState.language === 'fr') {
+        return { ...real, language: 'fr' };
+      }
+      return real;
+    },
+  };
+});
 
 function flag(name: RegExp | string): HTMLElement {
   return screen.getByRole('button', { name });
 }
 
 describe('LanguageSelector', () => {
+  beforeEach(() => {
+    languageState.language = 'en';
+  });
+
   it('mostra só a bandeira atual e abre as três ao clicar', async () => {
     const user = userEvent.setup();
     localStorage.setItem('language', 'pt');
@@ -52,6 +74,16 @@ describe('LanguageSelector', () => {
     expect(localStorage.getItem('language')).toBe('en');
     expect(flag('English')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('group').querySelectorAll('svg')).toHaveLength(1);
+  });
+
+  it('idioma desconhecido cai na primeira bandeira da lista', () => {
+    languageState.language = 'fr';
+    render(
+      <LanguageProvider>
+        <LanguageSelector />
+      </LanguageProvider>
+    );
+    expect(flag('Português')).toBeInTheDocument();
   });
 
   it('clicar fora fecha as bandeiras', async () => {

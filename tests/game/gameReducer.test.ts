@@ -751,6 +751,51 @@ describe('POWER_UP', () => {
       expect(gameReducer(next, powerUp('fifty', 0, ['Outra C']))).toBe(next);
     });
 
+    it('50/50 nao age em pergunta complete, sem pergunta, ja eliminada ou sem lista', () => {
+      const complete = started(solo({ powerUps: true, mode: 'complete' }));
+      const completeQ = {
+        ...complete,
+        questions: complete.questions.map((q, i) => (i === 0 ? { ...q, kind: 'complete' as const } : q)),
+      };
+      expect(gameReducer(completeQ, powerUp('fifty', 0, ['Outra A']))).toBe(completeQ);
+
+      const missing = { ...on(), index: 99 };
+      expect(gameReducer(missing, powerUp('fifty', 0, ['Outra A']))).toBe(missing);
+
+      const used = gameReducer(on(), powerUp('fifty', 0, ['Outra A', 'Outra B']));
+      expect(gameReducer(used, powerUp('fifty', 0, ['Outra C']))).toBe(used);
+
+      const noList = on();
+      expect(gameReducer(noList, { type: 'POWER_UP', playerId: 0, powerUp: 'fifty' })).toBe(noList);
+    });
+
+    it('timeout na maratona zera o relogio restante', () => {
+      const state = started(solo({ mode: 'marathon', powerUps: true }), 3);
+      const next = gameReducer(state, { type: 'TIMEOUT' });
+      expect(next.marathonLeftMs).toBe(0);
+    });
+
+    it('depois de responder o power-up nao gasta o item', () => {
+      const answered = gameReducer(started(duel({ powerUps: true })), answer({ correct: false, answer: 'nope' }));
+      expect(answered.phase).toBe('question');
+      expect(gameReducer(answered, powerUp('time'))).toBe(answered);
+    });
+
+    it('dobro com a marca ja ligada nao gasta de novo', () => {
+      const marked = withPlayer(on(), 0, { doubleNext: true });
+      expect(gameReducer(marked, powerUp('double'))).toBe(marked);
+    });
+
+    it('pular nao vale na maratona', () => {
+      const marathon = on({ mode: 'marathon' });
+      expect(gameReducer(marathon, powerUp('skip'))).toBe(marathon);
+    });
+
+    it('jogador inexistente nao gasta power-up', () => {
+      const state = on();
+      expect(gameReducer(state, powerUp('time', 9))).toBe(state);
+    });
+
     it('50/50 sem alternativa errada valida nao faz nada', () => {
       const state = on();
       expect(gameReducer(state, powerUp('fifty', 0, ['Title q0']))).toBe(state);

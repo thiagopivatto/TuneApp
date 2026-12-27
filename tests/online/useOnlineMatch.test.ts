@@ -144,6 +144,8 @@ let auth: AuthValue;
 function makeFakeAudio() {
   const listeners: Record<string, () => void> = {};
   const raw = {
+    duration: 30,
+    currentTime: 0,
     addEventListener: vi.fn((ev: string, handler: () => void) => {
       listeners[ev] = handler;
     }),
@@ -1190,5 +1192,101 @@ describe('useOnlineMatch - avanco de rodada (convidado)', () => {
     });
     expect(result.current.phase).toBe('finished');
     expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it('na maratona o relogio compartilhado limita o tempo da musica', async () => {
+    bundle.match = makeMatch({ mode: 'marathon', settings: { marathonSeconds: 2 } });
+    const { result } = await toQuestion();
+    expect(result.current.limitMs).toBeLessThanOrEqual(2000);
+    expect(result.current.limitMs).toBeGreaterThan(0);
+  });
+
+  it('na maratona sem duracao escolhida usa o relogio padrao', async () => {
+    bundle.match = makeMatch({ mode: 'marathon', settings: {} });
+    const { result } = await toQuestion();
+    expect(result.current.limitMs).toBeGreaterThan(2000);
+  });
+
+  it('trecho no refrao posiciona a previa; falha no seek nao impede o play', async () => {
+    bundle.match = makeMatch({ settings: { snippetStart: 'chorus' } });
+    const { result } = await toQuestion();
+    expect(result.current.phase).toBe('question');
+    expect(fakeAudio.raw.currentTime).toBeGreaterThan(0);
+
+    fakeAudio = makeFakeAudio();
+    Object.defineProperty(fakeAudio.raw, 'currentTime', {
+      configurable: true,
+      get: () => 0,
+      set: () => {
+        throw new Error('seek');
+      },
+    });
+    audioEngine.prepare.mockImplementation(async () => fakeAudio.el);
+    bundle.match = makeMatch({ settings: { snippetStart: 'random' } });
+    const again = await toQuestion();
+    expect(again.result.current.phase).toBe('question');
+    expect(audioEngine.play).toHaveBeenCalled();
+  });
+
+  it('trecho no comeco nao mexe no currentTime', async () => {
+    bundle.match = makeMatch({ settings: { snippetStart: 'start' } });
+    await toQuestion();
+    expect(fakeAudio.raw.currentTime).toBe(0);
+  });
+
+  it('responder antes do relogio comecar nao soma tempo extra', async () => {
+    audioEngine.prepare.mockImplementation(() => new Promise(() => undefined));
+    const { result } = await toQuestion();
+    await act(async () => {
+      await result.current.selectOption('Song A');
+    });
+    expect(result.current.myPick).toBe('Song A');
+  });
+
+  it('com o relogio em zero o tempo extra da resposta fica zerado', async () => {
+    const now = vi.spyOn(performance, 'now').mockReturnValue(0);
+    const { result } = await toQuestion();
+    await act(async () => {
+      await result.current.selectOption('Song A');
+    });
+    expect(result.current.myPick).toBe('Song A');
+    now.mockRestore();
+  });
+
+  it('resumo final ignora resposta de jogador que saiu da lista', async () => {
+    bundle.rounds = makeRounds(1);
+    mm.finalizeOnlineMatch.mockResolvedValue([
+      makePlayer({ actorKey: 'user:me', displayName: 'Me', score: 100, placement: 1 }),
+    ]);
+    mm.submitOnlineRoundAnswer.mockResolvedValue({ points: 100, multiplier: 1, elapsedMs: 1000, allAnswered: true });
+    mm.fetchOnlineRoundReveal.mockImplementation(async () =>
+      makeReveal({
+        answers: [
+          { actorKey: 'user:me', answer: 'Song A', correct: true, points: 100, multiplier: 1, elapsedMs: 1000 },
+          { actorKey: 'user:opp', answer: 'Song B', correct: false, points: 0, multiplier: 1, elapsedMs: 2000 },
+        ],
+      })
+    );
+    const { result, onFinish } = await toQuestion();
+    await act(async () => {
+      await result.current.selectOption('Song A');
+    });
+    await tick(REVEAL_MS);
+    await tick(0);
+    expect(result.current.phase).toBe('finished');
+    expect(onFinish).toHaveBeenCalled();
+  });
+
+  it('quando o relogio da maratona acaba, requestNextRound encerra a partida', async () => {
+    bundle.match = makeMatch({ mode: 'marathon', settings: { marathonSeconds: 1 } });
+    bundle.rounds = makeRounds(3);
+    const { result, onFinish } = await toQuestion();
+    await tick(1000);
+    await act(async () => {
+      await result.current.requestNextRound();
+    });
+    await tick(0);
+    expect(result.current.phase).toBe('finished');
+    expect(onFinish).toHaveBeenCalled();
   });
 });

@@ -30,7 +30,7 @@ const basePrefs: StoredPrefs = {
   choices: 4,
   snippetStart: 'start',
   rankedPlaylist: 'duel_1v1',
-  settingsV: 3,
+  settingsV: 4,
 };
 
 interface Options {
@@ -38,7 +38,39 @@ interface Options {
   taste?: MusicTaste;
   isLoading?: boolean;
   room?: boolean;
-  initialSource?: ReturnType<typeof artist> | null;
+  initialSource?: ReturnType<typeof artist> | ReturnType<typeof genre> | null;
+  embedded?: boolean;
+  deferConfirm?: boolean;
+  collapsed?: boolean;
+  searchLarge?: boolean;
+  onSourceChange?: (source: ReturnType<typeof artist> | ReturnType<typeof genre> | null) => void;
+}
+
+function pickerProps(options: Options, handlers: {
+  onBack: ReturnType<typeof vi.fn>;
+  onConfirm: ReturnType<typeof vi.fn>;
+  onPrefsChange: ReturnType<typeof vi.fn>;
+  onOpenProfile: ReturnType<typeof vi.fn>;
+  onSourceChange: ReturnType<typeof vi.fn>;
+}) {
+  return (
+    <MusicPicker
+      prefs={{ ...basePrefs, ...options.prefs }}
+      onPrefsChange={handlers.onPrefsChange}
+      taste={options.taste ?? makeTaste()}
+      isLoading={options.isLoading ?? false}
+      room={options.room}
+      initialSource={options.initialSource}
+      embedded={options.embedded}
+      deferConfirm={options.deferConfirm}
+      collapsed={options.collapsed}
+      searchLarge={options.searchLarge}
+      onSourceChange={options.onSourceChange ?? handlers.onSourceChange}
+      onBack={handlers.onBack}
+      onConfirm={handlers.onConfirm}
+      onOpenProfile={handlers.onOpenProfile}
+    />
+  );
 }
 
 function setup(options: Options = {}) {
@@ -46,20 +78,14 @@ function setup(options: Options = {}) {
   const onConfirm = vi.fn();
   const onPrefsChange = vi.fn();
   const onOpenProfile = vi.fn();
-  renderWithProviders(
-    <MusicPicker
-      prefs={{ ...basePrefs, ...options.prefs }}
-      onPrefsChange={onPrefsChange}
-      taste={options.taste ?? makeTaste()}
-      isLoading={options.isLoading ?? false}
-      room={options.room}
-      initialSource={options.initialSource}
-      onBack={onBack}
-      onConfirm={onConfirm}
-      onOpenProfile={onOpenProfile}
-    />
-  );
-  return { onBack, onConfirm, onPrefsChange, onOpenProfile, user: userEvent.setup() };
+  const onSourceChange = vi.fn();
+  const handlers = { onBack, onConfirm, onPrefsChange, onOpenProfile, onSourceChange };
+  const view = renderWithProviders(pickerProps(options, handlers));
+  return {
+    ...handlers,
+    user: userEvent.setup(),
+    rerender: (next: Options = {}) => view.rerender(pickerProps({ ...options, ...next }, handlers)),
+  };
 }
 
 const category = (label: string) => screen.getByRole('button', { name: new RegExp(label) });
@@ -123,6 +149,22 @@ describe('MusicPicker', () => {
       const { user, onBack } = setup();
       await user.click(screen.getByRole('button', { name: pt.back }));
       expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('sem onBack, voltar na tela de categorias nao quebra', async () => {
+      const user = userEvent.setup();
+      renderWithProviders(
+        <MusicPicker
+          prefs={basePrefs}
+          onPrefsChange={vi.fn()}
+          taste={makeTaste()}
+          isLoading={false}
+          onConfirm={vi.fn()}
+          onOpenProfile={vi.fn()}
+        />
+      );
+      await user.click(screen.getByRole('button', { name: pt.back }));
+      expect(screen.getByRole('heading', { level: 1, name: pt.stepSource })).toBeInTheDocument();
     });
 
     it('abrir uma categoria mostra seu titulo e voltar retorna a grade (nao sai da tela)', async () => {
@@ -281,6 +323,158 @@ describe('MusicPicker', () => {
       await user.click(screen.getByRole('button', { name: /^Rock/ }));
       expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ name: 'Rock' }));
       expect(screen.queryByRole('button', { name: pt.pickUseForRoom })).toBeNull();
+    });
+
+    it('enquanto carrega, clicar numa fonte nao confirma', async () => {
+      const { user, onConfirm } = setup({ room: true, isLoading: true });
+      await user.click(screen.getByRole('button', { name: new RegExp(pt.tabSuggestions) }));
+      await user.click(screen.getByRole('button', { name: /^Rock/ }));
+      expect(onConfirm).not.toHaveBeenCalled();
+    });
+
+    it('com fonte inicial na sala a barra de JOGAR continua escondida', () => {
+      setup({ room: true, initialSource: genre(1) });
+      expect(screen.queryByText(pt.selectedSource)).toBeNull();
+      expect(screen.queryByRole('button', { name: pt.pickUseForRoom })).toBeNull();
+    });
+  });
+
+  describe('decadas, paises e detalhes', () => {
+    it('Decadas: escolhe a decada e o i abre os detalhes', async () => {
+      const { user, onConfirm } = setup();
+      await user.click(category(pt.tabDecades));
+      await user.click(screen.getByRole('button', { name: '1980s' }));
+      await user.click(playButton());
+      expect(onConfirm).toHaveBeenCalledWith({ id: '80', type: 'decade', name: '1980s', emoji: '📅' });
+
+      await user.click(category(pt.tabDecades));
+      await user.click(screen.getAllByRole('button', { name: pt.sourceDetails })[0]);
+      expect(await screen.findByRole('dialog', { name: pt.sourceDetails })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('Paises: escolhe o pais e o i abre os detalhes', async () => {
+      const { user, onConfirm } = setup();
+      await user.click(category(pt.tabCountries));
+      await user.click(screen.getByRole('button', { name: /Brasil/ }));
+      await user.click(playButton());
+      expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: 'geo:br', type: 'genre', name: 'Brasil' }));
+
+      await user.click(category(pt.tabCountries));
+      await user.click(screen.getAllByRole('button', { name: pt.sourceDetails })[0]);
+      expect(await screen.findByRole('dialog', { name: pt.sourceDetails })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('Trilhas e Idiomas: o i abre os detalhes da fonte', async () => {
+      const { user } = setup();
+      await user.click(category(pt.tabSoundtracks));
+      await user.click(screen.getAllByRole('button', { name: pt.sourceDetails })[0]);
+      expect(await screen.findByRole('dialog', { name: pt.sourceDetails })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+
+      await user.click(screen.getByRole('button', { name: pt.back }));
+      await user.click(category(pt.tabLanguages));
+      await user.click(screen.getAllByRole('button', { name: pt.sourceDetails })[0]);
+      expect(await screen.findByRole('dialog', { name: pt.sourceDetails })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Close' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+  });
+
+  describe('busca unica, modo artista e layouts', () => {
+    it('a busca unica esconde as categorias e escolher um resultado marca a fonte', async () => {
+      const { user, onConfirm, onSourceChange } = setup({ searchLarge: true });
+      const input = screen.getByRole('textbox', { name: pt.pickSearchAll });
+      expect(input.className).toContain('!min-h-[3.5rem]');
+      await user.type(input, 'zzzzqqq');
+      expect(await screen.findByRole('button', { name: /Artista 1/ })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: new RegExp(pt.tabGenres) })).toBeNull();
+      await user.click(screen.getByRole('button', { name: /Artista 1/ }));
+      expect(onSourceChange).toHaveBeenCalledWith(artist(1));
+      expect(screen.getByRole('textbox', { name: pt.pickSearchAll })).toHaveValue('');
+      await user.click(playButton());
+      expect(onConfirm).toHaveBeenCalledWith(artist(1));
+    });
+
+    it('no modo artista uma fonte de artista ja escolhida e limpa', () => {
+      const onSourceChange = vi.fn();
+      setup({ prefs: { mode: 'artist' }, initialSource: artist(1), onSourceChange });
+      expect(screen.queryByText(pt.selectedSource)).toBeNull();
+      expect(onSourceChange).toHaveBeenCalledWith(null);
+    });
+
+    it('ao mudar para o modo artista, a categoria Artista fecha', async () => {
+      const { user, rerender } = setup();
+      await user.click(category(pt.selectedArtist));
+      expect(screen.getByRole('heading', { level: 1, name: pt.selectedArtist })).toBeInTheDocument();
+      rerender({ prefs: { mode: 'artist' } });
+      expect(screen.getByRole('heading', { level: 1, name: pt.stepSource })).toBeInTheDocument();
+    });
+
+    it('ao mudar para o modo artista, a selecao de artista some', async () => {
+      const { user, rerender, onSourceChange } = setup();
+      await user.click(category(pt.selectedArtist));
+      await user.type(screen.getByRole('textbox', { name: pt.pickSearchArtist }), 'ab');
+      await user.click(await screen.findByRole('button', { name: /Artista 1/ }));
+      expect(screen.getByText(pt.selectedSource)).toBeInTheDocument();
+      rerender({ prefs: { mode: 'artist' } });
+      expect(screen.queryByText(pt.selectedSource)).toBeNull();
+      expect(onSourceChange).toHaveBeenCalledWith(null);
+    });
+
+    it('embutido com fonte escolhida mostra JOGAR! sem o botao de ajustes', async () => {
+      const { user } = setup({ embedded: true });
+      await user.click(category(pt.tabSuggestions));
+      await user.click(screen.getByRole('button', { name: /^Rock/ }));
+      expect(playButton()).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: new RegExp(pt.pickAdjust) })).toBeNull();
+    });
+
+    it('embutido sem adiar: voltar da categoria so fecha a lista', async () => {
+      const { user, onBack } = setup({ embedded: true });
+      expect(screen.getByRole('heading', { level: 2, name: pt.stepSource })).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+      await user.click(category(pt.tabSuggestions));
+      expect(screen.getByRole('heading', { level: 2, name: pt.tabSuggestions })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: pt.back }));
+      expect(onBack).not.toHaveBeenCalled();
+      expect(screen.getByRole('heading', { level: 2, name: pt.stepSource })).toBeInTheDocument();
+    });
+
+    it('embutido com confirmacao adiada: escolher avisa e o aleatorio so marca', async () => {
+      const { user, onConfirm, onSourceChange } = setup({ embedded: true, deferConfirm: true });
+      expect(screen.queryByRole('heading', { level: 2, name: pt.stepSource })).toBeNull();
+      await user.click(category(pt.tabSuggestions));
+      await user.click(screen.getByRole('button', { name: pt.stepSource }));
+      expect(screen.getByRole('button', { name: new RegExp(pt.tabSuggestions) })).toBeInTheDocument();
+
+      await user.click(category(pt.tabSuggestions));
+      await user.click(screen.getByRole('button', { name: /^Rock/ }));
+      expect(onConfirm).toHaveBeenCalledWith({ id: 'rock', type: 'genre', name: 'Rock', emoji: '🤘' });
+      expect(onSourceChange).toHaveBeenCalledWith({ id: 'rock', type: 'genre', name: 'Rock', emoji: '🤘' });
+      expect(screen.queryByRole('button', { name: pt.pickPlay })).toBeNull();
+
+      await user.click(category(pt.tabRandom));
+      await user.click(screen.getByRole('button', { name: pt.surprise }));
+      expect(onConfirm).toHaveBeenLastCalledWith({ id: 'random', type: 'random', name: pt.surprise, emoji: '🎲' });
+    });
+
+    it('retraido esconde a busca e as categorias', () => {
+      setup({ embedded: true, deferConfirm: true, collapsed: true, initialSource: genre(1) });
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.queryByRole('button', { name: pt.tabSuggestions })).toBeNull();
+    });
+
+    it('na sala com confirmacao adiada a escolha fica marcada', async () => {
+      const { user, onConfirm } = setup({ room: true, deferConfirm: true });
+      await user.click(category(pt.tabSuggestions));
+      await user.click(screen.getByRole('button', { name: /^Rock/ }));
+      expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ name: 'Rock' }));
+      expect(screen.queryByText(pt.selectedSource)).toBeNull();
+      expect(screen.queryByRole('button', { name: pt.pickPlay })).toBeNull();
     });
   });
 });

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { contrast, ensureContrast, hexToRgb, mix, readableOn, rgbToHex, triplet } from '../../src/themes/color';
-import { fontsUrl, resolveTheme } from '../../src/themes/resolve';
+import { fontsUrl, resolveTheme, worstContrast } from '../../src/themes/resolve';
 import { DEFAULT_THEME, THEMES, THEME_IDS, THEME_LIST, isThemeId } from '../../src/themes/themes';
 import { translations } from '../../src/i18n/translations';
 import { themeLayers } from '../../src/themes/ThemeDecor';
@@ -137,6 +137,23 @@ describe('contraste e variaveis de cada tema', () => {
     const { vars } = resolveTheme(THEMES.arcade);
     expect(declared.size).toBeGreaterThan(50);
     for (const [name, value] of Object.entries(vars)) expect(declared.get(name), name).toBe(value);
+  });
+
+  it('sem fg usa branco no escuro e quase preto no claro', () => {
+    const dark = resolveTheme({ ...THEMES.arcade, fg: undefined });
+    expect(dark.colors.fg).toBe('#ffffff');
+    const light = resolveTheme({ ...THEMES.minimal, fg: undefined });
+    expect(light.colors.fg).toBe('#111111');
+  });
+
+  it('tema claro com vidro mistura o cartao com a ultima parada do fundo', () => {
+    const { colors } = resolveTheme({ ...THEMES.minimal, surfaceAlpha: 0.5 });
+    expect(contrast(colors.ink, colors.surfaceOnPage)).toBeGreaterThanOrEqual(7);
+  });
+
+  it('worstContrast devolve o menor contraste da lista de fundos', () => {
+    expect(worstContrast('#000000', ['#ffffff', '#000000'])).toBe(1);
+    expect(worstContrast('#000000', ['#ffffff'])).toBeCloseTo(21, 0);
   });
 
   it('temas claros usam texto escuro no fundo e os escuros, texto claro', () => {

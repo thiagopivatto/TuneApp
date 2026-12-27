@@ -105,6 +105,18 @@ describe('buildShareCard', () => {
     expect(card.players.map((player) => player.rank)).toEqual([2, 3, 4, 5, 6, 7]);
   });
 
+  it('online compara colocacoes ausentes entre si e com numeros', () => {
+    const online = makeOnlineMeta({
+      players: [
+        makeOnlinePlayer({ actorKey: 'a', displayName: 'A', placement: null, score: 1 }),
+        makeOnlinePlayer({ actorKey: 'b', displayName: 'B', placement: 1, score: 9 }),
+        makeOnlinePlayer({ actorKey: 'c', displayName: 'C', placement: null, score: 2 }),
+      ],
+    });
+    const card = buildShareCard(input(makeSummary({ session: makeSession(), online })));
+    expect(card.players.map((player) => player.name)).toEqual(['B', 'A', 'C']);
+  });
+
   it('online com colocacao ausente usa a posicao da lista', () => {
     const online = makeOnlineMeta({
       players: [makeOnlinePlayer({ actorKey: 'u:me', placement: null, score: 5 })],

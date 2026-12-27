@@ -155,4 +155,41 @@ describe('ModePicker', () => {
     renderPicker('survival', 'duel');
     expect(modeButton('survival')).toHaveAttribute('title', pt.modeUnavailableMulti);
   });
+
+  it('preenche a coluna, mostra o rank e aceita 4 colunas', () => {
+    localStorage.setItem('language', 'pt');
+    const { container } = render(
+      <LanguageProvider>
+        <ModePicker
+          value="classic"
+          multiplayer="solo"
+          onChange={vi.fn()}
+          fill
+          columns={4}
+          rank={{ tier: 3, name: 'Ouro', mmr: 1200 }}
+        />
+      </LanguageProvider>
+    );
+    expect(container.firstElementChild).toHaveClass('grid-cols-4');
+    expect(screen.getAllByText('Ouro').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('1200 MMR').length).toBeGreaterThan(0);
+  });
+
+  it('lista e compacto desabilitam modos no duelo', () => {
+    localStorage.setItem('language', 'pt');
+    const { unmount } = render(
+      <LanguageProvider>
+        <ModePicker list value="classic" multiplayer="duel" onChange={vi.fn()} />
+      </LanguageProvider>
+    );
+    expect(screen.getByRole('button', { name: pt.mode_survival })).toBeDisabled();
+    unmount();
+    render(
+      <LanguageProvider>
+        <ModePicker compact value="classic" multiplayer="duel" onChange={vi.fn()} />
+      </LanguageProvider>
+    );
+    expect(screen.getByRole('button', { name: pt.mode_marathon })).toBeDisabled();
+    expect(screen.getByRole('button', { name: pt.mode_classic })).toHaveAttribute('title', pt.mode_classic_desc);
+  });
 });

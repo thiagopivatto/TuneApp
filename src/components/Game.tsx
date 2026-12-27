@@ -37,6 +37,7 @@ import FloatingPoints from './game/FloatingPoints';
 import HudPill from './game/HudPill';
 import QuitButton from './game/QuitButton';
 import QuitDialog from './game/QuitDialog';
+import Button from './ui/Button';
 import ReactionToast from './game/ReactionToast';
 import Scoreboard from './game/Scoreboard';
 import TimerBar from './game/TimerBar';
@@ -123,6 +124,8 @@ export default function Game({ session, onFinish, onQuit }: Props) {
     createInitialState(settings, session.questions, session.spares)
   );
   const [showQuit, setShowQuit] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const frozen = showQuit || paused;
   const [attempts, setAttempts] = useState(0);
   const [wrongSignal, setWrongSignal] = useState(0);
   const [confettiKey, setConfettiKey] = useState(0);
@@ -144,8 +147,8 @@ export default function Game({ session, onFinish, onQuit }: Props) {
     mode: settings.mode,
     baseLimitMs: state.roundLimitMs,
     bonusMs: state.bonusMs,
-    paused: showQuit,
-    snippetStart: settings.snippetStart,
+    paused: frozen,
+    snippetStart: settings.snippetStart ?? 'chorus',
     onTimeout: () => dispatch({ type: 'TIMEOUT' }),
   });
 
@@ -160,7 +163,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
     .map((q) => q.track);
   const details = useTrackDetails(detailTracks);
   const running = round.status === 'running';
-  const canAnswer = state.phase === 'question' && running && !showQuit;
+  const canAnswer = state.phase === 'question' && running && !frozen;
   const answeringRef = useRef(false);
 
   /* ---------------------------- Preload inicial ---------------------------- */
@@ -223,11 +226,11 @@ export default function Game({ session, onFinish, onQuit }: Props) {
   /* ------------------- Tensao: coracao nos ultimos 3 segundos -------------- */
   const secondsLeft = Math.ceil(round.timeLeftMs / 1000);
   useEffect(() => {
-    if (state.phase !== 'question' || !running || showQuit) return;
+    if (state.phase !== 'question' || !running || frozen) return;
     if (secondsLeft >= 1 && secondsLeft <= 3) {
       playHeartbeatSound(sfx.current.volume, sfx.current.isMuted);
     }
-  }, [secondsLeft, state.phase, running, showQuit]);
+  }, [secondsLeft, state.phase, running, frozen]);
 
   /* ------------------------------ Som da revelacao ------------------------- */
   useEffect(() => {
@@ -245,10 +248,10 @@ export default function Game({ session, onFinish, onQuit }: Props) {
   }, [isLastQuestion, stopAudio]);
 
   useEffect(() => {
-    if (state.phase !== 'reveal' || showQuit) return;
+    if (state.phase !== 'reveal' || frozen) return;
     const id = setTimeout(goNext, REVEAL_MS);
     return () => clearTimeout(id);
-  }, [state.phase, state.index, state.roundKey, showQuit, goNext]);
+  }, [state.phase, state.index, state.roundKey, frozen, goNext]);
 
   /* --------------------------------- Fim ----------------------------------- */
   const finishedRef = useRef(false);
@@ -344,8 +347,8 @@ export default function Game({ session, onFinish, onQuit }: Props) {
   );
 
   /* ------------------------------- Teclado -------------------------------- */
-  const latest = useRef({ handleOption, goNext, state, question, showQuit, applyPowerUp });
-  latest.current = { handleOption, goNext, state, question, showQuit, applyPowerUp };
+  const latest = useRef({ handleOption, goNext, state, question, frozen, applyPowerUp });
+  latest.current = { handleOption, goNext, state, question, frozen, applyPowerUp };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -355,10 +358,10 @@ export default function Game({ session, onFinish, onQuit }: Props) {
         goNext: next,
         state: s,
         question: q,
-        showQuit: quitOpen,
+        frozen: blocked,
         applyPowerUp,
       } = latest.current;
-      if (quitOpen) return;
+      if (blocked) return;
 
       // Enter/Espaco pulam a espera da revelacao.
       if (s.phase === 'reveal' && (event.key === 'Enter' || event.key === ' ')) {
@@ -442,7 +445,8 @@ export default function Game({ session, onFinish, onQuit }: Props) {
     ? (state.answers.find((a) => a.correct) ?? state.answers[state.answers.length - 1])?.elapsedMs ?? null
     : null;
 
-  const danger = state.phase === 'question' && running && !showQuit && round.timeLeftMs <= 3000;
+  const danger = state.phase === 'question' && running && !frozen && round.timeLeftMs <= 3000;
+  const canPause = !multi && (state.phase === 'question' || state.phase === 'reveal');
 
   const announcement =
     revealed && result
@@ -494,6 +498,18 @@ export default function Game({ session, onFinish, onQuit }: Props) {
         <div className="shrink-0 flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
             <QuitButton onClick={() => setShowQuit(true)} />
+            {canPause && (
+              <Button
+                variant="ghost"
+                size="sm"
+                icon="⏸"
+                aria-label={t('gamePause')}
+                onClick={() => setPaused(true)}
+                style={{ minHeight: '44px', minWidth: '44px' }}
+              >
+                <span className="max-sm:hidden">{t('gamePause')}</span>
+              </Button>
+            )}
             {!multi && (
               <PlayerMark
                 avatar={auth.avatarUrl}
@@ -576,7 +592,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
                 blurPx={blurPx}
                 roundKey={question.id + state.roundKey}
                 visualizerActive={!lite && running && !round.buffering && state.phase !== 'finished'}
-                hidden={!!settings.hideCover && !revealed}
+                hidden={!revealed}
               >
                 {!multi && <ComboFlames streak={state.players[0].combo} />}
               </CoverArt>
@@ -706,6 +722,22 @@ export default function Game({ session, onFinish, onQuit }: Props) {
             void round.resumePlayback();
           }}
         />
+      )}
+
+      {paused && !showQuit && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('gamePaused')}
+          className="absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-4"
+        >
+          <div className="flex w-full max-w-sm flex-col gap-4 rounded-3xl border-[3px] border-ink bg-white p-5 text-ink shadow-pop">
+            <p className="text-center font-display text-2xl font-bold">{t('gamePaused')}</p>
+            <Button variant="blue" size="lg" block onClick={() => setPaused(false)}>
+              {t('continue')}
+            </Button>
+          </div>
+        </div>
       )}
 
       {/* Confirmacao de saida */}

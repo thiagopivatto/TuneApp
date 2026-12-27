@@ -1,10 +1,12 @@
-import { Difficulty, GameMode, Multiplayer, SnippetStart } from '../../types/game';
+import { Difficulty, GameMode, Multiplayer, SnippetStart, Source } from '../../types/game';
 import { OnlineQueueType, RANKED_PLAYLISTS, RankedPlaylist, RegionId, RoomSettings } from '../../types/online';
 import { multiplayerAllowed } from '../../game/rules';
 
 export type OnlineTab = 'casual' | 'ranked' | 'friends';
 export type RankedMode = 'classic' | 'artist' | 'year' | 'marathon';
 export const CASUAL_PLAYER_OPTIONS = [2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
+/** Modos que a sala online aceita. Sobrevivência e trechos ficam só no solo. */
+export const ROOM_MODES: GameMode[] = ['classic', 'artist', 'year', 'marathon'];
 
 /** Preferencias da Home persistidas em localStorage (formato estavel entre versoes da interface). */
 export interface StoredPrefs {
@@ -35,7 +37,7 @@ export interface StoredPrefs {
 export const SNIPPET_STARTS: SnippetStart[] = ['chorus', 'start', 'random'];
 export const CHOICE_OPTIONS = [3, 4, 5] as const;
 /** Pré-configurações: Fácil, 10 questões, 4 alternativas, power-ups desligados e trecho no refrão. */
-export const SETTINGS_VERSION = 3;
+export const SETTINGS_VERSION = 4;
 
 export const PREFS_KEY = 'tuneapp.prefs.v2';
 export const QUESTION_OPTIONS = [5, 10, 15];
@@ -43,6 +45,20 @@ export const MARATHON_SECOND_OPTIONS = [60, 90, 120, 180] as const;
 export type MarathonSeconds = (typeof MARATHON_SECOND_OPTIONS)[number];
 
 const RANKED_MODES: RankedMode[] = ['classic', 'artist', 'year', 'marathon'];
+
+export function roomModeOf(mode: GameMode): GameMode {
+  return ROOM_MODES.includes(mode) ? mode : 'classic';
+}
+
+export function surpriseSource(name: string): Source {
+  return { id: 'random', type: 'random', name, emoji: '🎲' };
+}
+
+/** Última fonte jogável; no modo Artista, fonte de artista cai para Surpreenda-me. */
+export function resolveQuickSource(mode: GameMode, recents: Source[], surprise: Source): Source {
+  const last = recents.find((source) => !(mode === 'artist' && source.type === 'artist'));
+  return last ?? surprise;
+}
 
 function onlineTabOf(value: unknown, queue: OnlineQueueType): OnlineTab {
   if (value === 'casual' || value === 'ranked' || value === 'friends') return value;
@@ -68,8 +84,6 @@ function marathonSecondsOf(value: unknown): MarathonSeconds {
 export function roomSettingsFromPrefs(prefs: StoredPrefs): RoomSettings {
   return {
     ...(prefs.choices !== 4 ? { choices: prefs.choices } : {}),
-    ...(prefs.hideCover ? { hideCover: true } : {}),
-    ...(prefs.snippetStart !== 'start' ? { snippetStart: prefs.snippetStart } : {}),
     ...(prefs.mode === 'marathon' ? { marathonSeconds: prefs.marathonSeconds } : {}),
   };
 }
@@ -78,7 +92,7 @@ export function loadPrefs(defaultRegion: RegionId): StoredPrefs {
   const fallback: StoredPrefs = {
     arena: 'local',
     onlineQueue: 'duel_1v1',
-    onlineTab: 'ranked',
+    onlineTab: 'casual',
     casualMaxPlayers: 4,
     rankedMode: 'classic',
     rankedPlaylist: 'duel_1v1',

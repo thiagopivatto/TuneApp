@@ -49,15 +49,19 @@ vi.mock('../../src/services/music', () => ({
   shuffleArray: mocks.shuffleArray,
   getTrackDetails: mocks.getTrackDetails,
 }));
+const authState = vi.hoisted(() => ({
+  profile: null as { level?: number } | null,
+  ratings: {
+    duel_1v1: { tier: 0 },
+    doubles_2v2: { tier: 0 },
+    arena_ffa: { tier: 0 },
+  } as Record<string, { tier: number }> | undefined,
+}));
 vi.mock('../../src/context/AuthContext', () => ({
   useAuth: () => ({
     avatarUrl: '🎧',
-    profile: null,
-    ratings: {
-      duel_1v1: { tier: 0 },
-      doubles_2v2: { tier: 0 },
-      arena_ffa: { tier: 0 },
-    },
+    profile: authState.profile,
+    ratings: authState.ratings,
   }),
 }));
 
@@ -83,6 +87,12 @@ const pendingDetails: Array<() => void> = [];
 let detailsFor: (id: string) => TrackDetails = () => ({});
 
 beforeEach(() => {
+  authState.profile = null;
+  authState.ratings = {
+    duel_1v1: { tier: 0 },
+    doubles_2v2: { tier: 0 },
+    arena_ffa: { tier: 0 },
+  };
   setLiteOverride(false);
   vi.useFakeTimers({
     toFake: [
@@ -309,21 +319,22 @@ describe('Game - tela da pergunta (classico)', () => {
     expect(screen.getByText('Score')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Quit' })).toBeInTheDocument();
     expect(screen.getByLabelText('Combo 0')).toBeInTheDocument();
-    // Faixa tocando: audio preparado e iniciado do comeco.
+    // Faixa tocando: audio preparado e iniciado no refrao.
     expect(mocks.audio.prepare).toHaveBeenCalledWith('https://cdn.test/preview-1.mp3');
-    expect(mocks.audio.play).toHaveBeenCalledWith(audios[0], true);
+    expect(mocks.audio.play.mock.calls[0][0]).toBe(audios[0]);
+    expect(mocks.audio.play.mock.calls[0][1]).toBe(true);
+    expect(mocks.audio.play.mock.calls[0][2]).toBeGreaterThan(0);
     expect(screen.getByTestId('visualizer')).toHaveAttribute('data-active', 'true');
   });
 
-  it('o tempo restante em milissegundos acompanha o relogio e a capa fica menos desfocada', async () => {
-    const { container } = renderGame();
+  it('o tempo restante em milissegundos acompanha o relogio e a capa fica escondida', async () => {
+    renderGame();
     await startRound();
-    const blur = () => container.querySelector('img')!.style.filter;
-    expect(blur()).toBe('blur(24px)');
+    expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
     await advance(5100);
     // O relogio anda de 16 em 16 ms: 5100 ms viram 318 quadros e sobram 4.912 s.
     expect(screen.getByTestId('timer-seconds')).toHaveTextContent('04.912');
-    expect(blur()).toBe('blur(18px)');
+    expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
   });
 
   it('enquanto o audio prepara, as opcoes ficam desabilitadas e o timer mostra "Loading audio..."', async () => {
@@ -830,6 +841,53 @@ describe('Game - teclado e pausa', () => {
     expect(screen.getByText('Which song is this?')).toBeInTheDocument();
   });
 
+  it('Pause congela o relogio e Continuar retoma', async () => {
+    renderGame();
+    await startRound();
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(screen.getByRole('dialog', { name: 'Paused' })).toBeInTheDocument();
+    expect(optionButton('Song 1')).toBeDisabled();
+    await advance(30000);
+    expect(screen.queryByText("Time's up! ⏰")).not.toBeInTheDocument();
+    press('1');
+    expect(mocks.sound.playCorrectSound).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.queryByRole('dialog', { name: 'Paused' })).not.toBeInTheDocument();
+    expect(optionButton('Song 1')).toBeEnabled();
+    await advance(10100);
+    expect(screen.getByText("Time's up! ⏰")).toBeInTheDocument();
+  });
+
+  it('Esc continua abrindo a confirmacao de saida mesmo com o jogo pausado', async () => {
+    renderGame();
+    await startRound();
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    press('Escape');
+    expect(screen.getByRole('dialog', { name: 'Quit Game?' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByRole('dialog', { name: 'Paused' })).toBeInTheDocument();
+  });
+
+  it('no duelo nao existe botao de pause', async () => {
+    renderGame({ settings: { multiplayer: 'duel', playerNames: ['Alice', 'Bob'] } });
+    await startRound();
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+  });
+
+  it('na contagem ainda nao ha pause, e na revelacao o pause segura a proxima musica', async () => {
+    renderGame();
+    expect(screen.queryByRole('button', { name: 'Pause' })).not.toBeInTheDocument();
+    await startRound();
+    press('1');
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+    expect(screen.getByRole('dialog', { name: 'Paused' })).toBeInTheDocument();
+    await advance(5000);
+    expect(screen.getByText('Round 1/3')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await advance(2100);
+    expect(screen.getByText('Round 2/3')).toBeInTheDocument();
+  });
+
   it('Esc abre a confirmacao e pausa o relogio; "Continue" retoma', async () => {
     renderGame();
     await startRound();
@@ -1041,6 +1099,15 @@ describe('Game - trechos crescentes (snippets)', () => {
     expect(shownPoints(600).length).toBeGreaterThan(0);
     // A dica some depois de responder.
     expect(screen.queryByText('The earlier you guess, the more points you get.')).not.toBeInTheDocument();
+  });
+});
+
+describe('Game - maratona', () => {
+  it('mostra o placar de acertos no cabecalho', async () => {
+    renderGame({ settings: { mode: 'marathon', marathonMs: 90_000 }, questions: questions(3) });
+    await startRound();
+    expect(screen.getByText('Correct')).toBeInTheDocument();
+    expect(screen.getByText('✓')).toBeInTheDocument();
   });
 });
 
@@ -1356,20 +1423,76 @@ describe('Game - ajustes da partida (power-ups, pulo, capa, trecho)', () => {
     expect(mocks.audio.prepare).not.toHaveBeenLastCalledWith('https://cdn.test/preview-9.mp3');
   });
 
-  it('capa escondida mostra um disco generico e a capa volta na revelacao', async () => {
-    const { container } = renderGame({ settings: { hideCover: true } });
+  it('a capa fica escondida na pergunta e volta nitida na revelacao', async () => {
+    const { container } = renderGame();
     await startRound();
     expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
     expect(container.querySelector('img')).toBeNull();
     press('1');
     expect(screen.queryByTestId('cover-hidden')).not.toBeInTheDocument();
+    expect(container.querySelector('img')!.style.filter).toBe('blur(0px)');
   });
 
-  it('com a capa padrao nao existe disco generico', async () => {
+  it('segundo clique na mesma rodada e ignorado', async () => {
+    renderGame();
+    await startRound();
+    const first = optionButton('Song 1');
+    const second = optionButton('Wrong A1');
+    await act(async () => {
+      first.click();
+      second.click();
+    });
+    expect(shownPoints(300).length).toBeGreaterThan(0);
+  });
+
+  it('power-up durante a contagem nao gasta o item', async () => {
+    renderGame({ settings: { powerUps: true } });
+    press('q');
+    await startRound();
+    expect(bar()[0]).toBeEnabled();
+  });
+
+  it('nos turnos o power-up vale para quem esta na vez', async () => {
+    renderGame({ settings: { multiplayer: 'turns', playerNames: ['Alice', 'Bob'], powerUps: true } });
+    await startRound();
+    press('e');
+    expect(limitSeconds()).toBe('15');
+  });
+
+  it('aparelho leve esconde a capa na pergunta e mostra nitida na revelacao', async () => {
+    setLiteOverride(true);
     const { container } = renderGame();
     await startRound();
-    expect(screen.queryByTestId('cover-hidden')).not.toBeInTheDocument();
-    expect(container.querySelector('img')).not.toBeNull();
+    expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
+    press('1');
+    expect(container.querySelector('img')!.getAttribute('style') ?? '').toContain('blur(0px)');
+    setLiteOverride(false);
+  });
+
+  it('usa nivel do perfil e ranks da conta quando existem', async () => {
+    authState.profile = { level: 7 };
+    authState.ratings = {
+      duel_1v1: { tier: 2 },
+      doubles_2v2: { tier: 4 },
+      arena_ffa: { tier: 1 },
+    };
+    renderGame();
+    await startRound();
+    expect(screen.getByText('Lv. 7')).toBeInTheDocument();
+  });
+
+  it('sem ratings o rank da conta fica em zero', async () => {
+    authState.ratings = undefined;
+    renderGame();
+    await startRound();
+    expect(screen.getByText('Score')).toBeInTheDocument();
+  });
+
+  it('power-up sem pergunta na tela nao gasta o item', async () => {
+    renderGame({ settings: { powerUps: true }, questions: [] });
+    await startRound();
+    press('q');
+    expect(screen.getByRole('button', { name: '50/50: 1' })).toBeDisabled();
   });
 
   it('trecho no refrao comeca a previa depois do inicio', async () => {

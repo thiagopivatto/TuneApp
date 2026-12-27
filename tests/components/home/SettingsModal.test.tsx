@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import SettingsModal from '../../../src/components/home/SettingsModal';
+import SettingsModal, { MatchSettingsFields } from '../../../src/components/home/SettingsModal';
 import type { StoredPrefs } from '../../../src/components/home/prefs';
 import { translations } from '../../../src/i18n/translations';
 import { renderWithProviders } from '../../helpers/g8-render';
@@ -25,7 +25,7 @@ const basePrefs: StoredPrefs = {
   hideCover: false,
   choices: 4,
   snippetStart: 'chorus',
-  settingsV: 3,
+  settingsV: 4,
 };
 
 function setup(prefs: Partial<StoredPrefs> = {}, extra: { room?: boolean; open?: boolean } = {}) {
@@ -60,7 +60,8 @@ describe('SettingsModal', () => {
     const dialog = screen.getByRole('dialog', { name: pt.stepSettings });
     expect(within(dialog).getByText(pt.stepMode)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /./ }).length).toBeGreaterThan(5);
-    expect(screen.getByText(new RegExp(`${pt.diff_medium_desc} · 10s por rodada`))).toBeInTheDocument();
+    expect(screen.getByText(pt.diff_medium_desc)).toBeInTheDocument();
+    expect(screen.queryByText(/por rodada/)).toBeNull();
     expect(radio(pt.diff_medium)).toHaveAttribute('aria-checked', 'true');
     expect(within(screen.getByRole('radiogroup', { name: pt.questionsCount })).getAllByRole('radio').map((r) => r.textContent)).toEqual([
       '5',
@@ -70,9 +71,10 @@ describe('SettingsModal', () => {
     expect(radio('10')).toHaveAttribute('aria-checked', 'true');
   });
 
-  it('o tempo por rodada acompanha o modo e a dificuldade', () => {
+  it('a descricao da dificuldade aparece sem o tempo por rodada', () => {
     setup({ mode: 'complete', difficulty: 'easy' });
-    expect(screen.getByText(/22s por rodada/)).toBeInTheDocument();
+    expect(screen.getByText(pt.diff_easy_desc)).toBeInTheDocument();
+    expect(screen.queryByText(/por rodada/)).toBeNull();
   });
 
   it('trocar modo, dificuldade e rodadas repassa o patch', async () => {
@@ -88,6 +90,14 @@ describe('SettingsModal', () => {
   it('esconde o numero de rodadas na sobrevivencia', () => {
     setup({ mode: 'survival' });
     expect(screen.queryByRole('radiogroup', { name: pt.questionsCount })).toBeNull();
+  });
+
+  it('na maratona mostra o relogio e troca a duracao', async () => {
+    const { onChange, user } = setup({ mode: 'marathon', marathonSeconds: 90 });
+    expect(screen.getByText(new RegExp(`${pt.diff_medium_desc} · 90s no relógio`))).toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: pt.questionsCount })).toBeNull();
+    await user.click(radio('120s'));
+    expect(onChange).toHaveBeenLastCalledWith({ marathonSeconds: 120 });
   });
 
   it('solo nao mostra os nomes dos jogadores', () => {
@@ -132,4 +142,19 @@ describe('SettingsModal', () => {
     await user.click(screen.getByRole('button', { name: pt.saveSettings }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  it('fill e hideMode mudam o layout e escondem o seletor de modo', () => {
+    const onChange = vi.fn();
+    renderWithProviders(
+      <MatchSettingsFields prefs={basePrefs} onChange={onChange} fill hideMode hideNames />
+    );
+    expect(screen.queryByText(pt.stepMode)).toBeNull();
+    expect(screen.getByText(pt.difficulty)).toBeInTheDocument();
+  });
+
+  it('fill sem hideMode estica o seletor de modo', () => {
+    renderWithProviders(<MatchSettingsFields prefs={basePrefs} onChange={vi.fn()} fill />);
+    expect(screen.getByText(pt.stepMode)).toBeInTheDocument();
+  });
 });
+

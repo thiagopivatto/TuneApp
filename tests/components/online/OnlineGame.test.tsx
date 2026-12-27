@@ -280,6 +280,11 @@ describe('OnlineGame - pergunta e opcoes', () => {
     expect(screen.getByText('Who is the artist?')).toBeInTheDocument();
   });
 
+  it('pergunta do tipo ano', () => {
+    renderGame({ currentRound: makeRound({ kind: 'year' }) });
+    expect(screen.getByText('Which year is this?')).toBeInTheDocument();
+  });
+
   it('configura AnswerOptions habilitado durante a pergunta', () => {
     renderGame({ players: [makePlayer({ displayName: 'Eu' }), makePlayer({ actorKey: 'u:b', displayName: 'Bia' })] });
     expect(captured.answerOptions).toMatchObject({
@@ -331,23 +336,23 @@ describe('OnlineGame - desfoque da capa e vinheta de perigo', () => {
   const blurOf = (container: HTMLElement) =>
     container.querySelector('img')!.getAttribute('style') ?? '';
 
-  it('o desfoque diminui conforme o tempo passa', () => {
-    const { container, update } = renderGame({ timeLeftMs: 10000 });
-    expect(blurOf(container)).toContain('blur(24px)');
+  it('na pergunta a capa fica escondida enquanto o tempo passa', () => {
+    const { update } = renderGame({ timeLeftMs: 10000 });
+    expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
     update({ timeLeftMs: 5000 });
-    expect(blurOf(container)).toContain('blur(18px)');
+    expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
     update({ timeLeftMs: 0 });
-    expect(blurOf(container)).toContain('blur(12px)');
+    expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
   });
 
   it('limite zero nao divide por zero (razao 0)', () => {
-    const { container } = renderGame({ limitMs: 0, timeLeftMs: 0 });
-    expect(blurOf(container)).toContain('blur(12px)');
+    renderGame({ limitMs: 0, timeLeftMs: 0 });
+    expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
   });
 
-  it('antes da pergunta o desfoque e maximo (26px)', () => {
-    const { container } = renderGame({ phase: 'countdown' });
-    expect(blurOf(container)).toContain('blur(26px)');
+  it('antes da pergunta a capa continua escondida', () => {
+    renderGame({ phase: 'countdown' });
+    expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
   });
 
   it('na revelacao a capa fica nitida e a faixa de revelacao aparece', () => {
@@ -356,9 +361,9 @@ describe('OnlineGame - desfoque da capa e vinheta de perigo', () => {
     expect(captured.revealCard).not.toBeNull();
   });
 
-  it('fase "reveal" sem dados de revelacao ainda mostra a capa com 26px', () => {
-    const { container } = renderGame({ phase: 'reveal', reveal: null });
-    expect(blurOf(container)).toContain('blur(26px)');
+  it('fase "reveal" sem dados de revelacao ainda esconde a capa', () => {
+    renderGame({ phase: 'reveal', reveal: null });
+    expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
     expect(captured.revealCard).toBeNull();
   });
 
@@ -762,5 +767,57 @@ describe('OnlineGame - modos e placares', () => {
     renderGame({ match: makeMatch({ playlist: 'arena_ffa', isRanked: true }), players });
     expect(captured.scoreboard?.players).toHaveLength(5);
     expect(captured.answerOptions?.playerTags).toEqual(['A', 'B', 'C', 'D', 'E']);
+  });
+
+  it('escolhe o rank mais alto e ignora um rank menor depois', () => {
+    auth = makeAuth({
+      profile: { level: 0, xp: 0 },
+      ratings: {
+        doubles_2v2: { tier: 4, division: 2 },
+        arena_ffa: { tier: 2, division: 1 },
+      },
+    });
+    h.auth = auth;
+    renderGame();
+    expect(captured.scoreboard).toMatchObject({ selfTier: 4, selfDivision: 2, selfXp: 0 });
+  });
+
+  it('repassa nivel, xp e o melhor rank da conta ao placar', () => {
+    auth = makeAuth({
+      profile: { level: 9, xp: 40 },
+      ratings: {
+        duel_1v1: { tier: 2, division: 1 },
+        doubles_2v2: { tier: 5, division: 3 },
+      },
+    });
+    h.auth = auth;
+    renderGame();
+    expect(captured.scoreboard).toMatchObject({ selfLevel: 9, selfXp: 40, selfTier: 5, selfDivision: 3 });
+  });
+
+  it('sem perfil e sem ratings o placar usa o progresso local e rank zero', () => {
+    renderGame();
+    expect(captured.scoreboard?.selfTier).toBe(0);
+    expect(captured.scoreboard?.selfDivision).toBe(0);
+  });
+
+  it('aparelho leve esconde a capa na pergunta e zera o visualizador', () => {
+    setLiteOverride(true);
+    renderGame();
+    expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
+    expect(captured.visualizer?.active).toBe(false);
+  });
+
+  it('a capa fica escondida na pergunta mesmo sem o ajuste antigo da sala', () => {
+    renderGame();
+    expect(screen.getByTestId('cover-hidden')).toBeInTheDocument();
+  });
+
+  it('na revelacao sem a minha resposta o cronometro congela no limite', () => {
+    renderGame({
+      phase: 'reveal',
+      reveal: makeReveal({ answers: [] }),
+    });
+    expect(captured.timerBar?.frozenMs).toBe(10000);
   });
 });

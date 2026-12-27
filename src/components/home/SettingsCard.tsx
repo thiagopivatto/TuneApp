@@ -1,5 +1,4 @@
-import { DIFFICULTIES, Difficulty, SnippetStart } from '../../types/game';
-import { getBaseTimeLimit } from '../../game/rules';
+import { DIFFICULTIES, Difficulty } from '../../types/game';
 import { useLanguage } from '../../context/LanguageContext';
 import type { TranslationKey } from '../../i18n/translations';
 import { PillRow, ToggleRow } from './SettingsFields';
@@ -8,7 +7,6 @@ import {
   CHOICE_OPTIONS,
   MARATHON_SECOND_OPTIONS,
   QUESTION_OPTIONS,
-  SNIPPET_STARTS,
   StoredPrefs,
 } from './prefs';
 
@@ -22,12 +20,6 @@ const DIFFICULTY_DESCS: Record<Difficulty, TranslationKey> = {
   easy: 'diff_easy_desc',
   medium: 'diff_medium_desc',
   hard: 'diff_hard_desc',
-};
-
-const START_LABELS: Record<SnippetStart, TranslationKey> = {
-  chorus: 'startChorus',
-  start: 'startBeginning',
-  random: 'startRandom',
 };
 
 interface Props {
@@ -71,7 +63,6 @@ export default function SettingsCard({
 }: Props) {
   const { t } = useLanguage();
   const marathon = prefs.mode === 'marathon';
-  const seconds = Math.round(getBaseTimeLimit(prefs.mode, prefs.difficulty) / 1000);
   const isOpen = collapsible ? open : true;
 
   const chrome = bare
@@ -157,7 +148,7 @@ export default function SettingsCard({
               options={CHOICE_OPTIONS.map((value) => ({ value: value as 3 | 4 | 5, name: String(value) }))}
               stacked={stacked}
             />
-            {/* Ordem: Power-ups, Trecho da música, Capa. Power-ups só no solo (a sala online não tem barra deles). */}
+            {/* Power-ups só no solo: a sala online não tem barra deles. */}
             {!room && (
               <ToggleRow
                 label={t('powerUps')}
@@ -166,24 +157,9 @@ export default function SettingsCard({
                 stacked={stacked}
               />
             )}
-            <PillRow
-              label={t('settingSnippetStart')}
-              value={prefs.snippetStart}
-              onPick={(snippetStart) => onChange({ snippetStart })}
-              options={SNIPPET_STARTS.map((value) => ({ value, name: t(START_LABELS[value]) }))}
-              stacked={stacked}
-            />
-            <ToggleRow
-              label={t('settingCover')}
-              checked={!prefs.hideCover}
-              onChange={(show) => onChange({ hideCover: !show })}
-              stacked={stacked}
-            />
           </div>
           <p className={`text-xs font-semibold leading-snug opacity-70 ${stacked ? 'hidden xl:block' : ''}`}>
-            {marathon
-              ? t('marathonClock', { n: prefs.marathonSeconds })
-              : `${t(DIFFICULTY_DESCS[prefs.difficulty])} · ${t('timePerRound', { n: seconds })}`}
+            {marathon ? t('marathonClock', { n: prefs.marathonSeconds }) : t(DIFFICULTY_DESCS[prefs.difficulty])}
           </p>
         </>
       )}

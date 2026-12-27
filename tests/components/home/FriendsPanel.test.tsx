@@ -1,10 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import FriendsPanel from '../../../src/components/home/FriendsPanel';
 import { translations } from '../../../src/i18n/translations';
 import type { FriendEntry } from '../../../src/types/online';
 import { renderWithProviders } from '../../helpers/g8-render';
-import { setAuth } from '../../helpers/g9-auth';
+import { authHolder, setAuth } from '../../helpers/g9-auth';
 
 vi.mock('../../../src/context/AuthContext', async () => {
   const helper = await import('../../helpers/g9-auth');
@@ -157,6 +157,23 @@ describe('FriendsPanel', () => {
     expect(screen.getByText('Ana')).toBeInTheDocument();
   });
 
+  it('o filtro tambem acha pelo usuario quando o nome nao bate', async () => {
+    const names = ['Ana', 'Bia', 'Caio', 'Dani', 'Edu'];
+    m.fetchFriendsList.mockResolvedValue([
+      ...names.map((name, i) => friend(String(i), name)),
+      {
+        friendshipId: 'f-z',
+        status: 'accepted',
+        profile: { id: 'z', displayName: 'Zed', username: 'hiddenuser' },
+      } as unknown as FriendEntry,
+    ]);
+    const { user } = setup();
+    await screen.findByText('Zed');
+    await user.type(screen.getByRole('textbox', { name: pt.socialFindFriend }), 'hidden');
+    expect(screen.getByText('Zed')).toBeInTheDocument();
+    expect(screen.queryByText('Ana')).toBeNull();
+  });
+
   it('pedidos recebidos: aceitar e recusar recarregam a lista', async () => {
     m.fetchFriendsList.mockResolvedValue([friend('r', 'Rita', 'pending_incoming'), friend('s', 'Saulo', 'pending_incoming')]);
     const { user } = setup();
@@ -287,6 +304,16 @@ describe('FriendsPanel', () => {
       expect(dialog.queryByText('Ana')).toBeNull();
       expect(dialog.getByText('Ane')).toBeInTheDocument();
     });
+
+    it('sem usuario no clique o pedido nao sai', async () => {
+      m.searchProfiles.mockResolvedValue([{ id: 'p1', username: 'ana', displayName: 'Ana', avatarUrl: '🦊' }]);
+      const { user, dialog } = await openPopup();
+      await user.type(dialog.getByRole('textbox', { name: pt.friendsAddHint }), 'an');
+      expect(await dialog.findByText('Ana')).toBeInTheDocument();
+      authHolder.current.user = null;
+      fireEvent.click(dialog.getByRole('button', { name: pt.friendsAddAction }));
+      expect(m.sendFriendRequest).not.toHaveBeenCalled();
+    });
   });
 
   describe('conversa e confrontos', () => {
@@ -312,6 +339,17 @@ describe('FriendsPanel', () => {
       await user.click(screen.getByRole('button', { name: pt.socialSend }));
       await waitFor(() => expect(m.sendDirectMessage).toHaveBeenCalledWith('me', 'a', 'tudo bem😂'));
       await waitFor(() => expect(box).toHaveValue(''));
+    });
+
+    it('enviar sem usuario nao chama o servidor', async () => {
+      m.fetchFriendsList.mockResolvedValue([friend('a', 'Ana')]);
+      const { user } = setup();
+      await user.click(await screen.findByRole('button', { name: /Ana/ }));
+      const box = screen.getByRole('textbox', { name: pt.socialMessage });
+      await user.type(box, 'oi');
+      authHolder.current.user = null;
+      fireEvent.submit(box.closest('form')!);
+      expect(m.sendDirectMessage).not.toHaveBeenCalled();
     });
 
     it('mostra os confrontos recentes contra o amigo', async () => {

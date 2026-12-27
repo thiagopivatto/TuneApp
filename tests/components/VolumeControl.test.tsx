@@ -37,4 +37,25 @@ describe('VolumeControl', () => {
     expect(localStorage.getItem('isMuted')).toBe('true');
     expect(screen.getByText('0%')).toBeInTheDocument();
   });
+
+  it('tirar o mudo com volume cheio so desliga o mudo', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<VolumeControl />);
+    const mute = screen.getByRole('button', { name: 'Volume' });
+    await user.click(mute);
+    await user.click(mute);
+    expect(localStorage.getItem('isMuted')).toBe('false');
+    expect(screen.getByText('100%')).toBeInTheDocument();
+  });
+
+  it('tirar o mudo com volume zero volta para 50', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<VolumeControl />);
+    fireEvent.change(getSlider(), { target: { value: '0' } });
+    expect(screen.getByText('0%')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Volume' }));
+    expect(localStorage.getItem('isMuted')).toBe('false');
+    expect(localStorage.getItem('volume')).toBe('50');
+    expect(screen.getByText('50%')).toBeInTheDocument();
+  });
 });

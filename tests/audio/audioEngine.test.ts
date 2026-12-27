@@ -628,11 +628,47 @@ describe('cache de previews', () => {
     await Promise.resolve();
     expect(bad.src).toBe('http://cdn/no.mp3');
 
+    installUrl();
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('net'); }));
     const broken = audioEngine.preload('http://cdn/down.mp3');
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
     await Promise.resolve();
     await Promise.resolve();
     expect(broken.src).toBe('http://cdn/down.mp3');
+
+    installUrl();
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false, blob: async () => new Blob(['x']) })));
+    const refused = audioEngine.preload('http://cdn/404.mp3');
+    await vi.waitFor(() => expect(fetch).toHaveBeenCalled());
+    expect(refused.src).toBe('http://cdn/404.mp3');
+  });
+
+  it('se o elemento saiu do pool antes do blob chegar, nao troca o src', async () => {
+    const { audioEngine, audio } = await setup();
+    installUrl();
+    const pending: Array<(value: ReturnType<typeof okBlob>) => void> = [];
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<ReturnType<typeof okBlob>>((resolve) => { pending.push(resolve); })));
+    const first = audioEngine.preload('http://cdn/gone.mp3');
+    audio.instances[0].paused = true;
+    for (let index = 0; index < 11; index += 1) audioEngine.preload(`http://cdn/evict-${index}.mp3`);
+    pending.forEach((resolve) => resolve(okBlob()));
+    await vi.waitFor(() => expect(pending.length).toBeGreaterThan(0));
+    expect(first.src).toBe('http://cdn/gone.mp3');
+  });
+
+  it('blob ausente na hora de revogar usa string vazia', async () => {
+    const { audioEngine } = await setup();
+    const { revoke } = installUrl();
+    vi.stubGlobal('fetch', vi.fn(async () => okBlob()));
+    for (let index = 0; index < 8; index += 1) {
+      audioEngine.preload(`http://cdn/miss-${index}.mp3`);
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    const internals = audioEngine as unknown as { blobs: Map<string, string>; blobOrder: string[] };
+    internals.blobs.delete(internals.blobOrder[0]);
+    audioEngine.preload('http://cdn/miss-next.mp3');
+    await vi.waitFor(() => expect(revoke).toHaveBeenCalledWith(''));
   });
 
   it('nao baixa quando o navegador nao cria blob', async () => {

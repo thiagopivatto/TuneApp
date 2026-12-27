@@ -106,6 +106,15 @@ describe('AnswerOptions', () => {
     expect(props.onSelect).toHaveBeenCalledTimes(1);
   });
 
+  it('botao direito no pointerdown nao escolhe a opcao', () => {
+    const { button, props } = renderOptions();
+    fireEvent(
+      button('Alpha'),
+      new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 2, buttons: 2 })
+    );
+    expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
   it('pointerdown marca a opcao e o clique seguinte da mesma pressao nao repete', () => {
     const { button, props } = renderOptions();
     const target = button('Alpha');
@@ -120,7 +129,18 @@ describe('AnswerOptions', () => {
     const { button, props } = renderOptions({ disabled: true });
     OPTIONS.forEach((option) => expect(button(option)).toBeDisabled());
     fireEvent.click(button('Alpha'));
+    fireEvent(button('Alpha'), new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }));
     expect(props.onSelect).not.toHaveBeenCalled();
+  });
+
+  it('revelado ou eliminado ignora o ponteiro', () => {
+    const revealed = renderOptions({ revealed: true });
+    fireEvent(revealed.button('Alpha'), new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }));
+    expect(revealed.props.onSelect).not.toHaveBeenCalled();
+    revealed.unmount();
+    const eliminated = renderOptions({ eliminated: ['Alpha'] });
+    fireEvent(eliminated.button('Alpha'), new MouseEvent('pointerdown', { bubbles: true, cancelable: true, button: 0 }));
+    expect(eliminated.props.onSelect).not.toHaveBeenCalled();
   });
 
   it('opcao eliminada fica desabilitada, riscada e esmaecida; as outras seguem ativas', () => {

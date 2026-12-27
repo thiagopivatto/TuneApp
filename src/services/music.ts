@@ -384,8 +384,37 @@ const sourceInflight = new Map<string, Promise<LoadedSource>>();
 
 function sourceCacheKey(source: Source, mode: GameMode): string | null {
   if (source.type === 'dna' || source.type === 'random') return null;
-  // Só o modo artista junta artistas parecidos; os outros modos usam as mesmas faixas.
-  return `${source.type}:${source.id}:${source.type === 'artist' && mode === 'artist' ? 'artist' : 'any'}`;
+  // Só o modo artista junta artistas parecidos; o modo ano guarda as faixas já com o ano.
+  const artist = source.type === 'artist' && mode === 'artist' ? 'artist' : 'any';
+  const year = mode === 'year' ? 'year' : 'plain';
+  return `${source.type}:${source.id}:${artist}:${year}`;
+}
+
+const YEAR_FILL_CONCURRENCY = 6;
+
+/** Listas do Deezer (playlist, chart, gênero) omitem a data; o modo ano busca o detalhe da faixa. */
+async function fillTrackYears(tracks: Track[]): Promise<Track[]> {
+  const missing = tracks.filter((track) => typeof track.year !== 'number');
+  if (missing.length === 0) return tracks;
+  const years = new Map<string, number>();
+  for (let i = 0; i < missing.length; i += YEAR_FILL_CONCURRENCY) {
+    const batch = missing.slice(i, i + YEAR_FILL_CONCURRENCY);
+    const details = await Promise.all(batch.map((track) => getTrackDetails(track.id)));
+    batch.forEach((track, index) => {
+      const year = details[index].year;
+      if (typeof year === 'number') years.set(track.id, year);
+    });
+  }
+  if (years.size === 0) return tracks;
+  return tracks.map((track) => {
+    const year = years.get(track.id);
+    return year ? { ...track, year } : track;
+  });
+}
+
+async function withYearIfNeeded(loaded: LoadedSource, mode: GameMode): Promise<LoadedSource> {
+  if (mode !== 'year') return loaded;
+  return { ...loaded, tracks: await fillTrackYears(loaded.tracks) };
 }
 
 function copyLoaded(loaded: LoadedSource): LoadedSource {
@@ -403,7 +432,7 @@ export async function getTracksForSource(
   taste?: MusicTaste
 ): Promise<LoadedSource> {
   const key = sourceCacheKey(source, mode);
-  if (!key) return loadTracksForSource(source, mode, taste);
+  if (!key) return withYearIfNeeded(await loadTracksForSource(source, mode, taste), mode);
 
   const hit = sourceCache.get(key);
   if (hit && Date.now() - hit.timestamp < SOURCE_CACHE_TTL_MS) return copyLoaded(hit.loaded);
@@ -411,6 +440,7 @@ export async function getTracksForSource(
   let pending = sourceInflight.get(key);
   if (!pending) {
     pending = loadTracksForSource(source, mode, taste)
+      .then((loaded) => withYearIfNeeded(loaded, mode))
       .then((loaded) => {
         if (sourceCache.size >= SOURCE_CACHE_MAX) {
           const oldest = sourceCache.keys().next().value;
@@ -571,6 +601,8 @@ function makeQuestion(track: Track, mode: GameMode, pool: Track[], id: string, c
     const correct = String(track.year);
     const options = [correct];
     for (const candidate of pool) {
+      // Defensivo: no modo ano o pool ja foi filtrado para faixas com ano.
+      /* v8 ignore next -- @preserve */
       if (!candidate.year) continue;
       const value = String(candidate.year);
       if (options.includes(value)) continue;

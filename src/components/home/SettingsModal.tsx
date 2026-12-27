@@ -1,5 +1,4 @@
 import { DIFFICULTIES, Difficulty, GameMode } from '../../types/game';
-import { getBaseTimeLimit } from '../../game/rules';
 import { useLanguage } from '../../context/LanguageContext';
 import type { TranslationKey } from '../../i18n/translations';
 import { Button, Modal } from '../ui';
@@ -41,7 +40,6 @@ export function MatchSettingsFields({ prefs, onChange, room = false, hideNames =
 
   const mode: GameMode = room ? (prefs.mode === 'artist' ? 'artist' : 'classic') : prefs.mode;
   const versus = !room && prefs.multiplayer !== 'solo';
-  const baseSeconds = Math.round(getBaseTimeLimit(mode, prefs.difficulty) / 1000);
 
   const setName = (index: 0 | 1, value: string) => {
     const names: [string, string] = [prefs.names[0], prefs.names[1]];
@@ -77,10 +75,9 @@ export function MatchSettingsFields({ prefs, onChange, room = false, hideNames =
             }))}
           />
           <p className="mt-2 text-sm font-semibold text-ink/80 leading-snug">
-            {t(DIFFICULTY_DESCS[prefs.difficulty])} ·{' '}
             {mode === 'marathon'
-              ? t('marathonClock', { n: prefs.marathonSeconds })
-              : t('timePerRound', { n: baseSeconds })}
+              ? `${t(DIFFICULTY_DESCS[prefs.difficulty])} · ${t('marathonClock', { n: prefs.marathonSeconds })}`
+              : t(DIFFICULTY_DESCS[prefs.difficulty])}
           </p>
         </section>
 

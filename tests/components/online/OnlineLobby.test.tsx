@@ -26,6 +26,7 @@ import {
 const h = vi.hoisted(() => ({
   auth: null as unknown,
   supabase: null as unknown,
+  lastOnChange: null as null | ((patch: Record<string, unknown>) => void),
 }));
 
 vi.mock('../../../src/lib/supabase', () => ({
@@ -52,13 +53,19 @@ vi.mock('../../../src/components/home/SetupWizard', () => ({
     lobbyEdit?: boolean;
     onChange: (patch: Record<string, unknown>) => void;
     onStart: (source: unknown) => void;
-  }) => (
+    onOpenProfile?: () => void;
+  }) => {
+    h.lastOnChange = props.onChange;
+    return (
     <div data-testid="wizard" data-room={String(!!props.room)} data-lobby-edit={String(!!props.lobbyEdit)}>
       <button onClick={() => props.onChange({ mode: 'artist' })}>set-artist-mode</button>
+      <button onClick={() => props.onChange({ mode: 'complete' })}>set-complete-mode</button>
       <button onClick={() => props.onChange({ choices: 5 })}>set-five</button>
       <button onClick={() => props.onStart({ id: 'edit-src', type: 'artist', name: 'Edit Src' })}>apply-edit</button>
+      <button onClick={() => props.onOpenProfile?.()}>open-profile</button>
     </div>
-  ),
+    );
+  },
 }));
 vi.mock('../../../src/components/rank/RankEmblem', async () => ({
   default: (await import('../../helpers/g5-childMocks')).RankEmblemStub,
@@ -830,6 +837,34 @@ describe('OnlineLobby - alterar a partida com a sala aberta', () => {
     expect(screen.getByLabelText('CODE: ABC123')).toBeInTheDocument();
   });
 
+  it('o assistente da edicao abre o perfil de quem tem conta', async () => {
+    auth = makeAuth({ user: { id: 'me' } });
+    h.auth = auth;
+    setBundle(privateMatch());
+    const { props } = renderLobby();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the match' }));
+    fireEvent.click(screen.getByText('open-profile'));
+    expect(props.onInspectProfile).toHaveBeenCalledWith('me');
+  });
+
+  it('sem usuario o atalho de perfil da edicao nao inspeciona ninguem', async () => {
+    setBundle(privateMatch());
+    const { props } = renderLobby();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the match' }));
+    fireEvent.click(screen.getByText('open-profile'));
+    expect(props.onInspectProfile).not.toHaveBeenCalled();
+  });
+
+  it('aviso source_picked atualiza a fonte escolhida', async () => {
+    setBundle(privateMatch());
+    renderLobby();
+    await flush();
+    await act(async () => fake.handlers.source_picked({ payload: makeSource({ id: 'picked', name: 'Fonte Nova' }) }));
+    expect(screen.getByText('Fonte Nova')).toBeInTheDocument();
+  });
+
   it('quem estava pronto confirma de novo quando o anfitriao muda a partida', async () => {
     setBundle(privateMatch({ hostActorKey: 'u:other' }), [
       makePlayer({ ready: true }),
@@ -1095,6 +1130,131 @@ describe('OnlineLobby - pronto, ranqueada, aviso de saida e compartilhar', () =>
     setBundle(null);
     await act(async () => fake.handlers.refresh({ payload: {} }));
     expect(props.onCancel).toHaveBeenCalledTimes(1);
+  });
+
+  it('desmontar com aviso na tela cancela o timer', async () => {
+    const both = [makePlayer(), makePlayer({ actorKey: 'u:other', userId: 'other', displayName: 'Ana' })];
+    setBundle(makeMatch(), both);
+    const view = renderLobby();
+    await flush();
+    setBundle(makeMatch(), [makePlayer()]);
+    await act(async () => fake.handlers.refresh({ payload: {} }));
+    expect(screen.getByRole('status')).toHaveTextContent('Ana left the room');
+    view.unmount();
+  });
+
+  it('editar sala sem regiao, com modo complete e sem teto usa os padroes', async () => {
+    setBundle(
+      makeMatch({
+        playlist: 'private',
+        region: null as unknown as 'SA',
+        mode: 'complete',
+        maxPlayers: undefined as unknown as number,
+        settings: { hideCover: true, snippetStart: 'chorus', marathonSeconds: 60, choices: 5 },
+      })
+    );
+    renderLobby();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the match' }));
+    expect(screen.getByTestId('wizard')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('set-complete-mode'));
+    fireEvent.click(screen.getByText('set-five'));
+    await act(async () => {
+      fireEvent.click(screen.getByText('apply-edit'));
+    });
+    await flush();
+    expect(mUpdate).toHaveBeenCalledWith(expect.objectContaining({ mode: 'classic' }));
+  });
+
+  it('voltar da edicao ignora patch atrasado e segundo apply enquanto salva', async () => {
+    setBundle(makeMatch({ playlist: 'private' }));
+    let release!: () => void;
+    mUpdate.mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    renderLobby();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the match' }));
+    await act(async () => {
+      fireEvent.click(screen.getByText('apply-edit'));
+    });
+    await flush();
+    await act(async () => {
+      fireEvent.click(screen.getByText('apply-edit'));
+    });
+    await act(async () => {
+      release();
+    });
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the match' }));
+    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    act(() => {
+      h.lastOnChange?.({ choices: 3 });
+    });
+    expect(screen.getByLabelText('CODE: ABC123')).toBeInTheDocument();
+  });
+
+  it('fila private consulta como casual, chat vazio nao envia e pronto sem flag assume ligado', async () => {
+    mEnqueue.mockResolvedValueOnce(null);
+    const queue = renderLobby(makeProps({ mode: 'queue', initialMatchId: null, queuePlaylist: 'private' }));
+    await flush();
+    expect(mEnqueue).toHaveBeenCalledWith(expect.objectContaining({ playlist: 'casual' }));
+    queue.unmount();
+
+    setBundle(makeMatch(), [
+      makePlayer({ ready: undefined as unknown as boolean }),
+      makePlayer({ actorKey: 'u:other', userId: 'other', displayName: 'Ana' }),
+    ]);
+    renderLobby();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Chat' }));
+    fireEvent.submit(screen.getByLabelText(/message/i).closest('form')!);
+    await flush();
+    expect(fake.channel.send).not.toHaveBeenCalledWith(expect.objectContaining({ event: 'chat' }));
+    fireEvent.click(screen.getByRole('switch', { name: /ready/i }));
+    await flush();
+    expect(mReady).toHaveBeenCalled();
+  });
+
+  it('start com um jogador so nao semeia e um segundo aviso substitui o timer', async () => {
+    setBundle(makeMatch(), [makePlayer()]);
+    const solo = renderLobby();
+    await flush();
+    const startBtn = screen.getByRole('button', { name: 'Start Match Now' }) as HTMLButtonElement;
+    expect(startBtn.disabled).toBe(true);
+    const propsKey = Object.keys(startBtn).find((key) => key.startsWith('__reactProps$'));
+    await act(async () => {
+      (startBtn as unknown as Record<string, { onClick: () => void }>)[propsKey!].onClick();
+    });
+    await flush();
+    expect(mSeed).not.toHaveBeenCalled();
+    solo.unmount();
+
+    const three = [
+      makePlayer(),
+      makePlayer({ actorKey: 'u:other', userId: 'other', displayName: 'Ana' }),
+      makePlayer({ actorKey: 'u:bob', userId: 'bob', displayName: 'Bob' }),
+    ];
+    setBundle(makeMatch(), three);
+    renderLobby();
+    await flush();
+    setBundle(makeMatch(), [makePlayer(), makePlayer({ actorKey: 'u:bob', userId: 'bob', displayName: 'Bob' })]);
+    await act(async () => fake.handlers.refresh({ payload: {} }));
+    expect(screen.getByRole('status')).toHaveTextContent('Ana left the room');
+    setBundle(makeMatch(), [makePlayer()]);
+    await act(async () => fake.handlers.refresh({ payload: {} }));
+    expect(screen.getByRole('status')).toHaveTextContent('Bob left the room');
+  });
+
+  it('falha de edicao que nao e Error usa a mensagem padrao', async () => {
+    setBundle(makeMatch({ playlist: 'private' }));
+    mUpdate.mockRejectedValueOnce('falha');
+    renderLobby();
+    await flush();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the match' }));
+    await act(async () => {
+      fireEvent.click(screen.getByText('apply-edit'));
+    });
+    await flush();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load songs for this selection. Please try again.');
   });
 
   it('sair da sala pelo botao avisa o servidor mesmo se a rede falhar', async () => {

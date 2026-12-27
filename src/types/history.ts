@@ -34,7 +34,9 @@ export interface HistoryRound {
 }
 
 export type HistoryKind = 'solo' | 'local_versus' | 'online';
+export const HISTORY_KINDS: HistoryKind[] = ['solo', 'local_versus', 'online'];
 export type HistoryResult = 'win' | 'loss' | 'draw';
+export const HISTORY_RESULTS: HistoryResult[] = ['win', 'loss', 'draw'];
 
 /** Uma partida concluida. */
 export interface HistoryEntry {

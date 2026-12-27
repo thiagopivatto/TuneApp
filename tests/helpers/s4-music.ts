@@ -1,6 +1,7 @@
 // Helpers do grupo s4 (Home / seletor de musicas): mock do servico de musicas e fixtures de fontes.
 import { vi } from 'vitest';
-import type { Source } from '../../src/types/game';
+import type { GameMode, Source } from '../../src/types/game';
+import type { LoadedSource } from '../../src/services/music';
 
 /** Funcoes de rede do servico de musicas que os componentes da Home usam. */
 export const musicMock = {
@@ -9,6 +10,7 @@ export const musicMock = {
   getGenres: vi.fn<() => Promise<Source[]>>(),
   getTrendingArtists: vi.fn<() => Promise<Source[]>>(),
   getTrendingPlaylists: vi.fn<() => Promise<Source[]>>(),
+  getTracksForSource: vi.fn<(source: Source, mode: GameMode) => Promise<LoadedSource>>(),
 };
 
 /** Limpa os mocks e devolve respostas padrao (listas pequenas e validas). */
@@ -18,6 +20,19 @@ export function resetMusicMock(): void {
   musicMock.getGenres.mockReset().mockResolvedValue([genre(1), genre(2)]);
   musicMock.getTrendingArtists.mockReset().mockResolvedValue([artist(7)]);
   musicMock.getTrendingPlaylists.mockReset().mockResolvedValue([playlist(8)]);
+  musicMock.getTracksForSource.mockReset().mockResolvedValue({
+    tracks: [
+      {
+        id: 't1',
+        title: 'Faixa 1',
+        preview: 'p1.mp3',
+        artist: { id: 'a1', name: 'Artista 1' },
+        album: { id: 'al1', title: 'Album', cover: 'c.jpg' },
+        rank: 1,
+      },
+    ],
+    label: 'Fonte',
+  });
 }
 
 /** Fabrica do `vi.mock('.../services/music')`: mantem o modulo real e troca so as chamadas de rede. */
@@ -30,6 +45,7 @@ export async function mockMusicModule() {
     getGenres: () => musicMock.getGenres(),
     getTrendingArtists: () => musicMock.getTrendingArtists(),
     getTrendingPlaylists: () => musicMock.getTrendingPlaylists(),
+    getTracksForSource: (source: Source, mode: GameMode) => musicMock.getTracksForSource(source, mode),
   };
 }
 

@@ -50,6 +50,18 @@ describe('VolumeProvider - volume do sistema', () => {
     expect(localStorage.getItem('isMuted')).toBe('true');
     expect(setVolumeMock).toHaveBeenLastCalledWith(25, true);
   });
+
+  it('setVolume limita o ganho e trata valor invalido', () => {
+    const { result } = setup();
+    act(() => result.current.setVolume(Number.NaN));
+    expect(result.current.volume).toBe(100);
+    act(() => result.current.setVolume(140.4));
+    expect(result.current.volume).toBe(100);
+    act(() => result.current.setVolume(-8));
+    expect(result.current.volume).toBe(0);
+    act(() => result.current.setVolume(33.6));
+    expect(result.current.volume).toBe(34);
+  });
 });
 
 describe('useVolume fora do provider', () => {

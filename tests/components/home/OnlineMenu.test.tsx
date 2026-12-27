@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import OnlineMenu from '../../../src/components/home/OnlineMenu';
 import type { StoredPrefs } from '../../../src/components/home/prefs';
@@ -39,7 +39,7 @@ const basePrefs: StoredPrefs = {
   hideCover: false,
   choices: 4,
   snippetStart: 'chorus',
-  settingsV: 3,
+  settingsV: 4,
 };
 
 interface Options {
@@ -47,6 +47,8 @@ interface Options {
   auth?: Partial<AuthValue>;
   roomCode?: string;
   isLoading?: boolean;
+  embedded?: boolean;
+  hideBack?: boolean;
 }
 
 function setup(options: Options = {}) {
@@ -55,6 +57,7 @@ function setup(options: Options = {}) {
     onPrefsChange: vi.fn(),
     onRoomCodeChange: vi.fn(),
     onJoinOpenRoom: vi.fn(),
+    onJoinFriendRoom: vi.fn(),
     onBack: vi.fn(),
     onAction: vi.fn(),
   };
@@ -63,7 +66,13 @@ function setup(options: Options = {}) {
       prefs={{ ...basePrefs, ...options.prefs }}
       roomCode={options.roomCode ?? ''}
       isLoading={options.isLoading ?? false}
-      {...handlers}
+      embedded={options.embedded}
+      onPrefsChange={handlers.onPrefsChange}
+      onRoomCodeChange={handlers.onRoomCodeChange}
+      onJoinOpenRoom={handlers.onJoinOpenRoom}
+      onJoinFriendRoom={handlers.onJoinFriendRoom}
+      onAction={handlers.onAction}
+      onBack={options.hideBack ? undefined : handlers.onBack}
     />
   );
   return { ...handlers, user: userEvent.setup() };
@@ -108,6 +117,17 @@ describe('OnlineMenu', () => {
       const { user, onBack } = setup();
       await user.click(screen.getByRole('button', { name: pt.back }));
       expect(onBack).toHaveBeenCalledTimes(1);
+    });
+
+    it('sem onBack nao mostra o cabecalho com voltar', () => {
+      setup({ hideBack: true });
+      expect(screen.queryByRole('button', { name: pt.back })).toBeNull();
+    });
+
+    it('embutido mostra o titulo compacto e nao o cabecalho', () => {
+      setup({ embedded: true });
+      expect(screen.getByRole('heading', { name: pt.arenaOnline })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: pt.back })).toBeNull();
     });
   });
 
@@ -204,12 +224,56 @@ describe('OnlineMenu', () => {
       setup({ prefs: { onlineTab: 'casual' } });
       expect(await screen.findByText(pt.openRoomsEmpty)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: pt.homeCreateRoom })).toBeInTheDocument();
+      expect(screen.getByTestId('room-summary')).toHaveTextContent(pt.surprise);
+    });
+
+    it('resumo da sala usa classico quando o modo e so do solo', async () => {
+      setup({ prefs: { onlineTab: 'casual', mode: 'snippets' } });
+      expect(await screen.findByTestId('room-summary')).toHaveTextContent(pt.mode_classic);
+    });
+
+    it('enquanto carrega o botao de criar sala mostra o spinner', async () => {
+      setup({ prefs: { onlineTab: 'casual' }, isLoading: true });
+      expect(await screen.findByText(pt.openRoomsEmpty)).toBeInTheDocument();
+      const create = screen.getAllByRole('button').find((button) => button.className.includes('bg-candy-yellow') && button.hasAttribute('disabled'));
+      expect(create).toBeTruthy();
     });
 
     it('criar sala dispara create_casual', async () => {
       const { user, onAction } = setup({ prefs: { onlineTab: 'casual' } });
       await user.click(screen.getByRole('button', { name: pt.homeCreateRoom }));
       expect(onAction).toHaveBeenCalledWith('create_casual');
+    });
+
+    it('falha ao listar salas mostra o erro e Atualizar tenta de novo', async () => {
+      listOpenRooms.mockRejectedValueOnce(new Error('offline'));
+      const { user } = setup({ prefs: { onlineTab: 'casual' } });
+      expect(await screen.findByText(pt.searchError)).toBeInTheDocument();
+      listOpenRooms.mockResolvedValue([]);
+      await user.click(screen.getByRole('button', { name: pt.openRoomsRefresh }));
+      expect(await screen.findByText(pt.openRoomsEmpty)).toBeInTheDocument();
+    });
+
+    it('aba oculta nao recarrega as salas no intervalo', async () => {
+      setup({ prefs: { onlineTab: 'casual' } });
+      expect(await screen.findByText(pt.openRoomsEmpty)).toBeInTheDocument();
+      const calls = listOpenRooms.mock.calls.length;
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      await new Promise((resolve) => setTimeout(resolve, 1100));
+      expect(listOpenRooms.mock.calls.length).toBe(calls);
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+    });
+
+    it('ao voltar a aba visivel, recarrega as salas abertas', async () => {
+      setup({ prefs: { onlineTab: 'casual' } });
+      expect(await screen.findByText(pt.openRoomsEmpty)).toBeInTheDocument();
+      const calls = listOpenRooms.mock.calls.length;
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(listOpenRooms.mock.calls.length).toBe(calls);
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
+      document.dispatchEvent(new Event('visibilitychange'));
+      await waitFor(() => expect(listOpenRooms.mock.calls.length).toBeGreaterThan(calls));
     });
 
     it('entrar numa sala aberta repassa o codigo', async () => {
@@ -228,8 +292,9 @@ describe('OnlineMenu', () => {
     const friends = { onlineTab: 'friends' } as const;
 
     it('mostra Criar sala, codigo e Entrar, sem buscar partida', () => {
-      setup({ prefs: friends });
+      setup({ prefs: { ...friends, mode: 'marathon', marathonSeconds: 60 } });
       expect(screen.queryByRole('button', { name: pt.searchRegionalBtn })).toBeNull();
+      expect(screen.getByTestId('room-summary')).toHaveTextContent(pt.marathonClock.replace('{n}', '60'));
       expect(screen.getByRole('button', { name: pt.homeCreateRoom })).toBeInTheDocument();
       expect(screen.getByPlaceholderText(pt.enterCodePlaceholder)).toHaveAttribute('maxLength', '8');
       expect(screen.getByRole('button', { name: pt.joinRoomBtn })).toBeDisabled();
@@ -263,6 +328,13 @@ describe('OnlineMenu', () => {
       expect(screen.getByRole('button', { name: pt.joinRoomBtn })).toBeDisabled();
       const create = screen.getAllByRole('button').find((b) => b.textContent === '🎵' && b.className.includes('bg-candy-yellow'));
       expect(create).toBeDisabled();
+    });
+
+    it('com onJoinFriendRoom o painel de amigos aparece e o voltar interno troca de aba', async () => {
+      const { user, onPrefsChange } = setup({ prefs: { onlineTab: 'friends' } });
+      expect(await screen.findByText(pt.friendsNeedAccount)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: pt.socialBack }));
+      expect(onPrefsChange).toHaveBeenCalled();
     });
   });
 });

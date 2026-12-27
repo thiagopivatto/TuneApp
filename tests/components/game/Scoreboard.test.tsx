@@ -122,6 +122,28 @@ describe('Scoreboard', () => {
     expect(screen.queryByText('✓')).not.toBeInTheDocument();
   });
 
+  it('mostra a marca da conta so no primeiro jogador', () => {
+    renderWithProviders(
+      <Scoreboard
+        players={players}
+        activePlayer={0}
+        multiplayer="duel"
+        answers={[]}
+        answering={false}
+        mark={{ avatar: '🦊', level: 4, tier: 2 }}
+      />
+    );
+    expect(screen.getByText('🦊')).toBeInTheDocument();
+  });
+
+  it('no duelo um id fora da tabela de teclas nao mostra rotulo', () => {
+    renderWithProviders(
+      <Scoreboard players={[makePlayer(2, { name: 'P3' })]} activePlayer={2} multiplayer="duel" answers={[]} answering />
+    );
+    expect(card('P3')).toHaveTextContent('P3');
+    expect(card('P3')).not.toHaveTextContent('1 2 3 4');
+  });
+
   it('usa as cores alternadas por id de jogador', () => {
     renderWithProviders(
       <Scoreboard players={[makePlayer(2, { name: 'P3' })]} activePlayer={2} multiplayer="turns" answers={[]} answering />

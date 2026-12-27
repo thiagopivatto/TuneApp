@@ -15,18 +15,24 @@ export default function PlayButton({
   onClick,
   children,
   variant = 'bar',
+  testId,
+  label,
 }: {
   disabled: boolean;
   title?: string;
   onClick: () => void;
   children: string;
   variant?: PlayVariant;
+  testId?: string;
+  label?: string;
 }) {
   return (
     <button
       type="button"
       disabled={disabled}
       title={title}
+      aria-label={label}
+      data-testid={testId}
       onClick={onClick}
       style={{ color: 'rgb(var(--on-yellow))' }}
       className={VARIANT[variant]}

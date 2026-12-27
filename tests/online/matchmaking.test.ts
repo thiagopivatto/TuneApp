@@ -39,6 +39,7 @@ import {
   submitOnlineRoundAnswer,
   submitThemeVote,
   updateLobbyMatch,
+  listOpenRooms,
 } from '../../src/online/matchmaking';
 
 const SOURCE: Source = { id: '10', type: 'artist', name: 'Daft Punk', emoji: '🤖' };
@@ -124,6 +125,14 @@ describe('matchmaking sem Supabase configurado', () => {
   it('fetchMatchBundle devolve bundle vazio e finalizeOnlineMatch devolve lista vazia', async () => {
     await expect(fetchMatchBundle('m')).resolves.toEqual({ match: null, players: [], rounds: [] });
     await expect(finalizeOnlineMatch('m')).resolves.toEqual([]);
+  });
+
+  it('listOpenRooms sem Supabase devolve lista vazia', async () => {
+    await expect(listOpenRooms()).resolves.toEqual([]);
+  });
+
+  it('setPlayerReady sem Supabase e um no-op silencioso', async () => {
+    await expect(setPlayerReady('m1', 'guest_1', true)).resolves.toBeUndefined();
   });
 });
 
@@ -455,6 +464,27 @@ describe('fetchMatchBundle', () => {
     ]);
   });
 
+  it('completa nivel e XP dos jogadores com perfil e ignora quem nao tem linha', async () => {
+    fake.tables.matches = { data: { id: 'm1' }, error: null };
+    fake.tables.match_players = {
+      data: [
+        { actor_key: 'k1', user_id: 'u1' },
+        { actor_key: 'k2', user_id: 'u2' },
+        { actor_key: 'guest' },
+      ],
+      error: null,
+    };
+    fake.tables.profiles = { data: [{ id: 'u1' }], error: null };
+    fake.tables.match_rounds_public = { data: [], error: null };
+
+    const bundle = await fetchMatchBundle('m1');
+    expect(bundle.players.map((player) => ({ userId: player.userId, level: player.level, xp: player.xp }))).toEqual([
+      { userId: 'u1', level: 1, xp: 0 },
+      { userId: 'u2', level: 1, xp: 0 },
+      { userId: null, level: 1, xp: 0 },
+    ]);
+  });
+
   it('mapeia todas as colunas preenchidas da partida, jogadores e rodadas', async () => {
     fake.tables.matches = {
       data: {
@@ -706,6 +736,17 @@ describe('seedOnlineMatchRounds', () => {
     music.getTrackDetails.mockReset();
   });
 
+  it('ranqueada na maratona pede 60 questoes a Edge Function', async () => {
+    fake.functions.invoke.mockResolvedValue({ data: { ok: true }, error: null });
+    await seedOnlineMatchRounds(makeMatch({ mode: 'marathon', difficulty: 'easy', isRanked: true }), SOURCE);
+    expect(fake.functions.invoke).toHaveBeenCalledWith(
+      'match-create',
+      expect.objectContaining({
+        body: expect.objectContaining({ questionsCount: 60, mode: 'marathon' }),
+      })
+    );
+  });
+
   it('ranqueada usa apenas a Edge Function match-create quando ela responde ok', async () => {
     fake.functions.invoke.mockResolvedValue({ data: { ok: true }, error: null });
     await seedOnlineMatchRounds(makeMatch({ mode: 'artist', difficulty: 'hard', isRanked: true }), SOURCE);
@@ -855,6 +896,15 @@ describe('seedOnlineMatchRounds', () => {
     expect(music.getTracksForSource).toHaveBeenLastCalledWith(SOURCE, 'classic');
   });
 
+  it('se o catalogo falha e a Edge Function tambem, tenta o catalogo de novo', async () => {
+    setupFallback();
+    music.getTracksForSource.mockRejectedValueOnce(new Error('catalogo fora'));
+    fake.functions.invoke.mockResolvedValue({ data: { ok: false }, error: null });
+    await seedOnlineMatchRounds(makeMatch(), SOURCE);
+    expect(music.getTracksForSource).toHaveBeenCalledTimes(2);
+    expect(fake.rpc).toHaveBeenCalledTimes(1);
+  });
+
   it('propaga o erro do RPC seed_match_rounds', async () => {
     setupFallback();
     fake.rpcHandlers.seed_match_rounds = { data: null, error: { message: 'seed falhou' } };
@@ -980,5 +1030,55 @@ describe('parseRoomSettings', () => {
       parseRoomSettings({ choices: 5, hideCover: true, snippetStart: 'random', marathonSeconds: 120.4 })
     ).toEqual({ choices: 5, hideCover: true, snippetStart: 'random', marathonSeconds: 120 });
     expect(parseRoomSettings({ choices: 3, snippetStart: 'chorus' })).toEqual({ choices: 3, snippetStart: 'chorus' });
+  });
+});
+
+describe('listOpenRooms', () => {
+  it('mapeia as salas abertas e aplica padrao quando a coluna falta', async () => {
+    fake.rpcHandlers.list_open_rooms = {
+      data: [
+        {
+          id: 'r1',
+          code: 'AB12',
+          host_name: 'Ana',
+          mode: 'year',
+          difficulty: 'hard',
+          questions_count: 15,
+          max_players: 8,
+          player_count: 3,
+        },
+        { id: 2 },
+      ],
+      error: null,
+    };
+    await expect(listOpenRooms()).resolves.toEqual([
+      {
+        id: 'r1',
+        code: 'AB12',
+        hostName: 'Ana',
+        mode: 'year',
+        difficulty: 'hard',
+        questionsCount: 15,
+        maxPlayers: 8,
+        playerCount: 3,
+      },
+      {
+        id: '2',
+        code: '',
+        hostName: '',
+        mode: 'classic',
+        difficulty: 'medium',
+        questionsCount: 10,
+        maxPlayers: 6,
+        playerCount: 1,
+      },
+    ]);
+  });
+
+  it('data nula vira lista vazia e erro do RPC sobe', async () => {
+    fake.rpcHandlers.list_open_rooms = { data: null, error: null };
+    await expect(listOpenRooms()).resolves.toEqual([]);
+    fake.rpcHandlers.list_open_rooms = { data: null, error: { message: 'lista falhou' } };
+    await expect(listOpenRooms()).rejects.toThrow('lista falhou');
   });
 });

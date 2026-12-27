@@ -210,6 +210,70 @@ describe('match-create: fontes de faixas', () => {
     expect(names.size).toBeGreaterThan(1);
   });
 
+  it('artist: se a busca de parecidos falhar, segue so com o top', async () => {
+    const same = (i: number) => makeTrack(i, { artist: { id: 27, name: 'Daft Punk' } });
+    stubFetch({
+      'https://api.deezer.com/artist/27/top?limit=50': jsonRes({ data: [same(1), same(2), same(3), same(4), same(5)] }),
+      'https://api.deezer.com/artist/27/related?limit=6': () => {
+        throw new Error('rede');
+      },
+    });
+    const res = await call({
+      matchId: 'm-related-fail',
+      source: { id: '27', type: 'artist', name: 'Daft Punk' },
+      questionsCount: 5,
+      mode: 'artist',
+    });
+    expect(await res.json()).toEqual({ ok: true, count: 5 });
+  });
+
+  it('artist: top sem data, nomes vazios e parecidos sem data ainda tentam completar', async () => {
+    const nameless = (i: number) => makeTrack(i, { artist: undefined });
+    stubFetch({
+      'https://api.deezer.com/artist/27/top?limit=50': jsonRes({}),
+      'https://api.deezer.com/artist/27/related?limit=6': jsonRes({}),
+    });
+    const empty = await call({
+      matchId: 'm-empty-top',
+      source: { id: '27', type: 'artist', name: 'Daft Punk' },
+      questionsCount: 5,
+      mode: 'artist',
+    });
+    expect(await empty.json()).toEqual({ error: 'NOT_ENOUGH_TRACKS' });
+
+    stubFetch({
+      'https://api.deezer.com/artist/28/top?limit=50': jsonRes({ data: [nameless(1), nameless(2), nameless(3), nameless(4)] }),
+      'https://api.deezer.com/artist/28/related?limit=6': jsonRes({ data: [{ id: 50 }] }),
+      'https://api.deezer.com/artist/50/top?limit=15': jsonRes({}),
+    });
+    const relatedEmpty = await call({
+      matchId: 'm-related-empty',
+      source: { id: '28', type: 'artist', name: 'Nameless' },
+      questionsCount: 5,
+      mode: 'artist',
+    });
+    expect(await relatedEmpty.json()).toEqual({ ok: true, count: 4 });
+  });
+
+  it('artist: falha no top de um parecido nao derruba o restante', async () => {
+    const same = (i: number) => makeTrack(i, { artist: { id: 27, name: 'Daft Punk' } });
+    stubFetch({
+      'https://api.deezer.com/artist/27/top?limit=50': jsonRes({ data: [same(1), same(2), same(3), same(4)] }),
+      'https://api.deezer.com/artist/27/related?limit=6': jsonRes({ data: [{ id: 40 }, { id: 41 }] }),
+      'https://api.deezer.com/artist/40/top?limit=15': () => {
+        throw new Error('top');
+      },
+      'https://api.deezer.com/artist/41/top?limit=15': jsonRes({ data: [makeTrack(410), makeTrack(411), makeTrack(412)] }),
+    });
+    const res = await call({
+      matchId: 'm-related-top-fail',
+      source: { id: '27', type: 'artist', name: 'Daft Punk' },
+      questionsCount: 7,
+      mode: 'artist',
+    });
+    expect(await res.json()).toEqual({ ok: true, count: 7 });
+  });
+
   it('playlist: usa o endpoint de faixas da playlist', async () => {
     const fetchFn = stubFetch({
       'https://api.deezer.com/playlist/555/tracks?limit=60': jsonRes({ data: tracks(6) }),

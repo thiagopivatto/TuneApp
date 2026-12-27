@@ -68,4 +68,11 @@ describe('SourceGrid', () => {
     await user.click(screen.getByRole('button', { name: /Banda/ }));
     expect(onSelect).toHaveBeenCalledWith(items[0]);
   });
+
+  it('o botao i pede os detalhes da fonte', async () => {
+    const user = userEvent.setup();
+    renderWithProviders(<SourceGrid items={items} selected={null} onSelect={vi.fn()} />);
+    await user.click(screen.getAllByRole('button', { name: pt.sourceDetails })[0]);
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 });

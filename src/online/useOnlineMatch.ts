@@ -65,7 +65,7 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
   const marathonMsRef = useRef(MARATHON_MS);
   marathonMsRef.current = (match?.settings?.marathonSeconds ?? MARATHON_MS / 1000) * 1000;
   const snippetStartRef = useRef<SnippetStart | undefined>(undefined);
-  snippetStartRef.current = match?.settings?.snippetStart;
+  snippetStartRef.current = match?.settings?.snippetStart ?? 'chorus';
 
   const currentRound = rounds[roundIndex] ?? null;
   const limitMs =
@@ -247,7 +247,7 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
       marathonStartRef.current = performance.now();
     }
     const songLimit = marathonModeRef.current
-      ? Math.max(0, marathonMsRef.current - (performance.now() - (marathonStartRef.current ?? performance.now())))
+      ? Math.max(0, marathonMsRef.current - (performance.now() - marathonStartRef.current!))
       : currentRound.limitMs;
     if (marathonModeRef.current) setMarathonSongLimit(songLimit);
 

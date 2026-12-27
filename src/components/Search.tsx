@@ -95,6 +95,8 @@ export default function Search({ onSelect, includePlaylist = true }: Props) {
 
   const runSearch = useCallback((searchQuery: string) => {
     const trimmed = searchQuery.trim();
+    // v8 ignore: handleInputChange ja descarta texto vazio antes de chamar a busca.
+    /* v8 ignore next -- @preserve */
     if (!trimmed) return;
     const id = ++requestRef.current;
     latestQueryRef.current = trimmed;
