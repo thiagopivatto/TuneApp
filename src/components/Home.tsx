@@ -16,7 +16,6 @@ import {
   surpriseSource,
 } from './home/prefs';
 import RulesModal from './RulesModal';
-import PowerUpsModal from './home/PowerUpsModal';
 import Profile from './Profile';
 import StatsScreen from './stats/StatsScreen';
 import HomePulse from './home/HomePulse';
@@ -72,13 +71,11 @@ export default function Home({
   const [tab, setTab] = useState<HomeTab>(() => (loadPrefs(auth.region).arena === 'online' ? 'online' : 'solo'));
   const [roomCode, setRoomCode] = useState('');
   const [showRules, setShowRules] = useState(false);
-  const [showPowerUps, setShowPowerUps] = useState(false);
   const [showProfile, setShowProfile] = useState(false);
   const [showStats, setShowStats] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [level, setLevel] = useState(() => levelFromScore(loadProgress().totalScore).level);
   const surprise = surpriseSource(t('surprise'));
-  const quickSource = resolveQuickSource(prefs.mode, getRecents(), surprise);
   const roomSourceQuick = resolveQuickSource(roomModeOf(prefs.mode), getRecents(), surprise);
 
   useEffect(() => {
@@ -257,7 +254,6 @@ export default function Home({
           setShowStats(true);
         }}
         onSettings={() => setShowSettings(true)}
-        onPowerUps={() => setShowPowerUps(true)}
         onProfile={() => setShowProfile(true)}
         hideTabs={showStats}
       >
@@ -297,7 +293,7 @@ export default function Home({
               onChange={update}
               taste={auth.taste}
               isLoading={isLoading}
-              initialSource={quickSource}
+              initialSource={null}
               onStart={startGame}
               onOpenProfile={() => setShowProfile(true)}
             />
@@ -306,7 +302,6 @@ export default function Home({
       </MainMenu>
 
       <RulesModal isOpen={showRules} onClose={() => setShowRules(false)} />
-      <PowerUpsModal isOpen={showPowerUps} onClose={() => setShowPowerUps(false)} />
       <SettingsSheet
         open={showSettings}
         onClose={() => setShowSettings(false)}

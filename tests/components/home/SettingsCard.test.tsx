@@ -116,6 +116,16 @@ describe('SettingsCard', () => {
     expect(onChange).toHaveBeenLastCalledWith({ powerUps: true });
   });
 
+  it('abre os detalhes de power-ups em um popup separado do controle de ativacao', async () => {
+    const { user } = setup();
+    expect(screen.getAllByRole('button', { name: pt.powerUpsTitle })).toHaveLength(1);
+    expect(screen.getByRole('switch', { name: pt.powerUps })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: pt.powerUpsTitle }));
+    const dialog = screen.getByRole('dialog', { name: pt.powerUpsTitle });
+    expect(within(dialog).getByText(pt.powerUpsRule)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: pt.commonClose }));
+    expect(screen.queryByRole('dialog', { name: pt.powerUpsTitle })).toBeNull();
+  });
   it('resumo com fonte abre os detalhes', async () => {
     const { onDetails, user } = setup({}, { summary: 'Classico · Queen', hasSource: true });
     expect(screen.getByText('Classico · Queen')).toBeInTheDocument();

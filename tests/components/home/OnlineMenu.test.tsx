@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import OnlineMenu from '../../../src/components/home/OnlineMenu';
 import type { StoredPrefs } from '../../../src/components/home/prefs';
@@ -255,11 +255,14 @@ describe('OnlineMenu', () => {
     });
 
     it('aba oculta nao recarrega as salas no intervalo', async () => {
+      vi.useFakeTimers();
       setup({ prefs: { onlineTab: 'casual' } });
-      expect(await screen.findByText(pt.openRoomsEmpty)).toBeInTheDocument();
+      expect(listOpenRooms).toHaveBeenCalledTimes(1);
       const calls = listOpenRooms.mock.calls.length;
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
-      await new Promise((resolve) => setTimeout(resolve, 1100));
+      await act(async () => {
+        vi.advanceTimersByTime(1100);
+      });
       expect(listOpenRooms.mock.calls.length).toBe(calls);
       Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' });
     });

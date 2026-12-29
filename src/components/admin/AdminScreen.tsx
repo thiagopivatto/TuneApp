@@ -42,14 +42,14 @@ export default function AdminScreen({ onClose }: Props) {
   }, []);
 
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col gap-3 overflow-y-auto p-4 text-ink">
-      <div className="flex items-center justify-between">
+    <div className="bento-screen mx-auto flex h-full min-h-0 w-full max-w-3xl flex-col gap-3 overflow-y-auto p-4 text-ink">
+      <div className="bento-topbar flex items-center justify-between px-4 py-2">
         <h1 className="font-display text-2xl font-bold text-white text-outline">{t('adminTitle')}</h1>
         <Button variant="light" size="sm" onClick={onClose}>
           {t('adminBack')}
         </Button>
       </div>
-      <section className="rounded-2xl border-[3px] border-ink bg-white p-3">
+      <section className="bento-card rounded-3xl border border-white/15 bg-white p-3">
         <h2 className="font-display text-lg font-bold">{t('adminPlayers')}</h2>
         {players.length === 0 ? (
           <p className="text-sm font-semibold">{t('adminEmpty')}</p>
@@ -64,7 +64,7 @@ export default function AdminScreen({ onClose }: Props) {
                   aria-label={t('adminRename')}
                   value={names[player.id] ?? ''}
                   onChange={(event) => setNames((current) => ({ ...current, [player.id]: event.target.value }))}
-                  className="h-9 w-32 rounded-xl border-[3px] border-ink px-2 text-sm font-bold"
+                  className="h-9 w-32 rounded-xl border-2 border-ink px-2 text-sm font-bold"
                 />
                 <Button
                   variant="blue"
@@ -85,7 +85,7 @@ export default function AdminScreen({ onClose }: Props) {
           </ul>
         )}
       </section>
-      <section className="rounded-2xl border-[3px] border-ink bg-white p-3">
+      <section className="bento-card rounded-3xl border border-white/15 bg-white p-3">
         <h2 className="font-display text-lg font-bold">{t('adminRooms')}</h2>
         {rooms.length === 0 ? (
           <p className="text-sm font-semibold">{t('adminEmpty')}</p>
@@ -99,7 +99,7 @@ export default function AdminScreen({ onClose }: Props) {
           </ul>
         )}
       </section>
-      <section className="rounded-2xl border-[3px] border-ink bg-white p-3">
+      <section className="bento-card rounded-3xl border border-white/15 bg-white p-3">
         <h2 className="font-display text-lg font-bold">{t('adminNotices')}</h2>
         {notices.length === 0 ? (
           <p className="text-sm font-semibold">{t('adminEmpty')}</p>

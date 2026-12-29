@@ -35,6 +35,9 @@ import RevealCard from '../game/RevealCard';
 import TimerBar from '../game/TimerBar';
 import LoadingSpinner from '../LoadingSpinner';
 import Chip from '../ui/Chip';
+import Mark from '../brand/Mark';
+import QuickMuteButton from '../ui/QuickMuteButton';
+import NetworkPill from './NetworkPill';
 import OnlineScoreboard from './OnlineScoreboard';
 import type { TranslationKey } from '../../i18n/translations';
 
@@ -69,6 +72,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
   const game = useOnlineMatch(matchId, onFinish);
   const {
     phase,
+    networkStatus,
     countdown,
     match,
     players,
@@ -147,9 +151,12 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
 
   if (phase === 'loading' || !currentRound || !match) {
     return (
-      <div className="h-full flex flex-col items-center justify-center gap-3 font-sans">
-        <LoadingSpinner size="large" />
-        <p className="font-display text-lg font-semibold text-white text-outline">{t('loading')}</p>
+      <div className="bento-screen h-full flex flex-col items-center justify-center gap-3 px-6 font-sans">
+        <div className="bento-panel flex flex-col items-center gap-3 px-10 py-8">
+          <Mark light />
+          <LoadingSpinner size="large" />
+          <p className="font-display text-lg font-semibold text-white text-outline">{t('loading')}</p>
+        </div>
       </div>
     );
   }
@@ -158,7 +165,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
   const running = audioStatus === 'running';
   const ratio = limitMs > 0 ? timeLeftMs / limitMs : 0;
   const lite = isLiteDevice();
-  const blurPx = lite || revealed ? 0 : phase === 'question' ? Math.round(24 - 12 * (1 - ratio)) : 26;
+  const blurPx = lite || revealed ? 0 : phase === 'question' ? Math.round(4 + 8 * ratio) : 10;
   const danger = phase === 'question' && running && timeLeftMs <= 3000;
   const playlistName = t(`playlist_${match.playlist}` as TranslationKey);
 
@@ -230,7 +237,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
       : [];
 
   return (
-    <div className="h-full relative overflow-hidden font-sans">
+    <div className="bento-screen h-full relative overflow-hidden font-sans">
       <Confetti burstKey={confettiKey} amount={80} />
 
       {danger && !reduceMotion && (
@@ -242,12 +249,15 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
         className="relative z-10 mx-auto flex h-full w-full max-w-[72rem] flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] sm:gap-2 sm:px-4 sm:py-2"
       >
         {/* Cabecalho enxuto */}
-        <div className="shrink-0 flex items-center justify-between gap-2">
+        <div className="bento-hud shrink-0 flex items-center justify-between gap-2 px-2 py-1.5">
           <div className="flex items-center gap-2 min-w-0">
             <QuitButton onClick={() => setShowQuit(true)} />
+            <Mark size="sm" light />
             <HudPill>{t('gameRoundShort', { n: roundIndex + 1, total: rounds.length })}</HudPill>
           </div>
           <div className="flex items-center gap-2 min-w-0">
+            <QuickMuteButton />
+            <NetworkPill status={networkStatus} />
             <Chip tone="grape" className="max-sm:hidden truncate">
               {playlistName}
             </Chip>
@@ -270,7 +280,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
           />
           </div>
 
-        <div className="shrink-0">
+        <div className="bento-hud shrink-0 px-2 py-1.5">
           <TimerBar
             getElapsed={getElapsed}
             limitMs={limitMs}
@@ -282,7 +292,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
 
         {/* Area principal sem rolagem */}
         <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row lg:gap-6">
-          <div className="relative min-h-[6.5rem] flex-1 lg:min-h-0 lg:flex-[1.1]">
+          <div className="bento-panel relative min-h-[6.5rem] flex-1 overflow-hidden lg:min-h-0 lg:flex-[1.1]">
             <CoverArt
               src={currentRound.coverUrl}
               blurPx={blurPx}
@@ -302,7 +312,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
             />
           </div>
 
-          <div className="shrink-0 lg:flex-1 lg:min-h-0 flex flex-col justify-center gap-2">
+          <div className="bento-panel shrink-0 lg:flex-1 lg:min-h-0 flex flex-col justify-center gap-2 p-2 sm:p-3">
             <div className="flex min-h-[6rem] flex-col justify-center">
               {revealed && revealQuestion && reveal ? (
                 <RevealCard

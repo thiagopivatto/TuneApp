@@ -91,7 +91,7 @@ export default function HistoryScreen({
   }
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="bento-screen h-full flex flex-col">
       <div className="shrink-0 w-full max-w-[64rem] mx-auto">
         {!embedded && <ScreenHeader title={t('histTitle')} onBack={onBack} backLabel={t('back')} />}
         <div role="group" aria-label={t('histFiltersLabel')} className="px-3 sm:px-5 pb-2 flex flex-wrap gap-2">

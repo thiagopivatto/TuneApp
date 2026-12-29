@@ -49,25 +49,32 @@ export default function Background() {
 
   const pulse = { transform: 'scale(calc(1 + var(--bass, 0) * 0.35))', transition: 'transform 80ms linear' };
 
+  const isArcade = themeId === 'arcade';
+
   return (
-    <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-gradient-to-b from-grape-500 via-grape-600 to-grape-800">
-      {/* Padrao de bolinhas bem sutil, no estilo de jogos de festa */}
+    <div
+      aria-hidden="true"
+      className={`absolute inset-0 overflow-hidden ${
+        isArcade ? 'bento-backdrop' : 'bg-gradient-to-b from-grape-500 via-grape-600 to-grape-800'
+      }`}
+    >
+      {/* Padrao de bolinhas bem sutil */}
       <div
         className="absolute inset-0"
         style={{
-          opacity: 'var(--dots-o, 0.12)',
+          opacity: isArcade ? 0.05 : 'var(--dots-o, 0.12)',
           backgroundImage: 'radial-gradient(rgb(var(--dots, 255 255 255)) 2px, transparent 2px)',
           backgroundSize: '28px 28px',
         }}
       />
-      <div className="absolute -top-[10%] -left-[8%] w-[45vmax] h-[45vmax]" style={{ ...pulse, opacity: 'var(--orb-o, 1)' }}>
-        <div className="orb w-full h-full bg-candy-pink opacity-30" />
+      <div className="absolute -top-[10%] -left-[8%] w-[45vmax] h-[45vmax]" style={{ ...pulse, opacity: isArcade ? 0.35 : 'var(--orb-o, 1)' }}>
+        <div className="orb orb-motion w-full h-full bg-candy-pink opacity-30" />
       </div>
-      <div className="absolute -bottom-[15%] -right-[10%] w-[50vmax] h-[50vmax]" style={{ ...pulse, opacity: 'var(--orb-o, 1)' }}>
-        <div className="orb w-full h-full bg-candy-blue opacity-30" style={{ animationDelay: '-6s' }} />
+      <div className="absolute -bottom-[15%] -right-[10%] w-[50vmax] h-[50vmax]" style={{ ...pulse, opacity: isArcade ? 0.35 : 'var(--orb-o, 1)' }}>
+        <div className="orb orb-motion w-full h-full bg-candy-blue opacity-30" style={{ animationDelay: '-6s' }} />
       </div>
-      <div className="absolute top-[35%] left-[40%] w-[28vmax] h-[28vmax]" style={{ ...pulse, opacity: 'var(--orb-o, 1)' }}>
-        <div className="orb w-full h-full bg-candy-yellow opacity-20" style={{ animationDelay: '-11s' }} />
+      <div className="absolute top-[35%] left-[40%] w-[28vmax] h-[28vmax]" style={{ ...pulse, opacity: isArcade ? 0.25 : 'var(--orb-o, 1)' }}>
+        <div className="orb orb-motion w-full h-full bg-candy-yellow opacity-20" style={{ animationDelay: '-11s' }} />
       </div>
       <ThemeDecor themeId={themeId} animated={animated} />
     </div>

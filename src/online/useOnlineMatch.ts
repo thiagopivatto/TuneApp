@@ -27,8 +27,15 @@ import { useAuth } from '../context/AuthContext';
 
 export type OnlinePhase = 'loading' | 'countdown' | 'question' | 'reveal' | 'finished';
 
+interface PendingAnswer { roundIndex: number; answer: string; clientElapsedMs: number; sending: boolean; }
+
 export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary) => void) {
   const auth = useAuth();
+  const [networkStatus, setNetworkStatus] = useState<'connecting' | 'online' | 'reconnecting' | 'offline'>(() =>
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'connecting'
+  );
+  const pendingAnswerRef = useRef<PendingAnswer | null>(null);
+  const retryPendingRef = useRef<() => void>(() => undefined);
 
   const [phase, setPhase] = useState<OnlinePhase>('loading');
   const [countdown, setCountdown] = useState(3);
@@ -112,7 +119,14 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
         const nextIdx = Number((payload as { nextRound?: number })?.nextRound ?? 0);
         moveToRoundRef.current(nextIdx);
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          setNetworkStatus('online');
+          retryPendingRef.current();
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          setNetworkStatus(typeof navigator !== 'undefined' && navigator.onLine ? 'reconnecting' : 'offline');
+        }
+      });
 
     channelRef.current = channel;
     return () => {
@@ -123,6 +137,20 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [matchId]);
+
+  useEffect(() => {
+    const onOffline = () => setNetworkStatus('offline');
+    const onOnline = () => {
+      setNetworkStatus('reconnecting');
+      retryPendingRef.current();
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, []);
 
   /* -------------------------- Contagem inicial ---------------------------- */
   useEffect(() => {
@@ -259,6 +287,7 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
     setReveal(null);
     setAudioStatus('loading');
     setBuffering(false);
+    pendingAnswerRef.current = null;
 
     tracksToWarm(rounds.slice(roundIndex + 1, roundIndex + 3).map((r) => r.previewUrl)).forEach((url) =>
       audioEngine.preload(url)
@@ -353,6 +382,39 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
     await triggerReveal(idx);
   };
 
+  const retryPendingAnswer = useCallback(async () => {
+    const pending = pendingAnswerRef.current;
+    if (!pending || pending.sending || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    pending.sending = true;
+    try {
+      let response: Awaited<ReturnType<typeof submitOnlineRoundAnswer>> | null = null;
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        try {
+          response = await submitOnlineRoundAnswer({
+            matchId,
+            roundIndex: pending.roundIndex,
+            actorKey: auth.actorKey,
+            answer: pending.answer,
+            clientElapsedMs: pending.clientElapsedMs,
+          });
+          break;
+        } catch (error) {
+          if (attempt === 2) throw error;
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 250 * (attempt + 1)));
+        }
+      }
+      if (!response) return;
+      if (pendingAnswerRef.current === pending) pendingAnswerRef.current = null;
+      setNetworkStatus('online');
+      if (response.allAnswered) await triggerReveal(pending.roundIndex);
+    } catch {
+      setNetworkStatus(typeof navigator !== 'undefined' && navigator.onLine ? 'reconnecting' : 'offline');
+    } finally {
+      pending.sending = false;
+    }
+  }, [matchId, auth.actorKey, triggerReveal]);
+  retryPendingRef.current = () => void retryPendingAnswer();
+
   const selectOption = useCallback(
     async (option: string) => {
       if (phase !== 'question' || !currentRound || myPickRef.current !== null || myPick !== null) return;
@@ -370,22 +432,10 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
         payload: { actorKey: auth.actorKey },
       });
 
-      try {
-        const res = await submitOnlineRoundAnswer({
-          matchId,
-          roundIndex,
-          actorKey: auth.actorKey,
-          answer: option,
-          clientElapsedMs: snapMs,
-        });
-        if (res.allAnswered) {
-          await triggerReveal(roundIndex);
-        }
-      } catch {
-        // Falha pontual de rede.
-      }
+      pendingAnswerRef.current = { roundIndex, answer: option, clientElapsedMs: snapMs, sending: false };
+      void retryPendingAnswer();
     },
-    [phase, currentRound, myPick, auth.actorKey, matchId, roundIndex, triggerReveal]
+    [phase, currentRound, myPick, auth.actorKey, matchId, roundIndex, retryPendingAnswer]
   );
 
   /* ---------------------- Avanco de Rodada e Finalizacao ------------------ */
@@ -520,6 +570,7 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
 
   return {
     phase,
+    networkStatus,
     countdown,
     match,
     players,

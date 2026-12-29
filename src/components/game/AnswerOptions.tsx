@@ -64,7 +64,7 @@ export default function AnswerOptions({
 
   return (
     <div
-      className={`grid grid-cols-2 auto-rows-fr gap-2 max-[320px]:grid-cols-1 ${
+      className={`bento-action-deck grid grid-cols-2 auto-rows-fr gap-2 p-2 sm:p-3 lg:rounded-2xl max-[320px]:grid-cols-1 ${
         options.length > 4 ? 'sm:h-[clamp(10rem,33vh,17rem)]' : 'sm:h-[clamp(7.5rem,23vh,13rem)]'
       }`}
       role="group"
@@ -109,7 +109,7 @@ export default function AnswerOptions({
               scale: isCorrect && !reduceMotion ? [1, 1.05, 1] : 1,
             }}
             transition={{ delay: reduceMotion || revealed ? 0 : index * 0.05, duration: revealed ? 0.5 : 0.25 }}
-            className={`relative min-h-[44px] ${options.length > 4 ? 'max-sm:min-h-[3.5rem]' : 'max-sm:min-h-[4.5rem]'} ${lastOdd ? 'col-span-2 max-[320px]:col-span-1' : ''} max-sm:py-2 min-w-0 flex items-center gap-2 px-3 text-left rounded-2xl border-[3px] border-ink shadow-pop-sm
+            className={`relative min-h-[44px] ${options.length > 4 ? 'max-sm:min-h-[3.5rem]' : 'max-sm:min-h-[4.5rem]'} ${lastOdd ? 'col-span-2 max-[320px]:col-span-1' : ''} max-sm:py-2 min-w-0 flex items-center gap-2 px-3 text-left bento-interactive rounded-2xl border border-ink shadow-pop-sm
               font-display font-semibold leading-tight select-none
               focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/80
               enabled:hover:brightness-105

@@ -7,6 +7,7 @@ import LanguageSelector from '../LanguageSelector';
 import Mark from '../brand/Mark';
 import { Drawer } from '../ui';
 import { playUiClick } from '../../utils/uiSound';
+import QuickMuteButton from '../ui/QuickMuteButton';
 export type HomeTab = 'solo' | 'online';
 
 interface Props {
@@ -16,17 +17,16 @@ interface Props {
   onOnline: () => void;
   onStats: () => void;
   onSettings?: () => void;
-  onPowerUps?: () => void;
   onProfile: () => void;
   /** Coluna da aba ativa: tipos ou sala. */
   children: ReactNode;
   /** Ajustes da partida, ao lado. Sem isso a coluna some. */
   settings?: ReactNode;
-  /** Estatísticas ocupam o cartão sem as abas de jogar. */
+  /** EstatÃ­sticas ocupam o cartÃ£o sem as abas de jogar. */
   hideTabs?: boolean;
 }
 
-/** Nome, ícone e nível à direita. O ícone abre o perfil ou o login; o lápis só existe para o visitante. */
+/** Nome, Ã­cone e nÃ­vel Ã  direita. O Ã­cone abre o perfil ou o login; o lÃ¡pis sÃ³ existe para o visitante. */
 function PlayerStrip({ level, onProfile }: { level: number; onProfile: () => void }) {
   const { t } = useLanguage();
   const auth = useAuth();
@@ -58,7 +58,7 @@ function PlayerStrip({ level, onProfile }: { level: number; onProfile: () => voi
         onClick={() => (auth.isGuest ? auth.openAuthModal('signup') : onProfile())}
         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-white bg-grape-500 text-xl text-white focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/70"
       >
-        <span aria-hidden="true">👤</span>
+        <span aria-hidden="true">{String.fromCodePoint(0x1f464)}</span>
       </button>
       <div className="flex min-w-0 flex-col justify-center leading-none">
         {auth.isGuest && editing ? (
@@ -74,9 +74,9 @@ function PlayerStrip({ level, onProfile }: { level: number; onProfile: () => voi
             className="h-6 w-28 rounded-md border-0 bg-white/15 px-0.5 font-display text-sm font-bold text-white focus:outline-none focus:ring-2 focus:ring-white/60"
           />
         ) : (
-          <span className="max-w-[9rem] truncate font-display text-sm font-bold text-white">{auth.displayName}</span>
+          <span className="max-w-[9rem] max-sm:max-w-[4.25rem] truncate font-display text-sm max-sm:text-xs font-bold text-white">{auth.displayName}</span>
         )}
-        <span className="text-[11px] font-bold tracking-wide text-candy-yellow">{t('homeLevelShort', { n: level })}</span>
+        <span className="text-[11px] max-sm:text-[10px] font-bold tracking-wide text-candy-yellow">{t('homeLevelShort', { n: level })}</span>
       </div>
       {auth.isGuest && (
         <button
@@ -84,9 +84,9 @@ function PlayerStrip({ level, onProfile }: { level: number; onProfile: () => voi
           aria-label={t('homePencil')}
           aria-expanded={editing}
           onClick={() => setEditing((open) => !open)}
-          className="flex h-8 w-8 items-center justify-center rounded-full text-base focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/70"
+          className="flex h-8 w-8 items-center justify-center rounded-full text-base focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/70 max-sm:hidden"
         >
-          ✏️
+          <span aria-hidden="true">{String.fromCodePoint(0x270f, 0xfe0f)}</span>
         </button>
       )}
 
@@ -128,7 +128,6 @@ export default function MainMenu({
   onOnline,
   onStats,
   onSettings,
-  onPowerUps,
   onProfile,
   children,
   settings,
@@ -150,12 +149,12 @@ export default function MainMenu({
     }`;
 
   return (
-    <div className="h-full min-h-0 overflow-hidden">
+    <div className="bento-home h-full min-h-0 overflow-hidden">
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[90rem] flex-col gap-2 px-2 py-2 sm:px-3">
         <motion.header
           initial={reduceMotion ? false : { opacity: 0, y: -12 }}
           animate={{ opacity: 1, y: 0 }}
-          className="flex shrink-0 items-center justify-between gap-2 rounded-3xl border-[3px] border-ink bg-grape-900/40 px-2.5 py-1 sm:flex-wrap sm:gap-x-3 sm:py-1.5"
+          className="bento-topbar flex shrink-0 items-center justify-between gap-2 rounded-3xl border-[3px] border-ink bg-grape-900/40 px-2.5 py-1 sm:flex-wrap sm:gap-x-3 sm:py-1.5"
         >
           <div className="flex min-w-0 items-center gap-2">
             {/* No celular o topo vira uma barra fina e o resto mora no menu lateral. */}
@@ -170,11 +169,11 @@ export default function MainMenu({
               }}
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-2 border-white/40 bg-white/15 text-xl leading-none text-white hover:bg-white/25 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-white/70 sm:hidden"
             >
-              <span aria-hidden="true">☰</span>
+              <span aria-hidden="true">{String.fromCodePoint(0x2630)}</span>
             </button>
             <Mark size="sm" light />
             <div className="min-w-0">
-              <h1 className="font-display text-[clamp(1rem,2.2vh,1.35rem)] font-bold leading-none text-white text-outline">
+              <h1 className="font-display text-sm sm:text-[clamp(1rem,2.2vh,1.35rem)] max-sm:whitespace-nowrap font-bold leading-none text-white text-outline">
                 {t('title')}
               </h1>
               <p className="mt-0.5 text-balance text-[clamp(0.65rem,1.3vh,0.75rem)] font-semibold leading-snug text-white/80 max-sm:hidden">
@@ -182,11 +181,14 @@ export default function MainMenu({
               </p>
             </div>
           </div>
-          <div className="flex w-full flex-wrap items-center justify-end gap-1.5 max-sm:hidden sm:w-auto">
-            <LanguageSelector />
-            {onPowerUps && <IconButton label={t('powerUps')} icon="✨" onClick={onPowerUps} />}
-            {onSettings && <IconButton label={t('settingsTitle')} icon="⚙️" onClick={onSettings} />}
-            <IconButton label={t('homeStats')} icon="📊" onClick={onStats} />
+          <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <div className="flex items-center gap-1.5 max-sm:hidden">
+              <span className="bento-coin-pill" aria-label="Coins: 0"><span aria-hidden="true">&#x1F7E1;</span><span>0</span></span>
+              <LanguageSelector />
+              {onSettings && <IconButton label={t('settingsTitle')} icon={String.fromCodePoint(0x2699, 0xfe0f)} onClick={onSettings} />}
+              <IconButton label={t('homeStats')} icon={String.fromCodePoint(0x1f4ca)} onClick={onStats} />
+            </div>
+            <QuickMuteButton />
             <PlayerStrip level={level} onProfile={onProfile} />
           </div>
         </motion.header>
@@ -199,14 +201,9 @@ export default function MainMenu({
             <button type="button" className={DRAWER_ITEM} onClick={() => { closeMenu(); onStats(); }}>
               <span aria-hidden="true">📊</span> {t('homeStats')}
             </button>
-            {onPowerUps && (
-              <button type="button" className={DRAWER_ITEM} onClick={() => { closeMenu(); onPowerUps(); }}>
-                <span aria-hidden="true">✨</span> {t('powerUps')}
-              </button>
-            )}
             {onSettings && (
               <button type="button" className={DRAWER_ITEM} onClick={() => { closeMenu(); onSettings(); }}>
-                <span aria-hidden="true">⚙️</span> {t('settingsTitle')}
+                <span aria-hidden="true">{String.fromCodePoint(0x2699, 0xfe0f)}</span> {t('settingsTitle')}
               </button>
             )}
             <div className="flex items-center justify-between gap-2 rounded-2xl border-[3px] border-ink bg-white px-3 py-2">
@@ -219,7 +216,7 @@ export default function MainMenu({
         </Drawer>
 
         <div className={`grid min-h-0 flex-1 grid-cols-1 items-start gap-2 overflow-y-auto ${settings ? 'xl:grid-cols-2 xl:items-stretch xl:[@media(min-height:640px)]:overflow-hidden' : ''}`}>
-          <section className="flex min-w-0 flex-col gap-2 rounded-3xl border-[3px] border-ink bg-white/10 p-2 xl:min-h-0 xl:[@media(min-height:640px)]:h-full">
+          <section className="bento-panel flex min-w-0 flex-col gap-2 rounded-3xl border-[3px] border-ink bg-white/10 p-2 xl:min-h-0 xl:[@media(min-height:640px)]:h-full">
             {!hideTabs && (
             <div className="grid shrink-0 grid-cols-2 gap-2">
               {TABS.map((item) => (
@@ -242,7 +239,7 @@ export default function MainMenu({
           </section>
 
           {settings && (
-            <aside className="flex min-w-0 flex-col rounded-3xl border-[3px] border-ink bg-white p-3 text-ink shadow-pop-sm xl:min-h-0 xl:overflow-y-auto xl:[@media(min-height:640px)]:h-full">
+            <aside className="bento-card flex min-w-0 flex-col rounded-3xl border-[3px] border-ink bg-white p-3 text-ink shadow-pop-sm xl:min-h-0 xl:overflow-y-auto xl:[@media(min-height:640px)]:h-full">
               <h2 className="mb-2 shrink-0 font-display text-[clamp(0.95rem,2vh,1.125rem)] font-bold">{t('stepSettings')}</h2>
               <div className="flex min-h-0 flex-1 flex-col">{settings}</div>
             </aside>

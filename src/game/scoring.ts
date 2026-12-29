@@ -1,18 +1,12 @@
 import { Difficulty, GameMode } from '../types/game';
-import { SNIPPET_STAGES } from './rules';
 
 /**
  * Sequencia de acertos em que a reacao "imparavel" aparece. A sequencia e so estatistica
- * (conquistas e efeitos): NAO multiplica pontos, para ninguem abrir uma vantagem impossivel de alcancar.
+ * (conquistas e efeitos): NAO multiplica pontos.
  */
 export const MAX_COMBO_STREAK = 6;
-export const PERFECT_BONUS = 500;
-
-const DIFFICULTY_FACTOR: Record<Difficulty, number> = {
-  easy: 0.8,
-  medium: 1,
-  hard: 1.4,
-};
+/** Removido para manter a escala exata de 100 pontos por pergunta (10/10 em 0.00s = 1000). */
+export const PERFECT_BONUS = 0;
 
 export interface ScoreInput {
   timeLeftMs: number;
@@ -30,24 +24,20 @@ export interface ScoreResult {
   multiplier: number;
 }
 
-/** Pontos = velocidade da resposta x dificuldade x fator do modo (x power-ups). Errar nao pontua. */
+/**
+ * Pontos proporcionais ao tempo restante (escala linear de 0 a 100 por pergunta):
+ * em uma rodada de 10s, 0.00s = 100 pts (10 perguntas = 1000 pts),
+ * 1.00s = 90 pts (900 pts), 2.00s = 80 pts (800 pts), e assim por diante.
+ */
 export function scoreAnswer(input: ScoreInput): ScoreResult {
   const limit = input.timeLimitMs > 0 ? input.timeLimitMs : 1;
   const ratio = Math.max(0, Math.min(1, input.timeLeftMs / limit));
-  const speedPoints = 100 + 200 * Math.pow(ratio, 1.6);
-
-  let modeFactor = 1;
-  if (input.mode === 'complete') modeFactor = 1.5;
-  if (input.mode === 'snippets') {
-    modeFactor = SNIPPET_STAGES[Math.min(input.stageIndex, SNIPPET_STAGES.length - 1)].factor;
-  }
+  const basePoints = 100 * ratio;
 
   const attemptsFactor = Math.max(0.25, 1 - 0.25 * input.attemptsUsed);
   const doubleFactor = input.doubled ? 2 : 1;
 
-  const points = Math.round(
-    speedPoints * modeFactor * DIFFICULTY_FACTOR[input.difficulty] * attemptsFactor * doubleFactor
-  );
+  const points = Math.round(basePoints * attemptsFactor * doubleFactor);
 
   return { points, multiplier: 1 };
 }

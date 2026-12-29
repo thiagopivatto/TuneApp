@@ -136,10 +136,9 @@ describe('MainMenu', () => {
     expect(onProfile).toHaveBeenCalledTimes(1);
   });
 
-  it('o atalho de power-ups no topo chama o callback', async () => {
-    const { user, onPowerUps } = setup();
-    await user.click(screen.getByRole('button', { name: pt.powerUps }));
-    expect(onPowerUps).toHaveBeenCalledTimes(1);
+  it('nao expoe atalho de power-ups no header', () => {
+    setup();
+    expect(screen.queryByRole('button', { name: pt.powerUps })).toBeNull();
   });
 
   it('nao tem rodape: regras e textos legais ficam nos ajustes e o idioma no menu', () => {

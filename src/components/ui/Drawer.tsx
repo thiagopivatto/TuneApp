@@ -52,16 +52,16 @@ export default function Drawer({ open, onClose, title, closeLabel, children }: D
             exit={{ x: '-100%' }}
             transition={{ type: 'tween', duration: 0.2 }}
             onClick={(event) => event.stopPropagation()}
-            className="flex h-full w-[min(20rem,85vw)] flex-col gap-3 overflow-y-auto border-r-[3px] border-ink bg-paper p-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-ink shadow-pop-lg"
+            className="bento-drawer flex h-full w-[min(20rem,85vw)] flex-col gap-3 overflow-y-auto border-r border-white/15 bg-paper p-3 pt-[max(0.75rem,env(safe-area-inset-top))] text-white shadow-pop-lg"
           >
             <div className="flex shrink-0 items-center justify-between gap-2">
-              <h2 className="font-display text-xl font-bold">{title}</h2>
+              <h2 className="font-display text-xl font-bold text-white">{title}</h2>
               <button
                 ref={closeRef}
                 type="button"
                 onClick={onClose}
                 aria-label={closeLabel}
-                className="h-10 w-10 shrink-0 rounded-full border-[3px] border-ink bg-white font-display font-bold leading-none active:scale-95"
+                className="h-10 w-10 shrink-0 rounded-full border border-white/25 bg-white/10 text-white font-display font-bold leading-none hover:bg-white/20 active:scale-95"
               >
                 <span aria-hidden="true">✕</span>
               </button>

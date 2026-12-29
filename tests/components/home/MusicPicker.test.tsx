@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+﻿import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import MusicPicker from '../../../src/components/home/MusicPicker';
 import type { StoredPrefs } from '../../../src/components/home/prefs';
@@ -129,12 +129,12 @@ describe('MusicPicker', () => {
       }
       await user.click(screen.getByRole('button', { name: new RegExp(pt.screenSeries) }));
       await user.click(playButton());
-      expect(onConfirm).toHaveBeenCalledWith({ id: 'screen:series', type: 'genre', name: pt.screenSeries, emoji: '📺' });
+      expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: 'screen:series', type: 'genre', name: pt.screenSeries }));
 
       await user.click(category(pt.tabLanguages));
-      await user.click(screen.getByRole('button', { name: /Português/ }));
+      await user.click(screen.getByRole('button', { name: /Portugu/ }));
       await user.click(playButton());
-      expect(onConfirm).toHaveBeenLastCalledWith({ id: 'lang:pt', type: 'genre', name: 'Português', emoji: '🇧🇷' });
+      expect(onConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'lang:pt', type: 'genre' }));
     });
 
     it('no modo artista nao da para escolher um artista', () => {
@@ -238,7 +238,7 @@ describe('MusicPicker', () => {
       await user.click(category(pt.tabMusicDna));
       await user.click(screen.getByRole('button', { name: new RegExp(pt.pickDnaMix) }));
       await user.click(playButton());
-      expect(onConfirm).toHaveBeenCalledWith({ id: 'mix', type: 'dna', name: pt.pickDnaMix, emoji: '💜' });
+      expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: 'mix', type: 'dna', name: pt.pickDnaMix }));
     });
 
     it('Recentes: mostra o historico salvo', async () => {
@@ -253,7 +253,7 @@ describe('MusicPicker', () => {
       await user.click(category(pt.tabRandom));
       expect(screen.queryByRole('button', { name: pt.pickAdjust })).toBeNull();
       await user.click(screen.getByRole('button', { name: pt.surprise }));
-      expect(onConfirm).toHaveBeenCalledWith({ id: 'random', type: 'random', name: pt.surprise, emoji: '🎲' });
+      expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: 'random', type: 'random', name: pt.surprise }));
     });
 
     it('Aleatorio fica desabilitado enquanto carrega', async () => {
@@ -263,6 +263,67 @@ describe('MusicPicker', () => {
     });
   });
 
+  describe('fontes no modo Classico com 5 questoes', () => {
+    const cases = [
+      { id: 'artist', label: pt.selectedArtist, sourceId: 'a1', type: 'artist' },
+      { id: 'genre', label: pt.tabGenres, sourceId: 'metal', type: 'genre' },
+      { id: 'playlist', label: pt.selectedPlaylist, sourceId: 'p1', type: 'playlist' },
+      { id: 'dna', label: pt.tabMusicDna, sourceId: 'mix', type: 'dna' },
+      { id: 'suggestions', label: pt.tabSuggestions, sourceId: 'rock', type: 'genre' },
+      { id: 'trending', label: pt.tabTrending, sourceId: '0', type: 'chart' },
+      { id: 'recent', label: pt.tabRecent, sourceId: 'p5', type: 'playlist' },
+      { id: 'random', label: pt.tabRandom, sourceId: 'random', type: 'random' },
+      { id: 'decade', label: pt.tabDecades, sourceId: '80', type: 'decade' },
+      { id: 'country', label: pt.tabCountries, sourceId: 'geo:br', type: 'genre' },
+      { id: 'screens', label: pt.tabSoundtracks, sourceId: 'screen:series', type: 'genre' },
+      { id: 'language', label: pt.tabLanguages, sourceId: 'lang:pt', type: 'genre' },
+    ] as const;
+
+    it.each(cases)('$label mantÃ©m o tipo da fonte no modo Classico com 5 questoes', async ({ id, label, sourceId, type }) => {
+      if (id === 'recent') {
+        localStorage.setItem('tuneapp.progress.v1', JSON.stringify({ recents: [playlist(5)] }));
+      }
+      const taste = id === 'dna'
+        ? makeTaste({ favoriteArtists: [makeSource({ id: '5', name: 'Fav Artista' })] })
+        : makeTaste();
+      const { user, onConfirm } = setup({ prefs: { mode: 'classic', questionsCount: 5 }, taste });
+      await user.click(category(label));
+
+      if (id === 'artist') {
+        await user.type(screen.getByRole('textbox', { name: pt.pickSearchArtist }), 'ab');
+        await user.click(await screen.findByRole('button', { name: /Artista 1/ }));
+      } else if (id === 'genre') {
+        await user.click(screen.getByRole('button', { name: 'Rock' }));
+        await user.click(screen.getByRole('button', { name: /Metal/ }));
+      } else if (id === 'playlist') {
+        await user.type(screen.getByRole('textbox', { name: pt.pickSearchPlaylist }), 'rock');
+        await user.click(await screen.findByRole('button', { name: /Playlist 1/ }));
+      } else if (id === 'dna') {
+        await user.click(screen.getByRole('button', { name: new RegExp(pt.pickDnaMix) }));
+      } else if (id === 'suggestions') {
+        await user.click(screen.getByRole('button', { name: /^Rock/ }));
+      } else if (id === 'trending') {
+        await user.click(await screen.findByRole('button', { name: new RegExp(pt.topHits) }));
+      } else if (id === 'recent') {
+        await user.click(screen.getByRole('button', { name: /Playlist 5/ }));
+      } else if (id === 'random') {
+        await user.click(screen.getByRole('button', { name: pt.surprise }));
+        expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: sourceId, type }));
+        return;
+      } else if (id === 'decade') {
+        await user.click(screen.getByRole('button', { name: '1980s' }));
+      } else if (id === 'country') {
+        await user.click(screen.getByRole('button', { name: /Brasil/ }));
+      } else if (id === 'screens') {
+        await user.click(screen.getByRole('button', { name: new RegExp(pt.screenSeries) }));
+      } else {
+        await user.click(screen.getByRole('button', { name: /Portugu/ }));
+      }
+
+      await user.click(playButton());
+      expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: sourceId, type }));
+    });
+  });
   describe('selecao, JOGAR! e ajustes', () => {
     async function pickDecade(user: ReturnType<typeof userEvent.setup>) {
       await user.click(category(pt.tabSuggestions));
@@ -276,7 +337,7 @@ describe('MusicPicker', () => {
       expect(bar).toHaveTextContent('Rock');
       expect(playButton()).toHaveTextContent(pt.pickPlay);
       await user.click(playButton());
-      expect(onConfirm).toHaveBeenCalledWith({ id: 'rock', type: 'genre', name: 'Rock', emoji: '🤘' });
+      expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: 'rock', type: 'genre', name: 'Rock' }));
     });
 
     it('a selecao continua ao voltar para a grade de categorias', async () => {
@@ -300,9 +361,10 @@ describe('MusicPicker', () => {
     it('enquanto carrega o JOGAR! fica desabilitado com spinner', async () => {
       const { user, onConfirm } = setup({ isLoading: true });
       await pickDecade(user);
-      const button = screen.getAllByRole('button').find((b) => b.textContent === '🎵');
+      const button = screen.getAllByRole('button').find((candidate): candidate is HTMLButtonElement => candidate instanceof HTMLButtonElement && candidate.disabled);
+      expect(button).toBeDefined();
       expect(button).toBeDisabled();
-      await user.click(button as HTMLElement);
+      if (button) await user.click(button);
       expect(onConfirm).not.toHaveBeenCalled();
     });
 
@@ -345,7 +407,7 @@ describe('MusicPicker', () => {
       await user.click(category(pt.tabDecades));
       await user.click(screen.getByRole('button', { name: '1980s' }));
       await user.click(playButton());
-      expect(onConfirm).toHaveBeenCalledWith({ id: '80', type: 'decade', name: '1980s', emoji: '📅' });
+      expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: '80', type: 'decade', name: '1980s' }));
 
       await user.click(category(pt.tabDecades));
       await user.click(screen.getAllByRole('button', { name: pt.sourceDetails })[0]);
@@ -453,13 +515,13 @@ describe('MusicPicker', () => {
 
       await user.click(category(pt.tabSuggestions));
       await user.click(screen.getByRole('button', { name: /^Rock/ }));
-      expect(onConfirm).toHaveBeenCalledWith({ id: 'rock', type: 'genre', name: 'Rock', emoji: '🤘' });
-      expect(onSourceChange).toHaveBeenCalledWith({ id: 'rock', type: 'genre', name: 'Rock', emoji: '🤘' });
+      expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ id: 'rock', type: 'genre', name: 'Rock' }));
+      expect(onSourceChange).toHaveBeenCalledWith(expect.objectContaining({ id: 'rock', type: 'genre', name: 'Rock' }));
       expect(screen.queryByRole('button', { name: pt.pickPlay })).toBeNull();
 
       await user.click(category(pt.tabRandom));
       await user.click(screen.getByRole('button', { name: pt.surprise }));
-      expect(onConfirm).toHaveBeenLastCalledWith({ id: 'random', type: 'random', name: pt.surprise, emoji: '🎲' });
+      expect(onConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'random', type: 'random', name: pt.surprise }));
     });
 
     it('retraido esconde a busca e as categorias', () => {

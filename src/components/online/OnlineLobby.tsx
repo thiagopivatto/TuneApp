@@ -1,4 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import Mark from '../brand/Mark';
+import QuickMuteButton from '../ui/QuickMuteButton';
+import NetworkPill from './NetworkPill';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabase';
 import { GameMode, Source } from '../../types/game';
@@ -81,6 +84,20 @@ export default function OnlineLobby({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [networkStatus, setNetworkStatus] = useState<'connecting' | 'online' | 'reconnecting' | 'offline'>(() =>
+    typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'connecting',
+  );
+
+  useEffect(() => {
+    const onOnline = () => setNetworkStatus('reconnecting');
+    const onOffline = () => setNetworkStatus('offline');
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const seededRef = useRef(false);
@@ -187,7 +204,12 @@ export default function OnlineLobby({
       .on('broadcast', { event: 'source_picked' }, ({ payload }) => {
         setChosenSource(payload as Source);
       })
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') setNetworkStatus('online');
+        else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          setNetworkStatus(typeof navigator !== 'undefined' && navigator.onLine ? 'reconnecting' : 'offline');
+        }
+      });
 
     channelRef.current = channel;
     const pollId = setInterval(() => void reloadBundle(matchId), 2000);
@@ -319,7 +341,8 @@ export default function OnlineLobby({
   /* -------------------- Renderizacao 1: Buscando fila -------------------- */
   if (!matchId || !match) {
     return (
-      <div className="h-full min-h-0 flex flex-col items-center justify-center gap-5 px-4 py-4 text-center">
+      <div className="bento-screen h-full min-h-0 flex flex-col items-center justify-center gap-5 px-4 py-4 text-center">
+        <div className="bento-panel flex w-full max-w-md flex-col items-center gap-5 px-6 py-8">
         <div className="relative w-28 h-28 flex items-center justify-center">
           <span
             aria-hidden="true"
@@ -350,6 +373,7 @@ export default function OnlineLobby({
         <Button variant="red" size="lg" onClick={() => void handleCancel()} className="min-w-[14rem]">
           {t('cancelSearchBtn')}
         </Button>
+        </div>
       </div>
     );
   }
@@ -429,7 +453,7 @@ export default function OnlineLobby({
   if (picking && editPrefs) {
     return (
       <div className="flex h-full min-h-0 flex-col gap-2 px-3 py-3">
-        <div className="flex shrink-0 items-center justify-between gap-2">
+        <div className="bento-hud flex shrink-0 items-center justify-between gap-2 p-1.5 sm:p-2">
           <Button variant="ghost" size="sm" onClick={() => setPicking(false)}>
             ← {t('back')}
           </Button>
@@ -530,9 +554,14 @@ export default function OnlineLobby({
   };
 
   return (
-    <div className="mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col gap-2 px-3 py-2 sm:gap-3 sm:py-3">
+    <div className="bento-screen mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col gap-2 px-3 py-2 sm:gap-3 sm:py-3">
       {/* Topo: sair + fila + contagem */}
-      <div className="flex shrink-0 items-center justify-between gap-2">
+      <div className="bento-topbar flex shrink-0 items-center justify-between gap-2 p-1.5 sm:p-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <Mark size="sm" light />
+          <QuickMuteButton />
+          <NetworkPill status={networkStatus} />
+        </div>
         <Button variant="ghost" size="sm" onClick={() => void handleCancel()} className="min-h-[40px]">
           ← {t('leaveLobbyBtn')}
         </Button>
@@ -598,7 +627,7 @@ export default function OnlineLobby({
       {/* Corpo: jogadores + votacao/fonte (cada painel rola por dentro quando faltar altura) */}
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-2 sm:gap-3 lg:grid-cols-2 lg:grid-rows-1">
         <Card tone="paper" className="flex min-h-0 flex-col gap-1.5 !p-2.5">
-          <div className="flex shrink-0 items-center justify-between gap-2">
+          <div className="bento-hud flex shrink-0 items-center justify-between gap-2 p-1.5 sm:p-2">
             <h3 className="font-display text-base font-bold sm:text-lg">
               {t('playersInRoom')} ({players.length}/{match.maxPlayers})
             </h3>

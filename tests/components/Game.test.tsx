@@ -214,7 +214,7 @@ describe('Game - contagem regressiva e preparo', () => {
   it('mostra modo, descricao e numeros 3-2-1-GO com sons, sem dica', async () => {
     renderGame();
     expect(screen.queryByText('Tip: use keys 1-4 to answer and Q W E R for power-ups')).not.toBeInTheDocument();
-    const overlay = screen.getByText('Classic').closest('[class*="fixed"]') as HTMLElement;
+    const overlay = screen.getAllByText('Classic').find((element) => element.closest('[class*="fixed"]'))?.closest('[class*="fixed"]') as HTMLElement;
     expect(within(overlay).getByText('Classic')).toBeInTheDocument();
     expect(within(overlay).getByText('Guess the song title from 4 options.')).toBeInTheDocument();
     expect(within(overlay).getByText('3')).toBeInTheDocument();
@@ -384,10 +384,10 @@ describe('Game - tela da pergunta (classico)', () => {
     expect(mocks.sound.playWrongSound).not.toHaveBeenCalled();
     expect(mocks.sound.playComboSound).not.toHaveBeenCalled(); // combo 1 nao sobe de nivel
     expect(vibrateMock).toHaveBeenCalledWith(40);
-    // Reacao sobre a capa e faixa compacta com resultado e pontos (300 = pontuacao maxima sem combo).
+    // Reacao sobre a capa e faixa compacta com resultado e pontos (100 = pontuacao maxima por pergunta).
     expect(screen.getByText('Lightning fast! ⚡')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Correct!' })).toHaveTextContent('✓');
-    expect(shownPoints(300).length).toBeGreaterThan(0);
+    expect(shownPoints(100).length).toBeGreaterThan(0);
     expect(screen.getByTitle('Song 1 - Artist 1')).toHaveTextContent('Song 1');
     expect(screen.getByText('Artist 1')).toBeInTheDocument();
     expect(screen.getByText('Album 1')).toBeInTheDocument();
@@ -397,7 +397,7 @@ describe('Game - tela da pergunta (classico)', () => {
     // A capa fica nitida.
     expect(container.querySelector('img')!.style.filter).toBe('blur(0px)');
     // Placar no cabecalho.
-    expect(within(screen.getByText('Score').parentElement!).getByText('300')).toBeInTheDocument();
+    expect(within(screen.getByText('Score').parentElement!).getByText('100')).toBeInTheDocument();
     // Opcao correta marcada.
     expect(optionButton('Song 1')).toBeDisabled();
     expect(within(optionButton('Song 1')).getByText('✓')).toBeInTheDocument();
@@ -612,10 +612,10 @@ describe('Game - revelacao e troca automatica de musica', () => {
     const summary = onFinish.mock.calls[0][0];
     expect(summary.session).toBe(session);
     expect(summary.totalQuestions).toBe(1);
-    expect(summary.players[0].score).toBe(300);
+    expect(summary.players[0].score).toBe(100);
     expect(summary.players[0].correct).toBe(1);
     expect(summary.history).toHaveLength(1);
-    expect(summary.history[0].answers[0]).toMatchObject({ playerId: 0, answer: 'Song 1', correct: true, points: 300 });
+    expect(summary.history[0].answers[0]).toMatchObject({ playerId: 0, answer: 'Song 1', correct: true, points: 100 });
     expect(summary.details.t1).toEqual({ year: 1999, albumTitle: 'Det t1', albumCover: 'https://cdn.test/det.jpg' });
     expect(summary.winnerId).toBeNull();
     // Mais renders depois do fim nao chamam onFinish de novo.
@@ -644,8 +644,8 @@ describe('Game - revelacao e troca automatica de musica', () => {
     const summary = onFinish.mock.calls[0][0];
     expect(summary.history.map((h) => h.answers[0].correct)).toEqual([true, false, true]);
     expect(summary.players[0]).toMatchObject({ correct: 2, wrong: 1, answered: 3, bestCombo: 1 });
-    // 300 (q1) + 0 + 300 (combo reiniciado) = 600; sem bonus perfeito.
-    expect(summary.players[0].score).toBe(600);
+    // 100 (q1) + 0 + 100 (combo reiniciado) = 200; sem bonus perfeito.
+    expect(summary.players[0].score).toBe(200);
     expect(summary.perfect).toBe(false);
   });
 
@@ -678,12 +678,12 @@ describe('Game - combos e efeitos', () => {
 
     const summary = onFinish.mock.calls[0][0];
     // Sem boost por sequencia: cada acerto instantaneo vale o mesmo.
-    expect(summary.history.map((h) => h.answers[0].points)).toEqual([300, 300, 300, 300, 300, 300]);
+    expect(summary.history.map((h) => h.answers[0].points)).toEqual([100, 100, 100, 100, 100, 100]);
     expect(summary.history.every((h) => h.answers[0].multiplier === 1)).toBe(true);
     expect(summary.players[0].bestCombo).toBe(6);
     expect(summary.perfect).toBe(true);
-    expect(summary.perfectBonus).toBe(500);
-    expect(summary.players[0].score).toBe(1800 + 500);
+    expect(summary.perfectBonus).toBe(0);
+    expect(summary.players[0].score).toBe(600);
   });
 
   it('a faixa de revelacao mostra a sequencia, sem multiplicador', async () => {
@@ -740,7 +740,7 @@ describe('Game - combos e efeitos', () => {
     await startRound();
     press('1');
     await advance(1000);
-    expect(within(screen.getByText('Score').parentElement!).getByText('300')).toBeInTheDocument();
+    expect(within(screen.getByText('Score').parentElement!).getByText('100')).toBeInTheDocument();
   });
 
   it('tensao: batimento nos ultimos 3 segundos e vinheta de perigo', async () => {
@@ -1021,7 +1021,7 @@ describe('Game - artista e complete', () => {
     expect(screen.queryByText(/^Wrong/)).not.toBeInTheDocument(); // sem opcoes
     fireEvent.change(screen.getByLabelText('Type the title...'), { target: { value: 'song 1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    expect(shownPoints(450).length).toBeGreaterThan(0);
+    expect(shownPoints(100).length).toBeGreaterThan(0);
     expect(nextIn()).toBeInTheDocument();
   });
 
@@ -1043,7 +1043,7 @@ describe('Game - artista e complete', () => {
 
     fireEvent.change(input, { target: { value: 'Song 1' } });
     fireEvent.click(screen.getByRole('button', { name: 'Submit' }));
-    expect(shownPoints(338).length).toBeGreaterThan(0); // 300 * 1.5 * 0.75
+    expect(shownPoints(75).length).toBeGreaterThan(0); // 100 * 0.75
   });
 
   it('complete: 3 erros encerram a rodada como erro', async () => {
@@ -1096,7 +1096,7 @@ describe('Game - trechos crescentes (snippets)', () => {
     renderGame({ settings: { mode: 'snippets' } });
     await startRound();
     press('1');
-    expect(shownPoints(600).length).toBeGreaterThan(0);
+    expect(shownPoints(100).length).toBeGreaterThan(0);
     // A dica some depois de responder.
     expect(screen.queryByText('The earlier you guess, the more points you get.')).not.toBeInTheDocument();
   });
@@ -1176,7 +1176,7 @@ describe('Game - multijogador por turnos', () => {
     press('1');
     const list = screen.getByRole('list');
     expect(within(list).getByText('Alice')).toBeInTheDocument();
-    expect(list).toHaveTextContent('✓ +300');
+    expect(list).toHaveTextContent('✓ +100');
     expect(screen.getByRole('img', { name: 'Correct!' })).toBeInTheDocument();
   });
 
@@ -1190,7 +1190,7 @@ describe('Game - multijogador por turnos', () => {
     const summary = onFinish.mock.calls[0][0];
     expect(summary.history[0].answers[0].playerId).toBe(0);
     expect(summary.history[1].answers[0].playerId).toBe(1);
-    expect(summary.players[0].score).toBe(300);
+    expect(summary.players[0].score).toBe(100);
     expect(summary.players[1].score).toBe(0);
     expect(summary.winnerId).toBe(0);
   });
@@ -1442,7 +1442,7 @@ describe('Game - ajustes da partida (power-ups, pulo, capa, trecho)', () => {
       first.click();
       second.click();
     });
-    expect(shownPoints(300).length).toBeGreaterThan(0);
+    expect(shownPoints(100).length).toBeGreaterThan(0);
   });
 
   it('power-up durante a contagem nao gasta o item', async () => {

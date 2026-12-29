@@ -16,7 +16,7 @@ const MODE_INFO: Record<GameMode, { icon: string; name: TranslationKey; desc: Tr
 };
 
 interface Props {
-  value: GameMode;
+  value: GameMode | null;
   multiplayer: Multiplayer;
   onChange: (mode: GameMode) => void;
   /** Modos oferecidos (padrao: todos). Na sala privada so classico e artista valem. */
@@ -66,7 +66,7 @@ export default function ModePicker({
               aria-label={t(info.name)}
               title={allowed ? t(info.desc) : t('modeUnavailableMulti')}
               onClick={() => onChange(mode)}
-              className={`flex min-h-[3rem] flex-1 items-center gap-2.5 rounded-2xl border-[3px] border-ink px-2.5 py-1.5 text-left text-ink shadow-pop-sm transition-transform hover:translate-x-0.5 disabled:opacity-50 ${
+              className={`bento-interactive flex min-h-[3rem] flex-1 items-center gap-2.5 rounded-2xl border-[3px] border-ink px-2.5 py-1.5 text-left text-ink shadow-pop-sm disabled:opacity-50 ${
                 active ? 'bg-candy-yellow' : 'bg-white'
               }`}
             >
@@ -88,7 +88,7 @@ export default function ModePicker({
 
   if (compact) {
     return (
-      <div className={`grid gap-1.5 ${GRID_COLUMNS[columns]}`}>
+      <div className={`bento-mode-grid grid gap-2 ${GRID_COLUMNS[columns]}`}>
         {modes.map((mode) => {
           const info = MODE_INFO[mode];
           const allowed = multiplayerAllowed(mode, multiplayer);
@@ -102,14 +102,18 @@ export default function ModePicker({
               aria-label={t(info.name)}
               title={allowed ? t(info.desc) : t('modeUnavailableMulti')}
               onClick={() => onChange(mode)}
-              className={`flex min-h-[4.25rem] flex-col items-center justify-center gap-0.5 rounded-2xl border-[3px] border-ink p-1.5 text-center text-ink shadow-pop-sm disabled:opacity-50 ${
-                active ? 'bg-candy-yellow' : 'bg-white'
+              className={`bento-interactive flex min-h-[4.75rem] flex-col items-center justify-center gap-1.5 rounded-2xl border px-2 py-2.5 text-center transition-colors disabled:opacity-50 sm:min-h-[5.5rem] ${
+                active
+                  ? 'border-2 border-ink bg-candy-yellow text-ink shadow-pop-sm'
+                  : 'border-white/15 bg-white/10 text-white hover:bg-white/15'
               }`}
             >
-              <span aria-hidden="true" className="text-lg leading-none">
+              <span aria-hidden="true" className="shrink-0 text-2xl leading-none">
                 {info.icon}
               </span>
-              <span className="font-display text-xs font-bold leading-tight">{t(info.name)}</span>
+              <span className="text-balance font-display text-xs font-bold leading-snug sm:text-[0.8rem]">
+                {t(info.name)}
+              </span>
             </button>
           );
         })}

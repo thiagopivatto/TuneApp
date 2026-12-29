@@ -124,7 +124,7 @@ describe('GameOver - solo', () => {
     expect(container.innerHTML).not.toContain('text-[0.6');
   });
 
-  it('mostra pontuacao final, acertos, precisao, melhor combo e tempo medio', () => {
+  it('mostra pontuacao final, acertos, precisao e tempo medio (sem melhor combo/foguinho)', () => {
     renderGameOver();
     expect(screen.getByText('Final score')).toBeInTheDocument();
     expect(screen.getByText('1234')).toBeInTheDocument();
@@ -132,8 +132,8 @@ describe('GameOver - solo', () => {
     expect(screen.getByText('Correct')).toBeInTheDocument();
     expect(screen.getByText('67%')).toBeInTheDocument(); // round(2/3*100)
     expect(screen.getByText('Accuracy')).toBeInTheDocument();
-    expect(screen.getByText('Best combo')).toBeInTheDocument();
-    expect(screen.getByText('🔥')).toBeInTheDocument();
+    expect(screen.queryByText('Best combo')).not.toBeInTheDocument();
+    expect(screen.queryByText('🔥')).not.toBeInTheDocument();
     // Media de 3.210s e 4.000s (o tempo esgotado nao entra na media).
     expect(screen.getByText('Avg. time')).toBeInTheDocument();
     expect(screen.getByText('3.6s')).toBeInTheDocument();
@@ -360,19 +360,20 @@ describe('GameOver - musicas da partida', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
   });
 
-  it('a lista nao rola e mostra todas as musicas, sem paginas', () => {
+  it('a lista de musicas permite rolagem interna sem cortar no desktop', () => {
     const { container } = renderGameOver();
-    expect(container.querySelector('.scroll-y')).not.toBeInTheDocument();
-    expect(container.querySelector('.overflow-hidden')).toBeInTheDocument();
+    const list = screen.getByText('Songs Played').closest('div')!.querySelector('ul')!;
+    expect(list).toHaveClass('overflow-y-auto', 'scroll-y');
     expect(screen.queryByRole('button', { name: 'Previous songs' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Next songs' })).not.toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(3);
+    expect(container.querySelector('.overflow-hidden')).toBeInTheDocument();
   });
 
-  it('a lista de musicas tem duas colunas e o painel rola so abaixo de 1024px', () => {
+  it('a lista de musicas tem duas colunas a partir de sm e o painel rola so abaixo de 1024px', () => {
     const { container } = renderGameOver();
     const list = screen.getByText('Songs Played').closest('div')!.querySelector('ul')!;
-    expect(list).toHaveClass('grid-cols-2');
+    expect(list).toHaveClass('sm:grid-cols-2');
     const panel = container.querySelector('.max-lg\\:scroll-y');
     expect(panel).not.toBeNull();
     expect(panel).toHaveClass('lg:overflow-hidden');
@@ -610,12 +611,13 @@ describe('GameOver - partida online', () => {
     expect(rowCard('Rival').querySelector('img')).toHaveAttribute('src', 'https://cdn.test/avatar.png');
   });
 
-  it('mostra colocacao, nome, acertos/total, combo e pontuacao de cada jogador', () => {
+  it('mostra colocacao, nome, acertos/total e pontuacao de cada jogador (sem foguinho)', () => {
     renderGameOver({ summary: onlineSummary() });
     expect(screen.getByText('#1')).toBeInTheDocument();
     expect(screen.getByText('#2')).toBeInTheDocument();
-    expect(screen.getByText('4/3 · 🔥 3')).toBeInTheDocument();
-    expect(screen.getByText('3/3 · 🔥 2')).toBeInTheDocument();
+    expect(screen.getByText('4/3')).toBeInTheDocument();
+    expect(screen.getByText('3/3')).toBeInTheDocument();
+    expect(screen.queryByText(/🔥/)).not.toBeInTheDocument();
     expect(screen.getByText('900')).toBeInTheDocument();
     expect(screen.getByText('700')).toBeInTheDocument();
   });

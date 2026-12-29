@@ -55,21 +55,22 @@ export default function Modal({ open, onClose, title, children, size = 'md', clo
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 40, opacity: 0 }}
             onClick={(event) => event.stopPropagation()}
-            className={`w-full ${WIDTHS[size]} max-h-[92dvh] flex flex-col rounded-t-3xl sm:rounded-3xl border-[3px] border-ink bg-paper text-ink shadow-pop-lg overflow-hidden`}
+            style={{ width: 'min(calc(100vw - 2rem), 42rem)', display: 'flex', flexDirection: 'column', alignItems: 'stretch' }}
+            className={`modal-panel w-full shrink-0 items-stretch ${WIDTHS[size]} max-h-[92dvh] flex flex-col bento-card rounded-t-3xl sm:rounded-3xl border border-white/15 bg-paper text-ink shadow-pop-lg overflow-hidden`}
           >
-            <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-3 bg-candy-yellow border-b-[3px] border-ink">
-              <h2 className="font-display text-xl font-bold truncate">{title}</h2>
+            <div style={{ width: '100%', flexShrink: 0 }} className="modal-header w-full shrink-0 flex items-center justify-between gap-3 px-4 py-3 bg-[#1c2042] text-white border-b border-white/15">
+              <h2 className="font-display text-xl font-bold truncate text-white">{title}</h2>
               <button
                 type="button"
                 onClick={onClose}
                 aria-label={closeLabel}
-                className="shrink-0 w-9 h-9 rounded-full border-[3px] border-ink bg-white font-display font-bold leading-none hover:bg-grape-50 active:scale-95"
+                className="shrink-0 w-9 h-9 rounded-full border border-white/25 bg-white/10 text-white font-display font-bold leading-none hover:bg-white/20 active:scale-95"
               >
                 <span aria-hidden="true">✕</span>
               </button>
             </div>
-            <div className="flex min-h-0 flex-1 flex-col scroll-y p-4">{children}</div>
-            {footer && <div className="shrink-0 p-3 border-t-[3px] border-ink bg-white">{footer}</div>}
+            <div style={{ width: '100%', flex: '1 1 auto', minHeight: 0 }} className="modal-content w-full flex min-h-0 flex-1 flex-col scroll-y p-4">{children}</div>
+            {footer && <div style={{ width: '100%', flexShrink: 0 }} className="modal-footer w-full shrink-0 p-3 border-t border-white/15 bg-[#171b39]">{footer}</div>}
           </motion.div>
         </motion.div>
       )}

@@ -7,8 +7,6 @@ import ModePicker from './ModePicker';
 import MusicPicker from './MusicPicker';
 import PlayButton from './PlayButton';
 import SettingsCard from './SettingsCard';
-import SourceDetails from './SourceDetails';
-import { SourceThumb } from './SourceGrid';
 import WideLayout from './WideLayout';
 import type { StoredPrefs } from './prefs';
 
@@ -17,7 +15,7 @@ interface Props {
   onChange: (patch: Partial<StoredPrefs>) => void;
   taste: MusicTaste;
   isLoading: boolean;
-  initialSource: Source;
+  initialSource: Source | null;
   onStart: (source: Source) => void;
   onOpenProfile: () => void;
 }
@@ -58,8 +56,13 @@ export default function SoloHome({
   const { t } = useLanguage();
   const wide = useWideScreen();
   const [source, setSource] = useState<Source | null>(initialSource);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  const [modeOpen, setModeOpen] = useState(false);
+  const [selection, setSelection] = useState({
+    mode: false,
+    difficulty: false,
+    questionsCount: false,
+    marathonSeconds: false,
+    choices: false,
+  });
 
   useEffect(() => {
     if (prefs.mode === 'artist' && source?.type === 'artist') setSource(null);
@@ -67,17 +70,39 @@ export default function SoloHome({
 
   const marathon = prefs.mode === 'marathon';
   const modeName = t(`mode_${prefs.mode}` as TranslationKey);
-  const musicName = source?.name ?? t('stepSource');
   const settingsName = marathon
     ? t('marathonClock', { n: prefs.marathonSeconds })
     : t(`diff_${prefs.difficulty}` as TranslationKey);
-  const musicOpen = !source;
+  const onSettingsChange = (patch: Partial<StoredPrefs>) => {
+    onChange(patch);
+    setSelection((current) => ({
+      ...current,
+      ...(patch.difficulty !== undefined ? { difficulty: true } : {}),
+      ...(patch.questionsCount !== undefined ? { questionsCount: true } : {}),
+      ...(patch.marathonSeconds !== undefined ? { marathonSeconds: true } : {}),
+      ...(patch.choices !== undefined ? { choices: true } : {}),
+    }));
+  };
+  const countReady =
+    prefs.mode === 'survival'
+      ? true
+      : prefs.mode === 'marathon'
+        ? selection.marathonSeconds
+        : selection.questionsCount;
+  const readyToPlay = selection.mode && Boolean(source) && selection.difficulty && countReady && selection.choices;
+  const settingsChoice = marathon
+    ? selection.marathonSeconds
+      ? settingsName
+      : undefined
+    : selection.difficulty
+      ? settingsName
+      : undefined;
 
   const playButton = (
     <PlayButton
       variant={wide ? 'hero' : 'bar'}
-      disabled={!source || isLoading}
-      title={source ? undefined : t('playLabelNeedSource')}
+      disabled={!readyToPlay || isLoading}
+      title={readyToPlay ? undefined : t('playLabelNeedSource')}
       testId="solo-play"
       label={t('homeMatchPlay')}
       onClick={() => source && onStart(source)}
@@ -88,17 +113,16 @@ export default function SoloHome({
 
   const pickMode = (mode: StoredPrefs['mode']) => {
     onChange({ mode });
-    setModeOpen(false);
+    setSelection((current) => ({ ...current, mode: true }));
   };
 
   const musicPicker = (
     <MusicPicker
       embedded
       deferConfirm
-      collapsed={!musicOpen}
       searchLarge={wide}
       prefs={prefs}
-      onPrefsChange={onChange}
+      onPrefsChange={onSettingsChange}
       taste={taste}
       isLoading={isLoading}
       initialSource={source}
@@ -108,38 +132,11 @@ export default function SoloHome({
     />
   );
 
-  const selectedSource = source && (
-    <div className="flex items-center gap-2 rounded-2xl border-[3px] border-ink bg-white p-2 text-ink shadow-pop-sm" data-testid="selected-source">
-      <SourceThumb source={source} />
-      <p className="min-w-0 flex-1 truncate font-display text-base font-bold">{source.name}</p>
-      <button
-        type="button"
-        aria-label={t('sourceDetails')}
-        onClick={() => setDetailsOpen(true)}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-white text-xs font-bold text-ink"
-      >
-        i
-      </button>
-      <button
-        type="button"
-        onClick={() => setSource(null)}
-        className="shrink-0 rounded-full border-2 border-ink bg-white px-3 py-1 font-display text-sm font-bold text-ink"
-      >
-        {t('homeClearSource')}
-      </button>
-    </div>
-  );
-
-  const detailsModal = detailsOpen && source && (
-    <SourceDetails source={source} mode={prefs.mode} onClose={() => setDetailsOpen(false)} />
-  );
-
   const modePicker = (
     <ModePicker
-      compact={!wide}
-      list={wide}
+      compact
       columns={3}
-      value={prefs.mode}
+      value={selection.mode ? prefs.mode : null}
       multiplayer="solo"
       onChange={pickMode}
     />
@@ -148,20 +145,16 @@ export default function SoloHome({
   if (wide) {
     return (
       <div className="relative flex min-h-0 flex-1 flex-col gap-2" data-testid="solo-home">
-        {detailsModal}
         <WideLayout
           modeTitle={t('stepMode')}
           musicTitle={t('musicType')}
+          musicChoice={source?.name}
           settingsTitle={t('stepSettings')}
-          modeChoice={modeName}
-          musicChoice={musicName}
-          settingsChoice={settingsName}
-          modeOpen={modeOpen}
-          onToggleMode={() => setModeOpen((open) => !open)}
-          modeToggleLabel={`${t('stepMode')}: ${modeName}. ${modeOpen ? t('homeCollapseSection') : t('homeExpandSection')}`}
+          modeChoice={selection.mode ? modeName : undefined}
+          settingsChoice={settingsChoice}
           modes={modePicker}
-          music={musicOpen ? musicPicker : selectedSource}
-          settings={<SettingsCard wide stacked bare prefs={prefs} onChange={onChange} room={false} lobbyEdit={false} />}
+          music={musicPicker}
+          settings={<SettingsCard wide stacked bare tabular prefs={prefs} onChange={onSettingsChange} selection={selection} room={false} lobbyEdit={false} />}
           play={playButton}
         />
       </div>
@@ -169,46 +162,35 @@ export default function SoloHome({
   }
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-hidden" data-testid="solo-home">
-      {detailsModal}
-      <section className="flex shrink-0 flex-col gap-2 rounded-3xl border-[3px] border-ink bg-white/10 p-2.5">
-        <button
-          type="button"
-          aria-expanded={modeOpen}
-          aria-label={`${t('stepMode')}: ${modeName}`}
-          title={modeOpen ? t('homeCollapseSection') : t('homeExpandSection')}
-          onClick={() => setModeOpen((open) => !open)}
-          className="flex min-h-[2.75rem] items-center gap-2 text-left"
-        >
+    <div className="relative flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pb-[calc(5.5rem+env(safe-area-inset-bottom))] lg:pb-0" data-testid="solo-home">
+      <section className="bento-panel flex shrink-0 flex-col gap-2 rounded-3xl border border-white/15 bg-white/10 p-2.5">
+        <div className="flex min-h-[2.25rem] items-center gap-2">
           <StepBadge step={1} />
           <h2 className="min-w-0 flex-1 font-display text-base font-bold leading-tight text-white text-outline">
-            {`${t('stepMode')}: ${modeName}`}
+            {selection.mode ? `${t('stepMode')}: ${modeName}` : t('stepMode')}
           </h2>
-          <span aria-hidden="true" className="text-sm font-bold text-white">
-            {modeOpen ? '▾' : '▸'}
-          </span>
-        </button>
-        {modeOpen && modePicker}
+        </div>
+        {modePicker}
       </section>
-      <section className={`flex min-h-0 flex-col gap-2 rounded-3xl border-[3px] border-ink bg-white/10 p-2.5 ${musicOpen ? 'flex-1' : 'shrink-0'}`}>
-        <div className="flex min-h-[2.75rem] items-center gap-2">
+      <section className="bento-panel flex min-h-[14rem] flex-1 flex-col gap-2 rounded-3xl border border-white/15 bg-white/10 p-2.5">
+        <div className="flex min-h-[2.25rem] items-center gap-2">
           <StepBadge step={2} />
           <h2 className="min-w-0 flex-1 font-display text-base font-bold leading-tight text-white text-outline">
-            {`${t('musicType')}: ${musicName}`}
+            {source ? `${t('musicType')}: ${source.name}` : t('musicType')}
           </h2>
         </div>
-        <div className={musicOpen ? 'min-h-0 flex-1 overflow-y-auto' : undefined}>{musicOpen ? musicPicker : selectedSource}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto">{musicPicker}</div>
       </section>
-      <section className="flex shrink-0 flex-col gap-2 rounded-3xl border-[3px] border-ink bg-white p-2.5 text-ink shadow-pop-sm">
-        <div className="flex min-h-[2.75rem] items-center gap-2">
+      <section className="bento-panel flex shrink-0 flex-col gap-2 rounded-3xl border border-white/15 bg-white/10 p-2.5 text-white">
+        <div className="flex min-h-[2.25rem] items-center gap-2">
           <StepBadge step={3} />
-          <h2 className="min-w-0 flex-1 font-display text-base font-bold leading-tight">
-            {`${t('stepSettings')}: ${settingsName}`}
+          <h2 className="min-w-0 flex-1 font-display text-base font-bold leading-tight text-white text-outline">
+            {settingsChoice ? `${t('stepSettings')}: ${settingsChoice}` : t('stepSettings')}
           </h2>
         </div>
-        <SettingsCard wide={false} bare prefs={prefs} onChange={onChange} room={false} lobbyEdit={false} />
+        <SettingsCard wide={false} bare tabular className="bento-mobile-settings" prefs={prefs} onChange={onSettingsChange} selection={selection} room={false} lobbyEdit={false} />
       </section>
-      <div className="shrink-0 pb-1">{playButton}</div>
+      <div className="bento-action-deck fixed inset-x-0 bottom-0 z-40 px-3 pt-3 pb-[max(.5rem,env(safe-area-inset-bottom))] lg:static lg:w-56 lg:shrink-0 lg:bg-transparent lg:p-0 lg:shadow-none">{playButton}</div>
     </div>
   );
 }

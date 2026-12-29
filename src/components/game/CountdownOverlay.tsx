@@ -23,7 +23,7 @@ export default function CountdownOverlay({ title, subtitle, count, goLabel, hint
       initial={false}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
-      className="fixed inset-0 z-30 flex flex-col items-center justify-center bg-grape-800 px-6 text-center"
+      className="bento-backdrop fixed inset-0 z-30 flex flex-col items-center justify-center px-6 text-center"
     >
       <div aria-hidden="true" className="text-6xl leading-none mb-2">
         🎵

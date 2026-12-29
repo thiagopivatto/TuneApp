@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import FriendsPanel from '../../../src/components/home/FriendsPanel';
 import { translations } from '../../../src/i18n/translations';
@@ -299,8 +299,11 @@ describe('FriendsPanel', () => {
       await waitFor(() => expect(m.searchProfiles).toHaveBeenCalledTimes(1));
       await user.type(input, 'e');
       expect(await dialog.findByText('Ane')).toBeInTheDocument();
-      resolveFirst([{ id: 'p1', username: 'ana', displayName: 'Ana', avatarUrl: '🦊' }]);
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await act(async () => {
+        resolveFirst([{ id: 'p1', username: 'ana', displayName: 'Ana', avatarUrl: '🦊' }]);
+        await Promise.resolve();
+        await Promise.resolve();
+      });
       expect(dialog.queryByText('Ana')).toBeNull();
       expect(dialog.getByText('Ane')).toBeInTheDocument();
     });

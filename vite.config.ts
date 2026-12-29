@@ -19,6 +19,12 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: deezerProxy,
+    // SMB/NAS volumes can reject native FSWatcher handles on Windows.
+    // Polling keeps HMR reliable when the project lives on a network share.
+    watch: {
+      usePolling: true,
+      interval: 500,
+    },
   },
   preview: {
     port: 4173,

@@ -147,6 +147,21 @@ async function pickDecade(user: User) {
   await user.click(button(rx(pt.tabSuggestions)));
   await user.click(button(/^Rock/));
 }
+async function selectAllSoloSettings(
+  user: User,
+  opts: { difficulty?: string; count?: string; choices?: string; marathon?: string } = {}
+) {
+  await user.click(screen.getByRole('radio', { name: opts.difficulty ?? pt.diff_easy }));
+  if (opts.marathon) {
+    await user.click(within(screen.getByRole('radiogroup', { name: pt.marathonTime })).getByRole('radio', { name: opts.marathon }));
+  } else {
+    await user.click(within(screen.getByRole('radiogroup', { name: pt.questionsCount })).getByRole('radio', { name: opts.count ?? '10' }));
+  }
+  await user.click(within(screen.getByRole('radiogroup', { name: pt.settingChoices })).getByRole('radio', { name: opts.choices ?? '4' }));
+}
+async function selectMode(user: User, label: string = pt.mode_classic) {
+  await user.click(button(exact(label)));
+}
 async function play(user: User) {
   await user.click(screen.getByTestId('solo-play'));
 }
@@ -192,15 +207,15 @@ describe('Home', () => {
       });
     });
 
-    it('restaura as preferencias salvas e as mostra nos ajustes', async () => {
+    it('restaura as preferencias salvas no storage (tela inicia sem selecao ate o jogador escolher)', async () => {
       const { user } = renderHome({
         prefs: { mode: 'artist', difficulty: 'hard', questionsCount: 15, multiplayer: 'duel', names: ['Ana', 'Beto'] },
       });
       await goSolo(user);
-      expect(screen.getByRole('radio', { name: pt.diff_hard })).toHaveAttribute('aria-checked', 'true');
-      expect(screen.getByRole('radio', { name: '15' })).toHaveAttribute('aria-checked', 'true');
-      await expandMode(user);
-      expect(screen.getByRole('button', { name: exact(pt.mode_artist), pressed: true })).toBeInTheDocument();
+      expect(screen.getByTestId('solo-play')).toBeDisabled();
+      expect(screen.getByRole('radio', { name: pt.diff_hard })).toHaveAttribute('aria-checked', 'false');
+      expect(screen.getByRole('radio', { name: '15' })).toHaveAttribute('aria-checked', 'false');
+      expect(storedPrefs()).toMatchObject({ mode: 'artist', difficulty: 'hard', questionsCount: 15, multiplayer: 'solo' });
     });
 
     it('na maratona da para escolher 60, 90, 120 ou 180 segundos', async () => {
@@ -208,15 +223,13 @@ describe('Home', () => {
       await expandMode(user);
       await user.click(button(rx(pt.mode_marathon)));
       await pickDecade(user);
-      expect(screen.getByRole('radio', { name: '90s' })).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByRole('radio', { name: '90s' })).toHaveAttribute('aria-checked', 'false');
       expect(screen.getByRole('radio', { name: '60s' })).toBeInTheDocument();
       expect(screen.getByRole('radio', { name: '120s' })).toBeInTheDocument();
       expect(screen.getByRole('radio', { name: '180s' })).toBeInTheDocument();
       expect(screen.queryByRole('radio', { name: '10' })).toBeNull();
-      await user.click(screen.getByRole('radio', { name: '60s' }));
+      await selectAllSoloSettings(user, { marathon: '60s' });
       expect(storedPrefs()).toMatchObject({ mode: 'marathon', marathonSeconds: 60 });
-      await goSolo(user);
-      await pickDecade(user);
       await play(user);
       expect(onGameStart.mock.calls[0][1]).toMatchObject({ mode: 'marathon', marathonMs: 60_000 });
     });
@@ -224,7 +237,9 @@ describe('Home', () => {
     it('as pilulas novas valem so quando mudam: padrao nao envia nada, escolhidas vao para a partida', async () => {
       const { user, onGameStart } = renderHome();
       await goSolo(user);
+      await selectMode(user);
       await pickDecade(user);
+      await selectAllSoloSettings(user);
       await play(user);
       for (const key of ['powerUps', 'hideCover', 'choices']) {
         expect(onGameStart.mock.calls[0][1]).not.toHaveProperty(key);
@@ -256,18 +271,21 @@ describe('Home', () => {
 
     it('a partida sempre envia o refrao, mesmo com trecho antigo salvo', async () => {
       const { user, onGameStart } = renderHome({ prefs: { snippetStart: 'start' } });
+      await selectMode(user);
+      await pickDecade(user);
+      await selectAllSoloSettings(user);
       await play(user);
       expect(onGameStart.mock.calls[0][1]).toMatchObject({ snippetStart: 'chorus' });
     });
 
-    it('todas as pilulas de um grupo tem o mesmo tamanho e a mesma fonte', async () => {
+    it('todas as pilulas de um grupo tem o mesmo tamanho em botoes triplos segmentados', async () => {
       const { user } = renderHome();
       await goSolo(user);
       await pickDecade(user);
       const pills = screen.getAllByRole('radio');
-      expect(pills.length).toBeGreaterThan(6);
+      expect(pills).toHaveLength(9);
       const shape = (pill: HTMLElement) =>
-        ['h-8', 'w-[3.8rem]', 'text-[11px]', 'sm:h-9', 'sm:w-[5.25rem]', 'sm:text-xs'].every((token) => pill.className.split(/\s+/).includes(token));
+        ['flex', 'h-full', 'flex-1', 'text-xs', 'font-bold'].every((token) => pill.className.split(/\s+/).includes(token));
       expect(pills.every(shape)).toBe(true);
     });
 
@@ -406,11 +424,11 @@ describe('Home', () => {
   });
 
   describe('navegacao entre etapas', () => {
-    it('solo mostra JOGAR na propria tela e toca o som', async () => {
+    it('solo mostra JOGAR desabilitado ate escolher tudo e toca o som', async () => {
       const { user } = renderHome();
       await goSolo(user);
       expect(screen.queryByTestId('quick-play')).toBeNull();
-      expect(screen.getByTestId('solo-play')).toBeEnabled();
+      expect(screen.getByTestId('solo-play')).toBeDisabled();
       expect(sound.playTransitionSound).toHaveBeenCalledWith(100, false);
       expect(storedPrefs()).toMatchObject({ arena: 'local', multiplayer: 'solo' });
       expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(pt.title);
@@ -447,9 +465,15 @@ describe('Home', () => {
   });
 
   describe('partida local', () => {
-    it('solo: JOGAR! inicia em 1 toque com Surpreenda-me e os padroes', async () => {
-      const { user, onGameStart } = renderHome({ prefs: { difficulty: 'hard', questionsCount: 5, mode: 'artist' } });
+    it('solo: JOGAR! fica desabilitado ate selecionar modo, fonte e ajustes', async () => {
+      const { user, onGameStart } = renderHome();
       await goSolo(user);
+      expect(screen.getByTestId('solo-play')).toBeDisabled();
+      await selectMode(user, pt.mode_artist);
+      await user.click(button(rx(pt.tabRandom)));
+      await user.click(button(exact(pt.surprise)));
+      await selectAllSoloSettings(user, { difficulty: pt.diff_hard, count: '5', choices: '4' });
+      expect(screen.getByTestId('solo-play')).toBeEnabled();
       await play(user);
       expect(onGameStart).toHaveBeenCalledTimes(1);
       expect(onGameStart).toHaveBeenCalledWith(
@@ -466,46 +490,28 @@ describe('Home', () => {
       );
     });
 
-    it('JOGAR usa a ultima fonte recente quando existe', async () => {
-      localStorage.setItem(
-        'tuneapp.progress.v1',
-        JSON.stringify({ recents: [ROCK] })
-      );
-      const { user, onGameStart } = renderHome();
-      expect(screen.getByTestId('selected-source')).toHaveTextContent('Rock');
-      await play(user);
-      expect(onGameStart).toHaveBeenCalledWith(ROCK, expect.objectContaining({ mode: 'classic' }));
-    });
-
-    it('no modo artista, recente de artista cai para Surpreenda-me', async () => {
-      localStorage.setItem(
-        'tuneapp.progress.v1',
-        JSON.stringify({ recents: [{ id: '7', type: 'artist', name: 'Queen' }] })
-      );
-      const { user, onGameStart } = renderHome({ prefs: { mode: 'artist' } });
-      expect(screen.getByTestId('selected-source')).toHaveTextContent(pt.surprise);
-      await play(user);
-      expect(onGameStart.mock.calls[0][0]).toMatchObject({ type: 'random' });
-    });
-
-    it('escolher modo, fonte e jogar inicia a partida montada', async () => {
+    it('escolher modo, fonte e ajustes mostra o nome inline no titulo Tipo de musica', async () => {
       const { user, onGameStart } = renderHome();
       await goSolo(user);
-      await expandMode(user);
-      await user.click(button(rx(pt.mode_year)));
+      await selectMode(user, pt.mode_year);
       await pickDecade(user);
+      expect(screen.getByRole('heading', { level: 2, name: `${pt.musicType}: Rock` })).toBeInTheDocument();
+      expect(screen.queryByTestId('selected-source')).toBeNull();
+      await selectAllSoloSettings(user);
       await play(user);
       expect(onGameStart).toHaveBeenCalledWith(ROCK, expect.objectContaining({ mode: 'year', difficulty: 'easy', questionsCount: 10, snippetStart: 'chorus' }));
     });
 
-    it('a home solo mostra o modo, a fonte e os ajustes na mesma tela', () => {
+    it('a home solo mostra o modo, a fonte e os ajustes na mesma tela sem selecao inicial', () => {
       renderHome();
       expect(screen.getByTestId('solo-home')).toBeInTheDocument();
       expect(screen.queryByTestId('quick-play')).toBeNull();
-      expect(screen.getByRole('heading', { level: 2, name: `${pt.stepMode}: ${pt.mode_classic}` })).toBeInTheDocument();
-      expect(screen.getByRole('heading', { level: 2, name: `${pt.musicType}: ${pt.surprise}` })).toBeInTheDocument();
-      expect(screen.getByRole('heading', { level: 2, name: `${pt.stepSettings}: ${pt.diff_easy}` })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: pt.stepMode })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: pt.musicType })).toBeInTheDocument();
+      expect(screen.queryByTestId('selected-source')).toBeNull();
+      expect(screen.getByRole('heading', { level: 2, name: pt.stepSettings })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: rx(pt.homeCustomize) })).toBeNull();
+      expect(screen.getByTestId('solo-play')).toBeDisabled();
     });
 
     it('estatisticas e a aba online saem da home solo', async () => {
@@ -544,15 +550,19 @@ describe('Home', () => {
       expect(screen.getByTestId('solo-home')).toBeInTheDocument();
     });
 
-    it('a maratona mostra o relogio no titulo dos ajustes', () => {
-      renderHome({ prefs: { mode: 'marathon', marathonSeconds: 120 } });
+    it('a maratona mostra o relogio no titulo dos ajustes depois de selecionado', async () => {
+      const { user } = renderHome({ prefs: { mode: 'marathon', marathonSeconds: 120 } });
+      expect(screen.getByRole('heading', { level: 2, name: pt.stepSettings })).toBeInTheDocument();
+      await user.click(screen.getByRole('radio', { name: '120s' }));
       expect(screen.getByRole('heading', { level: 2, name: `${pt.stepSettings}: ${pt.marathonClock.replace('{n}', '120')}` })).toBeInTheDocument();
     });
 
     it('solo sem nome de exibicao usa "Voce"', async () => {
       const { user, onGameStart } = renderHome({ auth: { displayName: '' } });
       await goSolo(user);
+      await selectMode(user);
       await pickDecade(user);
+      await selectAllSoloSettings(user);
       await play(user);
       expect(onGameStart.mock.calls[0][1].playerNames).toEqual([pt.you]);
     });
@@ -560,7 +570,9 @@ describe('Home', () => {
     it('uma preferencia antiga de duelo inicia a partida como solo', async () => {
       const { user, onGameStart } = renderHome({ prefs: { names: ['  Ana  ', ' Beto '], multiplayer: 'duel' } });
       await goSolo(user);
+      await selectMode(user);
       await pickDecade(user);
+      await selectAllSoloSettings(user);
       await play(user);
       expect(onGameStart.mock.calls[0][1]).toMatchObject({ multiplayer: 'solo', playerNames: ['Me'] });
     });
@@ -568,9 +580,11 @@ describe('Home', () => {
     it('Aleatorio: "Surpreenda-me" marca a fonte e o ultimo passo inicia', async () => {
       const { user, onGameStart } = renderHome();
       await goSolo(user);
+      await selectMode(user);
       await openMusic(user);
       await user.click(button(rx(pt.tabRandom)));
       await user.click(button(exact(pt.surprise)));
+      await selectAllSoloSettings(user);
       expect(onGameStart).not.toHaveBeenCalled();
       await play(user);
       expect(onGameStart).toHaveBeenCalledWith(
@@ -583,12 +597,14 @@ describe('Home', () => {
       const taste = makeTaste({ favoriteArtists: [makeSource({ id: '5', name: 'Fav' })] });
       const first = renderHome({ auth: { taste } });
       await goSolo(first.user);
+      await selectMode(first.user);
       await openMusic(first.user);
       await first.user.click(button(rx(pt.tabMusicDna)));
       const mix = screen
         .getAllByRole('button', { name: rx(pt.pickDnaMix) })
         .find((node) => !node.getAttribute('aria-label')?.startsWith(pt.sourceDetails));
       await first.user.click(mix!);
+      await selectAllSoloSettings(first.user);
       await play(first.user);
       expect(first.onGameStart.mock.calls[0][0]).toEqual({ id: 'mix', type: 'dna', name: pt.pickDnaMix, emoji: '💜' });
     });

@@ -22,7 +22,7 @@ export default function MatchDetail({ entry, onBack }: Props) {
   const dash = '-';
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="bento-screen h-full flex flex-col">
       <div className="shrink-0 w-full max-w-[64rem] mx-auto">
         <ScreenHeader title={entry.sourceName} onBack={onBack} backLabel={t('back')} />
       </div>

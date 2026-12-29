@@ -5,7 +5,7 @@ export interface PillOption<T> {
   ariaName?: string;
 }
 
-/** Uma linha de ajuste: o nome à esquerda e pílulas do mesmo tamanho, sempre alinhadas. */
+/** Uma linha de ajuste: botão segmentado (triplo para dificuldade, questões e escolhas). */
 export function PillRow<T extends string | number | boolean>({
   label,
   options,
@@ -15,21 +15,27 @@ export function PillRow<T extends string | number | boolean>({
 }: {
   label: string;
   options: PillOption<T>[];
-  value: T;
+  value: T | null;
   onPick: (value: T) => void;
-  /** Nome em cima e pílulas embaixo, para colunas estreitas. */
+  /** Nome em cima e controle embaixo, para a tabelinha de ajustes. */
   stacked?: boolean;
 }) {
   return (
     <div
       className={
         stacked
-          ? 'grid grid-cols-1 gap-1'
-          : 'grid grid-cols-[5.5rem_1fr] items-center gap-x-2 sm:grid-cols-[7.5rem_1fr] sm:gap-x-3'
+          ? 'grid grid-cols-1 items-center gap-1.5'
+          : 'grid grid-cols-[6.5rem_1fr] items-center gap-x-2.5 sm:grid-cols-[7.5rem_1fr] sm:gap-x-3'
       }
     >
-      <span className="text-sm font-bold leading-tight text-ink">{label}</span>
-      <div className="flex flex-wrap gap-1.5 sm:gap-2" role="radiogroup" aria-label={label}>
+      <span className="truncate text-xs font-bold leading-tight text-ink sm:text-sm">{label}</span>
+      <div
+        role="radiogroup"
+        aria-label={label}
+        className={`inline-flex min-w-0 w-full items-stretch overflow-hidden rounded-full border-2 border-ink bg-white divide-x divide-ink/20 ${
+          options.length > 4 ? 'flex-wrap rounded-2xl divide-x-0 gap-0.5 p-0.5' : ''
+        }`}
+      >
         {options.map((option) => {
           const active = option.value === value;
           return (
@@ -40,9 +46,9 @@ export function PillRow<T extends string | number | boolean>({
               aria-checked={active}
               aria-label={option.ariaName}
               onClick={() => onPick(option.value)}
-              className={`flex h-8 shrink-0 items-center justify-center rounded-full border-[3px] border-ink px-1 text-center text-[11px] font-bold leading-tight text-ink sm:h-9 sm:text-xs ${
-                stacked ? 'min-w-[2.6rem] flex-1 sm:h-8' : 'w-[3.8rem] sm:w-[5.25rem]'
-              } ${active ? 'bg-candy-yellow' : 'bg-white'}`}
+              className={`flex h-9 min-w-[2.1rem] flex-1 items-center justify-center px-2 text-center text-xs font-bold leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-candy-blue ${
+                options.length > 4 ? 'rounded-xl' : ''
+              } ${active ? 'bg-candy-yellow text-ink' : 'bg-white text-ink hover:bg-grape-50'}`}
             >
               {option.name}
             </button>
@@ -70,23 +76,23 @@ export function ToggleRow({
       className={
         stacked
           ? 'flex items-center justify-between gap-2'
-          : 'grid grid-cols-[5.5rem_1fr] items-center gap-x-2 sm:grid-cols-[7.5rem_1fr] sm:gap-x-3'
+          : 'grid grid-cols-[6.5rem_1fr] items-center gap-x-2.5 sm:grid-cols-[7.5rem_1fr] sm:gap-x-3'
       }
     >
-      <span className="text-sm font-bold leading-tight text-ink">{label}</span>
+      <span className="text-xs font-bold leading-tight text-ink sm:text-sm">{label}</span>
       <button
         type="button"
         role="switch"
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className={`relative h-8 w-14 shrink-0 rounded-full border-[3px] border-ink transition-colors ${
+        className={`relative h-8 w-14 shrink-0 rounded-full border-2 border-ink transition-colors ${
           checked ? 'bg-candy-green' : 'bg-grape-200'
         }`}
       >
         <span
           aria-hidden="true"
-          className={`absolute left-0.5 top-1/2 h-5 w-5 -translate-y-1/2 rounded-full border-[3px] border-ink bg-white shadow-sm transition-transform ${
+          className={`absolute left-0.5 top-1/2 h-5 w-5 -translate-y-1/2 rounded-full border-2 border-ink bg-white shadow-sm transition-transform ${
             checked ? 'translate-x-6' : 'translate-x-0'
           }`}
         />

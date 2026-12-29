@@ -128,11 +128,13 @@ describe('contraste e variaveis de cada tema', () => {
 
   it('o arcade resolve exatamente os valores padrao do index.css', () => {
     const css = readFileSync(resolve(__dirname, '../../src/index.css'), 'utf8');
-    const block = /:root\s*\{([\s\S]*?)\n\}/.exec(css)?.[1] ?? '';
+    const rootBlocks = [...css.matchAll(/:root\s*\{([\s\S]*?)\n\}/g)].map((match) => match[1]);
     const declared = new Map<string, string>();
-    for (const line of block.split('\n')) {
-      const match = /^\s*(--[\w-]+):\s*(.+);$/.exec(line);
-      if (match) declared.set(match[1], match[2].trim());
+    for (const block of rootBlocks) {
+      for (const line of block.split('\n')) {
+        const match = line.trim().match(/^(--[\w-]+):\s*(.+);$/);
+        if (match) declared.set(match[1], match[2].trim());
+      }
     }
     const { vars } = resolveTheme(THEMES.arcade);
     expect(declared.size).toBeGreaterThan(50);

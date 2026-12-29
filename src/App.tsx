@@ -363,12 +363,12 @@ function AppContent() {
         )}
 
         {screen === 'loading' && (
-          <div className="h-full flex flex-col items-center justify-center gap-4 px-6">
-            <Card tone="white" className="flex flex-col items-center gap-3 px-8 py-6">
-              <Mark />
+          <div className="bento-screen h-full flex flex-col items-center justify-center gap-4 px-6">
+            <div className="bento-panel flex flex-col items-center gap-3 px-10 py-8 text-white">
+              <Mark light />
               <LoadingSpinner size="large" />
-              <p className="font-display text-xl font-semibold">{t('loading')}</p>
-            </Card>
+              <p className="font-display text-xl font-semibold text-white text-outline">{t('loading')}</p>
+            </div>
           </div>
         )}
 

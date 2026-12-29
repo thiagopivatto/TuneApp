@@ -184,7 +184,7 @@ describe('ANSWER - pontuacao e estatisticas', () => {
     expect(next.phase).toBe('reveal');
     expect(next.resultSeq).toBe(1);
     expect(next.players[0]).toMatchObject({
-      score: 300,
+      score: 100,
       combo: 1,
       bestCombo: 1,
       correct: 1,
@@ -199,7 +199,7 @@ describe('ANSWER - pontuacao e estatisticas', () => {
         answer: 'Title q0',
         correct: true,
         timedOut: false,
-        points: 300,
+        points: 100,
         multiplier: 1,
         timeLeftMs: 10000,
         elapsedMs: 1234,
@@ -210,7 +210,7 @@ describe('ANSWER - pontuacao e estatisticas', () => {
       playerId: 0,
       correct: true,
       timedOut: false,
-      points: 300,
+      points: 100,
       multiplier: 1,
       combo: 1,
       reaction: 'reactFast',
@@ -226,18 +226,18 @@ describe('ANSWER - pontuacao e estatisticas', () => {
 
   it('usa o bonus de tempo ao calcular a razao de tempo restante', () => {
     const state = { ...started(solo()), bonusMs: 10000 };
-    // limite = 10000 + 10000 = 20000; sobrando 10000 => ratio 0.5 => 166 pontos e reacao "good"
+    // limite = 10000 + 10000 = 20000; sobrando 10000 => ratio 0.5 => 50 pontos e reacao "good"
     const next = gameReducer(state, answer({ timeLeftMs: 10000 }));
-    expect(next.answers[0].points).toBe(166);
+    expect(next.answers[0].points).toBe(50);
     expect(next.lastResult?.reaction).toBe('reactGood');
   });
 
-  it('repassa estagio e tentativas para o calculo de pontos', () => {
+  it('repassa tentativas para o calculo de pontos', () => {
     const state = started(solo({ mode: 'snippets' }));
     // Limite de snippets = 24000ms em qualquer dificuldade; tempo restante cheio => ratio 1.
     const next = gameReducer(state, answer({ timeLeftMs: 24000, stageIndex: 0, attemptsUsed: 1 }));
-    // 300 * 2 (estagio 0) * 0.75 (1 tentativa)
-    expect(next.answers[0].points).toBe(450);
+    // 100 * 0.75 (1 tentativa)
+    expect(next.answers[0].points).toBe(75);
   });
 
   it('a sequencia sobe a estatistica, mas nao multiplica os pontos', () => {
@@ -245,7 +245,7 @@ describe('ANSWER - pontuacao e estatisticas', () => {
     state = gameReducer(state, answer());
     expect(state.players[0].combo).toBe(2);
     expect(state.answers[0].multiplier).toBe(1);
-    expect(state.answers[0].points).toBe(300);
+    expect(state.answers[0].points).toBe(100);
     expect(state.players[0].bestCombo).toBe(2);
   });
 
@@ -254,7 +254,7 @@ describe('ANSWER - pontuacao e estatisticas', () => {
     const next = gameReducer(state, answer());
     expect(next.lastResult?.reaction).toBe('reactAmazing');
     expect(next.lastResult?.multiplier).toBe(1);
-    expect(next.lastResult?.points).toBe(300);
+    expect(next.lastResult?.points).toBe(100);
   });
 
   it('bestCombo nao diminui quando o combo e quebrado', () => {
@@ -306,8 +306,8 @@ describe('ANSWER - power-up double', () => {
   it('dobra os pontos de um acerto e consome a flag', () => {
     const state = withPlayer(started(solo()), 0, { doubleNext: true });
     const next = gameReducer(state, answer());
-    expect(next.answers[0].points).toBe(600);
-    expect(next.players[0].score).toBe(600);
+    expect(next.answers[0].points).toBe(200);
+    expect(next.players[0].score).toBe(200);
     expect(next.players[0].doubleNext).toBe(false);
   });
 
@@ -663,13 +663,12 @@ describe('NEXT', () => {
       return state;
     }
 
-    it('concede 500 pontos em partida solo sem erros com 5+ perguntas', () => {
+    it('marca partida perfeita solo sem erros com 5+ perguntas (bonus 0 para manter escala 1000)', () => {
       const done = playPerfect(5);
       expect(done.phase).toBe('finished');
       expect(done.perfect).toBe(true);
       expect(done.perfectBonus).toBe(PERFECT_BONUS);
-      const rawScore = done.players[0].score - PERFECT_BONUS;
-      expect(rawScore).toBeGreaterThan(0);
+      expect(done.players[0].score).toBe(500);
     });
 
     it('nao concede com menos de 5 perguntas', () => {

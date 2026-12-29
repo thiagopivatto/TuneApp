@@ -3,6 +3,9 @@ import { defineText } from './defineText';
 /** Textos da area "online" (lobby / sala de espera). Chaves com prefixo "lobby". */
 export default defineText({
   en: {
+    networkOnline: 'Online',
+    networkReconnecting: 'Reconnecting',
+    networkOffline: 'Offline',
     lobbyCopyCode: 'Copy code',
     lobbyCopyLink: 'Share',
     lobbyCopied: 'Copied!',
@@ -24,6 +27,9 @@ export default defineText({
     rankedRoomUnavailable: 'Ranked rooms are not available on this server yet.',
   },
   pt: {
+    networkOnline: 'Conectado',
+    networkReconnecting: 'Reconectando',
+    networkOffline: 'Sem conexão',
     lobbyCopyCode: 'Copiar código',
     lobbyCopyLink: 'Compartilhar',
     lobbyCopied: 'Copiado!',
@@ -45,6 +51,9 @@ export default defineText({
     rankedRoomUnavailable: 'Salas ranqueadas ainda não estão disponíveis neste servidor.',
   },
   es: {
+    networkOnline: 'En línea',
+    networkReconnecting: 'Reconectando',
+    networkOffline: 'Sin conexión',
     lobbyCopyCode: 'Copiar código',
     lobbyCopyLink: 'Compartir',
     lobbyCopied: '¡Copiado!',

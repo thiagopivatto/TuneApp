@@ -4,6 +4,8 @@ import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
 import { loadProgress } from '../storage/progress';
 import PlayerMark from './game/PlayerMark';
+import Mark from './brand/Mark';
+import QuickMuteButton from './ui/QuickMuteButton';
 import { useVolume } from '../context/VolumeContext';
 import { audioEngine } from '../audio/audioEngine';
 import { isLiteDevice, tracksToWarm } from '../audio/liteMode';
@@ -428,7 +430,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
   const revealed = state.phase === 'reveal';
   const ratio = limitMs > 0 ? round.timeLeftMs / limitMs : 0;
   const lite = isLiteDevice();
-  const blurPx = lite || revealed ? 0 : state.phase === 'question' ? Math.round(24 - 12 * (1 - ratio)) : 26;
+  const blurPx = lite || revealed ? 0 : state.phase === 'question' ? Math.round(4 + 8 * ratio) : 10;
   const result = state.lastResult;
   const playerTags = state.players.map((p) => p.name);
 
@@ -464,7 +466,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
       : t('gameRoundShort', { n: state.index + 1, total: state.questions.length });
 
   return (
-    <div className="h-full relative overflow-hidden font-sans">
+    <div className="bento-screen h-full relative overflow-hidden font-sans">
       <Confetti burstKey={confettiKey} amount={90} />
       <ComboScreenGlow streak={multi ? 0 : state.players[0].combo} />
 
@@ -488,16 +490,21 @@ export default function Game({ session, onFinish, onQuit }: Props) {
 
       <motion.div
         animate={shake}
-        className="relative z-10 mx-auto flex h-full w-full max-w-[72rem] flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] sm:px-4"
+        className="relative z-10 mx-auto flex h-full w-full max-w-[72rem] flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] sm:gap-2 sm:px-4"
       >
         <div className="sr-only" aria-live="polite" role="status">
           {announcement}
         </div>
 
         {/* Cabecalho enxuto */}
-        <div className="shrink-0 flex items-center justify-between gap-2">
+        <header className="bento-hud shrink-0 flex items-center justify-between gap-2 px-2 py-1.5">
           <div className="flex items-center gap-2 min-w-0">
             <QuitButton onClick={() => setShowQuit(true)} />
+            <Mark size="sm" light />
+            <div className="min-w-0 max-w-[9rem] leading-tight max-sm:hidden">
+              <div className="truncate text-[10px] font-bold uppercase tracking-wide text-white/65">{t(MODE_KEYS[settings.mode])}</div>
+              <div className="truncate text-xs font-bold text-white">{session.label}</div>
+            </div>
             {canPause && (
               <Button
                 variant="ghost"
@@ -520,8 +527,9 @@ export default function Game({ session, onFinish, onQuit }: Props) {
             )}
             <HudPill>{roundLabel}</HudPill>
           </div>
-          {!multi && (
-            <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <QuickMuteButton />
+            {!multi && <>
               <ComboBadge streak={state.players[0].combo} />
               {settings.mode === 'marathon' && (
                 <HudPill>
@@ -555,9 +563,9 @@ export default function Game({ session, onFinish, onQuit }: Props) {
                   {animatedScore}
                 </motion.span>
               </HudPill>
-            </div>
-          )}
-        </div>
+            </>}
+          </div>
+        </header>
 
         {multi && (
           <div className="shrink-0">
@@ -572,7 +580,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
           </div>
         )}
 
-        <div className="shrink-0">
+        <div className="bento-hud shrink-0 px-2 py-1.5">
           <TimerBar
             getElapsed={() => getSnapshot().elapsedMs}
             limitMs={limitMs}
@@ -585,7 +593,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
 
         <div className="flex min-h-0 flex-1 flex-col gap-2 lg:flex-row lg:gap-6">
           {/* Capa do album (nitida na revelacao) */}
-          <div className="relative min-h-[6.5rem] flex-1 lg:min-h-0 lg:flex-[1.1]">
+          <div className="bento-panel relative min-h-[6.5rem] flex-1 overflow-hidden lg:min-h-0 lg:flex-[1.1]">
             {question && (
               <CoverArt
                 src={question.track.album.cover}
@@ -611,7 +619,7 @@ export default function Game({ session, onFinish, onQuit }: Props) {
           </div>
 
           {/* Pergunta (ou faixa de revelacao), respostas e power-ups */}
-          <div className="shrink-0 lg:flex-1 lg:min-h-0 flex flex-col justify-center gap-2">
+          <div className="bento-panel shrink-0 lg:flex-1 lg:min-h-0 flex flex-col justify-center gap-2 p-2 sm:p-3">
             <div className="flex min-h-[6rem] flex-col justify-center">
               {revealed && question ? (
                 <RevealCard
@@ -729,11 +737,11 @@ export default function Game({ session, onFinish, onQuit }: Props) {
           role="dialog"
           aria-modal="true"
           aria-label={t('gamePaused')}
-          className="absolute inset-0 z-30 flex items-center justify-center bg-ink/70 p-4"
+          className="absolute inset-0 z-30 flex items-center justify-center bg-scrim/75 p-4 backdrop-blur-sm"
         >
-          <div className="flex w-full max-w-sm flex-col gap-4 rounded-3xl border-[3px] border-ink bg-white p-5 text-ink shadow-pop">
-            <p className="text-center font-display text-2xl font-bold">{t('gamePaused')}</p>
-            <Button variant="blue" size="lg" block onClick={() => setPaused(false)}>
+          <div className="bento-panel flex w-full max-w-sm flex-col gap-4 rounded-3xl border border-white/15 bg-[#1c2042]/95 p-6 text-white shadow-pop">
+            <p className="text-center font-display text-2xl font-bold text-white text-outline">{t('gamePaused')}</p>
+            <Button variant="primary" size="lg" block onClick={() => setPaused(false)}>
               {t('continue')}
             </Button>
           </div>

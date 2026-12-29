@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { LanguageProvider } from '../../../src/context/LanguageContext';
+import { VolumeProvider } from '../../../src/context/VolumeContext';
 import OnlineLobby from '../../../src/components/online/OnlineLobby';
 import {
   enqueueOrFindMatch,
@@ -108,7 +109,9 @@ function makeProps(overrides: Partial<Props> = {}): Props {
 function ui(props: Props) {
   return (
     <LanguageProvider>
-      <OnlineLobby {...props} />
+      <VolumeProvider>
+        <OnlineLobby {...props} />
+      </VolumeProvider>
     </LanguageProvider>
   );
 }
@@ -1119,13 +1122,13 @@ describe('OnlineLobby - pronto, ranqueada, aviso de saida e compartilhar', () =>
     setBundle(makeMatch(), both);
     const { props } = renderLobby();
     await flush();
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText('Ana left the room')).not.toBeInTheDocument();
 
     setBundle(makeMatch(), [makePlayer()]);
     await act(async () => fake.handlers.refresh({ payload: {} }));
-    expect(screen.getByRole('status')).toHaveTextContent('Ana left the room');
+    expect(screen.getByText('Ana left the room')).toBeInTheDocument();
     await advance(4500);
-    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    expect(screen.queryByText('Ana left the room')).not.toBeInTheDocument();
 
     setBundle(null);
     await act(async () => fake.handlers.refresh({ payload: {} }));
@@ -1139,7 +1142,7 @@ describe('OnlineLobby - pronto, ranqueada, aviso de saida e compartilhar', () =>
     await flush();
     setBundle(makeMatch(), [makePlayer()]);
     await act(async () => fake.handlers.refresh({ payload: {} }));
-    expect(screen.getByRole('status')).toHaveTextContent('Ana left the room');
+    expect(screen.getByText('Ana left the room')).toBeInTheDocument();
     view.unmount();
   });
 
@@ -1238,10 +1241,10 @@ describe('OnlineLobby - pronto, ranqueada, aviso de saida e compartilhar', () =>
     await flush();
     setBundle(makeMatch(), [makePlayer(), makePlayer({ actorKey: 'u:bob', userId: 'bob', displayName: 'Bob' })]);
     await act(async () => fake.handlers.refresh({ payload: {} }));
-    expect(screen.getByRole('status')).toHaveTextContent('Ana left the room');
+    expect(screen.getByText('Ana left the room')).toBeInTheDocument();
     setBundle(makeMatch(), [makePlayer()]);
     await act(async () => fake.handlers.refresh({ payload: {} }));
-    expect(screen.getByRole('status')).toHaveTextContent('Bob left the room');
+    expect(screen.getByText('Bob left the room')).toBeInTheDocument();
   });
 
   it('falha de edicao que nao e Error usa a mensagem padrao', async () => {

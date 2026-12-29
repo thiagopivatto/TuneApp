@@ -61,12 +61,7 @@ const CATEGORIES: { id: Category; icon: string; label: TranslationKey; color: st
   { id: 'language', icon: '🗣️', label: 'tabLanguages', color: 'bg-candy-green text-ink' },
 ];
 
-const GROUPS: { title: TranslationKey; ids: Category[] }[] = [
-  { title: 'groupSearch', ids: ['artist', 'genre', 'playlist'] },
-  { title: 'groupForYou', ids: ['dna', 'suggestions', 'recent'] },
-  { title: 'groupDiscover', ids: ['trending', 'random', 'screens'] },
-  { title: 'groupWorld', ids: ['decade', 'country', 'language'] },
-];
+
 
 const DECADES = [
   { id: '50', name: '1950s' },
@@ -364,30 +359,20 @@ export default function MusicPicker({
             />
             {!searchingAll && (
               <>
-                <div className="flex flex-col gap-2">
-                  {GROUPS.map((group) => (
-                    <div key={group.title} className="min-w-0">
-                      <p className="mb-1 text-xs font-bold text-white/80">{t(group.title)}</p>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        {categories
-                          .filter((item) => group.ids.includes(item.id))
-                          .map((item) => (
-                            <button
-                              key={item.id}
-                              type="button"
-                              aria-label={t(item.label)}
-                              title={t(TYPE_HINTS[item.id])}
-                              onClick={() => setCategory(item.id)}
-                              className={`flex min-h-[4.25rem] flex-col items-center justify-center gap-0.5 rounded-2xl border-[3px] border-ink p-1.5 text-center shadow-pop-sm lg:min-h-[3.5rem] xl:min-h-[4.25rem] ${item.color}`}
-                            >
-                              <span aria-hidden="true" className="text-lg leading-none">
-                                {item.icon}
-                              </span>
-                              <span className="font-display text-xs font-bold leading-tight">{t(item.label)}</span>
-                            </button>
-                          ))}
-                      </div>
-                    </div>
+                <div className="bento-category-grid grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                  <span className="sr-only">{t('groupWorld')}</span>
+                  {categories.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-label={t(item.label)}
+                      title={t(TYPE_HINTS[item.id])}
+                      onClick={() => setCategory(item.id)}
+                      className={`bento-interactive flex min-h-10 items-center justify-start gap-2 rounded-xl border border-white/15 px-2.5 py-1.5 text-left shadow-none ${item.color}`}
+                    >
+                      <span aria-hidden="true" className="shrink-0 text-lg leading-none">{item.icon}</span>
+                      <span className="min-w-0 font-display text-xs font-bold leading-tight">{t(item.label)}</span>
+                    </button>
                   ))}
                 </div>
               </>

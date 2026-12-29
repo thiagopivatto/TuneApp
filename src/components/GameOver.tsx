@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { GameSummary } from '../game/summary';
 import { Source } from '../types/game';
@@ -82,18 +82,6 @@ export default function GameOver({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const highlights = useMemo(() => {
-    const flat = summary.history.flatMap((round) =>
-      round.answers.map((answer) => ({ answer, track: round.question.track }))
-    );
-    const fastest = flat
-      .filter((item) => item.answer.correct && !item.answer.timedOut)
-      .sort((a, b) => a.answer.elapsedMs - b.answer.elapsedMs)[0];
-    const missed = flat.find((item) => !item.answer.correct);
-    const bestCombo = Math.max(0, ...summary.players.map((player) => player.bestCombo));
-    return { fastest, missed, bestCombo };
-  }, [summary]);
-
   const [similar, setSimilar] = useState<Source[]>([]);
   const [voting, setVoting] = useState(false);
   const [picked, setPicked] = useState(0);
@@ -160,62 +148,34 @@ export default function GameOver({
     }
   };
 
-  const statCols = avgSeconds !== null ? 'grid-cols-4' : 'grid-cols-3';
+  const statCols = avgSeconds !== null ? 'grid-cols-3' : 'grid-cols-2';
   const visibleSimilar = similar.slice(0, 5);
 
   return (
-    <div className="h-full overflow-hidden">
+    <div className="bento-screen h-full overflow-hidden">
       <Confetti burstKey={confettiKey} amount={multi ? 160 : 130} />
 
-      <div className="mx-auto flex h-full max-w-5xl flex-col gap-1.5 overflow-hidden px-3 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] sm:gap-2 sm:px-5 sm:py-2">
+      <div className="mx-auto flex h-full max-w-6xl flex-col gap-2 overflow-hidden px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:gap-2.5 sm:px-5 sm:py-3">
         <motion.div
           initial={reduceMotion ? false : { opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
-          className="shrink-0 text-center"
+          className="bento-topbar flex shrink-0 items-center justify-center gap-3 px-4 py-2 text-center"
         >
-          <div className="mb-1 flex items-center justify-center gap-2 max-sm:hidden">
-            <Mark size="sm" light />
-            <span aria-hidden="true" className="text-2xl leading-none">
-              {celebrate ? '🏆' : '🎵'}
-            </span>
+          <Mark size="sm" light />
+          <div className="min-w-0">
+            <h1 className="font-display text-xl font-bold leading-tight text-white text-outline sm:text-3xl">
+              {celebrate ? '🏆 ' : ''}{headerTitle}
+            </h1>
+            <p className="truncate text-xs font-bold text-white/80 sm:text-sm">
+              {summary.session.label} · {t(`mode_${settings.mode}` as TranslationKey)} ·{' '}
+              {t(`diff_${settings.difficulty}` as TranslationKey)}
+            </p>
           </div>
-          <h1 className="font-display text-xl font-bold leading-tight text-white text-outline sm:text-3xl">
-            {headerTitle}
-          </h1>
-          <p className="truncate text-xs font-bold text-white/90 sm:text-sm">
-            {summary.session.label} · {t(`mode_${settings.mode}` as TranslationKey)} ·{' '}
-            {t(`diff_${settings.difficulty}` as TranslationKey)}
-          </p>
         </motion.div>
 
-        {(highlights.fastest || highlights.missed || highlights.bestCombo > 0) && (
-          <div className="grid shrink-0 grid-cols-3 gap-2 [@media(max-height:719px)]:hidden">
-            {highlights.fastest && (
-              <Card tone="yellow" className="!p-2">
-                <div className="text-xs font-bold uppercase tracking-wide opacity-70">{t('overHighlightFast')}</div>
-                <div className="truncate font-display text-sm font-bold">{highlights.fastest.track.title}</div>
-                <div className="text-xs font-semibold tabular-nums">{(highlights.fastest.answer.elapsedMs / 1000).toFixed(1)}s</div>
-              </Card>
-            )}
-            {highlights.bestCombo > 0 && (
-              <Card tone="pink" className="!p-2">
-                <div className="text-xs font-bold uppercase tracking-wide opacity-80">{t('overHighlightCombo')}</div>
-                <div className="font-display text-2xl font-bold leading-none">🔥 {highlights.bestCombo}</div>
-              </Card>
-            )}
-            {highlights.missed && (
-              <Card tone="white" className="!p-2">
-                <div className="text-xs font-bold uppercase tracking-wide opacity-70">{t('overHighlightMiss')}</div>
-                <div className="truncate font-display text-sm font-bold">{highlights.missed.track.title}</div>
-                <div className="truncate text-xs font-semibold opacity-70">{highlights.missed.track.artist.name}</div>
-              </Card>
-            )}
-          </div>
-        )}
-
-        {/* Painel unico rolavel: no celular tudo empilhado; no desktop duas colunas independentes. */}
-        <div className="flex min-h-0 flex-1 flex-col gap-1.5 max-lg:scroll-y sm:gap-2 lg:flex-row lg:overflow-hidden">
-          <div className="flex shrink-0 flex-col gap-1.5 sm:gap-2 lg:w-5/12 lg:min-h-0">
+        {/* Painel principal: no celular tudo empilhado; no desktop duas colunas com lista completa e sem cortes. */}
+        <div className="flex min-h-0 flex-1 flex-col gap-2 max-lg:scroll-y lg:flex-row lg:overflow-hidden">
+          <div className="flex shrink-0 flex-col gap-2 lg:w-5/12 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
             {onlineMeta ? (
               <>
                 {onlineMeta.isRanked && onlineSelf && (
@@ -256,7 +216,7 @@ export default function GameOver({
                               {isMe && <Chip tone="grape">{t('overYou')}</Chip>}
                             </div>
                             <div className="text-xs font-semibold opacity-70">
-                              {p.correct}/{summary.totalQuestions} · 🔥 {p.bestCombo}
+                              {p.correct}/{summary.totalQuestions}
                             </div>
                             {p.fastestMs !== null && (
                               <div className="text-xs font-semibold tabular-nums">{(p.fastestMs / 1000).toFixed(1)}s</div>
@@ -310,7 +270,6 @@ export default function GameOver({
                     value={`${solo.correct}/${summary.totalQuestions}`}
                   />
                   <StatTile compact tone="blue" label={t('accuracy')} value={`${accuracy}%`} />
-                  <StatTile compact tone="yellow" label={t('bestCombo')} icon="🔥" value={solo.bestCombo} />
                   {avgSeconds !== null && <StatTile compact tone="pink" label={t('overAvgTime')} value={`${avgSeconds}s`} />}
                 </div>
               </>
@@ -335,7 +294,7 @@ export default function GameOver({
                         <div className="font-display text-lg font-bold truncate">{player.name}</div>
                         <div className="font-display text-4xl font-bold leading-none tabular-nums">{player.score}</div>
                         <div className="text-xs font-bold opacity-70 mt-1">
-                          {player.correct}/{summary.totalQuestions} · 🔥 {player.bestCombo}
+                          {player.correct}/{summary.totalQuestions}
                         </div>
                       </Card>
                     </motion.div>
@@ -366,23 +325,23 @@ export default function GameOver({
             )}
           </div>
 
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 lg:overflow-hidden">
           {/* Musicas da partida */}
-          <Card tone="white" flush className="flex shrink-0 flex-col overflow-hidden">
-            <h2 className="shrink-0 border-b-[3px] border-ink bg-grape-100 px-3 py-0.5 font-display text-sm font-bold sm:py-1 sm:text-base">
+          <Card tone="white" flush className="flex min-h-0 flex-1 flex-col overflow-hidden">
+            <h2 className="shrink-0 border-b border-ink/15 bg-grape-100 px-3 py-1.5 font-display text-sm font-bold sm:text-base">
               {t('songsPlayed')}
             </h2>
-            <ul className="grid grid-cols-2 gap-1 p-1 sm:p-1.5">
+            <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-1 gap-1.5 overflow-y-auto p-2 scroll-y sm:grid-cols-2">
               {summary.history.map((round, index) => {
                 const track = round.question.track;
                 const info = summary.details[track.id];
                 const album = info?.albumTitle ?? track.album.title;
                 return (
-                  <li key={`${round.question.id}-${index}`} className="flex min-w-0 items-center gap-1.5 rounded-xl bg-grape-50 px-1 py-0.5 sm:px-1.5 sm:py-1">
+                  <li key={`${round.question.id}-${index}`} className="flex min-w-0 items-center gap-2 rounded-xl border border-ink/10 bg-grape-50 px-2 py-1.5">
                     <img
                       src={track.album.cover}
                       alt=""
-                      className="h-7 w-7 shrink-0 rounded-md border border-ink object-cover bg-grape-100"
+                      className="h-9 w-9 shrink-0 rounded-md border border-ink/20 object-cover bg-grape-100"
                       loading="lazy"
                     />
                     <span className="min-w-0 flex-1 leading-tight">
@@ -454,7 +413,7 @@ export default function GameOver({
           </div>
         </div>
 
-        <div className="grid shrink-0 grid-cols-3 gap-1.5 rounded-2xl bg-grape-900/95 p-1.5 sm:gap-2 sm:p-2">
+        <div className="bento-action-deck grid shrink-0 grid-cols-3 gap-1.5 p-1.5 sm:gap-2 sm:p-2">
           {onlineMeta && onRematch && (
             <Button variant="pink" size="md" className="col-span-3" onClick={() => setVoting((open) => !open)}>
               {t('rematch')}

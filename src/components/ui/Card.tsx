@@ -21,7 +21,7 @@ const TONES: Record<CardTone, string> = {
 /** Cartao com contorno escuro e sombra dura (base visual de todos os paineis). */
 export default function Card({ tone = 'paper', flush = false, className = '', children, ...rest }: CardProps) {
   const classes = [
-    'rounded-3xl border-[3px] border-ink shadow-pop',
+    'bento-card rounded-3xl border-[3px] border-ink shadow-pop',
     TONES[tone],
     flush ? '' : 'p-4',
     className,

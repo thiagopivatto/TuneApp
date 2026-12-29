@@ -47,7 +47,7 @@ function Block({
 
   return (
     <section
-      className={`flex min-h-0 min-w-0 flex-col gap-2 rounded-3xl border-[3px] border-ink p-3 ${
+      className={`flex min-h-0 min-w-0 flex-col gap-2 bento-panel rounded-3xl border-[3px] border-ink p-3 ${
         paper ? 'bg-white text-ink shadow-pop-sm' : 'bg-white/10'
       } ${className}`}
     >
@@ -94,7 +94,7 @@ interface Props {
 }
 
 /**
- * Tela inicial no computador: bento de 3 colunas que espelha os passos 1, 2 e 3 do celular.
+ * Tela inicial no computador: modos e tipos de música acima dos ajustes minimalistas.
  * Modos numa lista à esquerda, tipos e busca no centro, ajustes e JOGAR fixos à direita.
  */
 export default function WideLayout({
@@ -116,7 +116,7 @@ export default function WideLayout({
   return (
     <div
       data-testid="wide-layout"
-      className="grid min-h-0 flex-1 grid-cols-[13rem_minmax(0,1fr)_16rem] gap-3 xl:grid-cols-[17rem_minmax(0,1fr)_19rem]"
+      className="grid min-h-0 flex-1 grid-cols-[minmax(19rem,1fr)_minmax(0,1.65fr)] grid-rows-[minmax(0,1fr)_auto] gap-3"
     >
       <Block
         step={1}
@@ -126,7 +126,7 @@ export default function WideLayout({
         onToggle={onToggleMode}
         toggleLabel={modeToggleLabel}
       >
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">{modes}</div>
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pr-0.5">{modes}</div>
       </Block>
 
       <Block
@@ -141,15 +141,13 @@ export default function WideLayout({
           ) : undefined
         }
       >
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1">{music}</div>
+        <div className="bento-music-content min-h-0 flex-1 overflow-y-auto pr-1">{music}</div>
       </Block>
 
-      <div className="flex min-h-0 flex-col gap-3">
-        <Block step={3} title={settingsTitle} choice={settingsChoice} tone="paper" className="flex-1">
-          <div className="min-h-0 flex-1 overflow-y-auto">{settings}</div>
-        </Block>
-        <div className="shrink-0">{play}</div>
-      </div>
+      <Block step={3} title={settingsTitle} choice={settingsChoice} tone="paper" className="bento-settings-panel col-span-2 flex-row items-center gap-4">
+        <div className="bento-settings-content min-w-0 flex-1">{settings}</div>
+        <div className="bento-play-slot w-44 shrink-0">{play}</div>
+      </Block>
     </div>
   );
 }

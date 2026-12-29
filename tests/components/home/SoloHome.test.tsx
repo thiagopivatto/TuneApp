@@ -1,6 +1,7 @@
-import { act, screen } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SoloHome from '../../../src/components/home/SoloHome';
+import { GAME_MODES } from '../../../src/types/game';
 import { loadPrefs } from '../../../src/components/home/prefs';
 import { translations } from '../../../src/i18n/translations';
 import { renderWithProviders } from '../../helpers/g8-render';
@@ -12,7 +13,7 @@ vi.mock('../../../src/services/music', async () => (await import('../../helpers/
 const pt = translations.pt;
 const surprise = { id: 'random', type: 'random' as const, name: pt.surprise, emoji: '🎲' };
 
-function setup(extra: { wide?: boolean; isLoading?: boolean } = {}) {
+function setup(extra: { wide?: boolean; isLoading?: boolean; initialSource?: typeof surprise | null } = {}) {
   if (extra.wide) {
     window.matchMedia = ((query: string) => ({
       matches: query.includes('1024'),
@@ -34,12 +35,18 @@ function setup(extra: { wide?: boolean; isLoading?: boolean } = {}) {
       onChange={onChange}
       taste={makeTaste()}
       isLoading={extra.isLoading ?? false}
-      initialSource={surprise}
+      initialSource={extra.initialSource === undefined ? null : extra.initialSource}
       onStart={onStart}
       onOpenProfile={onOpenProfile}
     />
   );
   return { ...view, onChange, onStart, onOpenProfile, user: userEvent.setup() };
+}
+
+async function selectAllSettings(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole('radio', { name: pt.diff_easy }));
+  await user.click(within(screen.getByRole('radiogroup', { name: pt.questionsCount })).getByRole('radio', { name: '10' }));
+  await user.click(within(screen.getByRole('radiogroup', { name: pt.settingChoices })).getByRole('radio', { name: '4' }));
 }
 
 const originalMatchMedia = window.matchMedia;
@@ -51,48 +58,47 @@ beforeEach(() => {
 });
 
 describe('SoloHome', () => {
-  it('no celular mostra os títulos com a escolha, a fonte retraída, os ajustes e o JOGAR', async () => {
-    const { onStart, user } = setup();
-    expect(screen.getByTestId('solo-home')).toBeInTheDocument();
-    expect(screen.queryByTestId('wide-layout')).toBeNull();
-    expect(screen.queryByTestId('quick-play')).toBeNull();
-    expect(screen.getByRole('button', { name: `${pt.stepMode}: ${pt.mode_classic}` })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getByRole('heading', { level: 2, name: `${pt.musicType}: ${pt.surprise}` })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: `${pt.stepSettings}: ${pt.diff_easy}` })).toBeInTheDocument();
-    expect(screen.getByTestId('selected-source')).toHaveTextContent(pt.surprise);
-    expect(screen.queryByRole('button', { name: pt.tabSuggestions })).toBeNull();
-    expect(screen.queryByText(/por rodada/)).toBeNull();
-    await user.click(screen.getByTestId('solo-play'));
-    expect(onStart).toHaveBeenCalledWith(surprise);
-  });
-
-  it('expandir o modo, escolher outro e retrair de novo', async () => {
+  it.each(GAME_MODES)('permite escolher o modo %s (todos sempre visiveis em 3x2)', async (mode) => {
     const { onChange, user } = setup();
-    await user.click(screen.getByRole('button', { name: `${pt.stepMode}: ${pt.mode_classic}` }));
-    await user.click(screen.getByRole('button', { name: pt.mode_year }));
-    expect(onChange).toHaveBeenCalledWith({ mode: 'year' });
+    const modeButtons = screen.getAllByRole('button').filter((button) => button.hasAttribute('aria-pressed'));
+    expect(modeButtons).toHaveLength(GAME_MODES.length);
+    expect(modeButtons[0].parentElement).toHaveClass('grid-cols-3');
+    await user.click(modeButtons[GAME_MODES.indexOf(mode)]);
+    expect(onChange).toHaveBeenCalledWith({ mode });
   });
 
-  it('limpar a fonte reabre a escolha e desliga o JOGAR', async () => {
-    const { user } = setup();
-    await user.click(screen.getByRole('button', { name: pt.homeClearSource }));
+  it('comeca sem nenhuma selecao e deixa JOGAR desabilitado ate escolher tudo', async () => {
+    const { onStart, user } = setup();
     expect(screen.getByTestId('solo-play')).toBeDisabled();
-    expect(screen.getByRole('button', { name: pt.tabSuggestions })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: pt.stepMode })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: pt.musicType })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: pt.stepSettings })).toBeInTheDocument();
+    expect(screen.queryByTestId('selected-source')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: pt.mode_classic }));
+    expect(screen.getByTestId('solo-play')).toBeDisabled();
+
     await user.click(screen.getByRole('button', { name: pt.tabSuggestions }));
     await user.click(await screen.findByRole('button', { name: /^Rock/ }));
+    expect(screen.getByRole('heading', { level: 2, name: `${pt.musicType}: Rock` })).toBeInTheDocument();
+    expect(screen.queryByTestId('selected-source')).toBeNull();
+    expect(screen.getByTestId('solo-play')).toBeDisabled();
+
+    await selectAllSettings(user);
     expect(screen.getByTestId('solo-play')).toBeEnabled();
-    expect(screen.getByTestId('selected-source')).toHaveTextContent('Rock');
+    await user.click(screen.getByTestId('solo-play'));
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ name: 'Rock', type: 'genre' }));
   });
 
-  it('no computador usa o layout largo, troca o modo e fecha os detalhes da fonte', async () => {
+  it('no computador usa o layout largo, mostra nome na frente de Tipo de musica e fecha os detalhes da fonte', async () => {
     const { onChange, user } = setup({ wide: true });
     expect(screen.getByTestId('wide-layout')).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: `${pt.stepMode}: ${pt.mode_classic}` })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { level: 2, name: `${pt.musicType}: ${pt.surprise}` })).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: new RegExp(`^${pt.stepMode}: ${pt.mode_classic}`) }));
+    expect(screen.getByRole('heading', { level: 2, name: pt.stepMode })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: pt.musicType })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: pt.mode_year }));
     expect(onChange).toHaveBeenCalledWith({ mode: 'year' });
-    await user.click(screen.getByRole('button', { name: pt.sourceDetails }));
+    await user.click(screen.getByRole('button', { name: pt.tabDecades }));
+    await user.click(screen.getAllByRole('button', { name: pt.sourceDetails })[0]);
     expect(await screen.findByRole('dialog', { name: pt.sourceDetails })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog', { name: pt.sourceDetails })).toBeNull();
@@ -100,7 +106,8 @@ describe('SoloHome', () => {
 
   it('no celular os detalhes da fonte abrem pelo cartão e fecham', async () => {
     const { user } = setup();
-    await user.click(screen.getByRole('button', { name: pt.sourceDetails }));
+    await user.click(screen.getByRole('button', { name: pt.tabDecades }));
+    await user.click(screen.getAllByRole('button', { name: pt.sourceDetails })[0]);
     expect(await screen.findByRole('dialog', { name: pt.sourceDetails })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog', { name: pt.sourceDetails })).toBeNull();
@@ -134,12 +141,13 @@ describe('SoloHome', () => {
 
   it('no modo artista, fonte de artista some e o JOGAR da partida espera outra escolha', async () => {
     const { onChange, rerender, user } = setup();
-    await user.click(screen.getByRole('button', { name: pt.homeClearSource }));
     await user.click(screen.getByRole('button', { name: pt.selectedArtist }));
     await user.type(screen.getByRole('textbox', { name: pt.pickSearchArtist }), 'ab');
     await user.click(await screen.findByRole('button', { name: /Artista 1/ }));
+    await selectAllSettings(user);
+    await user.click(screen.getByRole('button', { name: pt.mode_classic }));
     expect(screen.getByTestId('solo-play')).toBeEnabled();
-    await user.click(screen.getByRole('button', { name: `${pt.stepMode}: ${pt.mode_classic}` }));
+
     await user.click(screen.getByRole('button', { name: pt.mode_artist }));
     expect(onChange).toHaveBeenCalledWith({ mode: 'artist' });
     rerender(
@@ -158,11 +166,12 @@ describe('SoloHome', () => {
   });
 
   it('enquanto carrega o JOGAR fica desabilitado', () => {
-    setup({ isLoading: true });
+    setup({ isLoading: true, initialSource: surprise });
     expect(screen.getByTestId('solo-play')).toBeDisabled();
   });
 
-  it('na maratona o título dos ajustes mostra o relógio', () => {
+  it('na maratona o título dos ajustes mostra o relógio depois de escolhido', async () => {
+    const user = userEvent.setup();
     renderWithProviders(
       <SoloHome
         prefs={{ ...loadPrefs('SA'), mode: 'marathon', marathonSeconds: 120 }}
@@ -174,6 +183,8 @@ describe('SoloHome', () => {
         onOpenProfile={vi.fn()}
       />
     );
+    expect(screen.getByRole('heading', { level: 2, name: pt.stepSettings })).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: '120s' }));
     expect(screen.getByRole('heading', { level: 2, name: `${pt.stepSettings}: ${pt.marathonClock.replace('{n}', '120')}` })).toBeInTheDocument();
   });
 });

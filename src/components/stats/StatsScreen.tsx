@@ -237,7 +237,7 @@ export default function StatsScreen({ onBack, initialEntryId = null, closeDetail
   }
 
   return (
-    <div className="h-full flex flex-col">
+    <div className="bento-screen h-full flex flex-col">
       {header}
       <div className="scroll-y flex-1 min-h-0 px-3 sm:px-5 pb-4">
         <div className="mx-auto flex w-full max-w-[64rem] flex-col gap-4">
