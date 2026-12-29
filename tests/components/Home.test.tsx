@@ -285,7 +285,7 @@ describe('Home', () => {
       const pills = screen.getAllByRole('radio');
       expect(pills).toHaveLength(9);
       const shape = (pill: HTMLElement) =>
-        ['flex', 'h-full', 'flex-1', 'text-xs', 'font-bold'].every((token) => pill.className.split(/\s+/).includes(token));
+        ['flex', 'min-h-10', 'min-w-0', 'text-xs', 'font-black'].every((token) => pill.className.split(/\s+/).includes(token));
       expect(pills.every(shape)).toBe(true);
     });
 
@@ -550,11 +550,12 @@ describe('Home', () => {
       expect(screen.getByTestId('solo-home')).toBeInTheDocument();
     });
 
-    it('a maratona mostra o relogio no titulo dos ajustes depois de selecionado', async () => {
+    it('a maratona mostra o relogio ao lado do titulo do tempo depois de selecionado', async () => {
       const { user } = renderHome({ prefs: { mode: 'marathon', marathonSeconds: 120 } });
       expect(screen.getByRole('heading', { level: 2, name: pt.stepSettings })).toBeInTheDocument();
       await user.click(screen.getByRole('radio', { name: '120s' }));
-      expect(screen.getByRole('heading', { level: 2, name: `${pt.stepSettings}: ${pt.marathonClock.replace('{n}', '120')}` })).toBeInTheDocument();
+      expect(screen.getByRole('heading', { level: 2, name: pt.stepSettings })).toBeInTheDocument();
+      expect(screen.getByText((_, el) => el?.textContent === `${pt.marathonTime}: 120s`)).toBeInTheDocument();
     });
 
     it('solo sem nome de exibicao usa "Voce"', async () => {

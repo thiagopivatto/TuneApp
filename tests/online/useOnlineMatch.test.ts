@@ -1100,6 +1100,7 @@ describe('useOnlineMatch - avanco de rodada (host)', () => {
       playlist: 'duel_1v1',
       isRanked: true,
       selfActorKey: 'user:me',
+      hostActorKey: 'user:me',
       players: finalPlayers,
       matchesPlayedAfter: 8, // duel_1v1 tinha 7 partidas
     });

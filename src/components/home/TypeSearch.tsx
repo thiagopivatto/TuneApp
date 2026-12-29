@@ -6,7 +6,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import LoadingSpinner from '../LoadingSpinner';
 import { Card } from '../ui';
 import SourceGrid from './SourceGrid';
-import { INPUT_CLASS } from './styles';
+import { INPUT_CLASS, SEARCH_ICON_CLASS, SEARCH_WRAP_CLASS } from './styles';
 
 interface Props {
   selected: Source | null;
@@ -104,15 +104,18 @@ export default function TypeSearch({
 
   return (
     <div className="mb-3 flex flex-col gap-3">
-      <input
+      <div className={SEARCH_WRAP_CLASS}>
+        <span aria-hidden="true" className={SEARCH_ICON_CLASS}>⌕</span>
+        <input
         type="text"
         value={query}
         onChange={handleChange}
         placeholder={t(excludeArtists ? 'pickSearchNoArtist' : 'pickSearchAll')}
         aria-label={t(excludeArtists ? 'pickSearchNoArtist' : 'pickSearchAll')}
         autoComplete="off"
-        className={large ? `${INPUT_CLASS} !min-h-[3.5rem] !rounded-full !px-6 !text-lg` : INPUT_CLASS}
-      />
+          className={large ? `${INPUT_CLASS} !pl-11 !min-h-[3.5rem] !text-lg` : INPUT_CLASS}
+        />
+      </div>
       {status === 'loading' && results.length === 0 && (
         <div className="flex justify-center py-6" role="status">
           <LoadingSpinner size="medium" />

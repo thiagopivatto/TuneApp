@@ -100,7 +100,7 @@ function PlayerStrip({ level, onProfile }: { level: number; onProfile: () => voi
 }
 
 const DRAWER_ITEM =
-  'flex min-h-[3rem] items-center gap-2 rounded-2xl border-[3px] border-ink bg-white px-3 text-left font-display text-base font-bold text-ink shadow-pop-sm active:translate-y-[2px]';
+  'bento-interactive flex min-h-[3.25rem] items-center gap-2.5 rounded-2xl border border-white/15 bg-white/10 px-3 text-left font-display text-base font-bold text-white shadow-pop-sm hover:bg-white/15';
 
 const TABS: { id: HomeTab; label: 'homePlaySolo' | 'homePlayOnline' }[] = [
   { id: 'solo', label: 'homePlaySolo' },
@@ -206,8 +206,8 @@ export default function MainMenu({
                 <span aria-hidden="true">{String.fromCodePoint(0x2699, 0xfe0f)}</span> {t('settingsTitle')}
               </button>
             )}
-            <div className="flex items-center justify-between gap-2 rounded-2xl border-[3px] border-ink bg-white px-3 py-2">
-              <span className="font-display text-base font-bold">{t('menuLanguage')}</span>
+            <div className="flex min-h-[3.25rem] items-center justify-between gap-2 rounded-2xl border border-white/15 bg-white/10 px-3 py-2 text-white">
+              <span className="flex items-center gap-2.5 font-display text-base font-bold"><span aria-hidden="true">🌐</span>{t('menuLanguage')}</span>
               <div className="rounded-full bg-grape-900/60 p-1">
                 <LanguageSelector />
               </div>

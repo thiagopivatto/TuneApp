@@ -370,10 +370,11 @@ describe('GameOver - musicas da partida', () => {
     expect(container.querySelector('.overflow-hidden')).toBeInTheDocument();
   });
 
-  it('a lista de musicas tem duas colunas a partir de sm e o painel rola so abaixo de 1024px', () => {
+  it('a lista de musicas tem duas colunas so em xl e o painel rola so abaixo de 1024px', () => {
     const { container } = renderGameOver();
     const list = screen.getByText('Songs Played').closest('div')!.querySelector('ul')!;
-    expect(list).toHaveClass('sm:grid-cols-2');
+    expect(list).toHaveClass('xl:grid-cols-2');
+    expect(list).toHaveClass('overflow-x-hidden');
     const panel = container.querySelector('.max-lg\\:scroll-y');
     expect(panel).not.toBeNull();
     expect(panel).toHaveClass('lg:overflow-hidden');
@@ -519,7 +520,7 @@ describe('GameOver - partida online', () => {
   }
 
   /** Cartao (Card) da linha de um jogador pelo nome exibido. */
-  const rowCard = (name: string) => screen.getByText(name).closest('li')!.firstElementChild as HTMLElement;
+  const rowCard = (name: string) => screen.getByText(name).closest('th') as HTMLElement;
 
   it('vitoria do proprio jogador: titulo "Victory!" e botao "Back to lobby"', async () => {
     const user = userEvent.setup();
@@ -638,7 +639,7 @@ describe('GameOver - partida online', () => {
     expect(screen.getByText('#1')).toBeInTheDocument();
   });
 
-  it('limita a lista a 6 jogadores', () => {
+  it('mostra todos os jogadores em tabela rolavel horizontalmente', () => {
     const players = Array.from({ length: 8 }, (_, i) =>
       makeOnlinePlayer({
         actorKey: `u:${i}`,
@@ -651,8 +652,9 @@ describe('GameOver - partida online', () => {
     );
     renderGameOver({ summary: onlineSummary(makeOnlineMeta({ players, selfActorKey: 'u:0' })), withInspect: true });
     expect(screen.getByText('Jogador5')).toBeInTheDocument();
-    expect(screen.queryByText('Jogador6')).not.toBeInTheDocument();
-    expect(screen.queryByText('Jogador7')).not.toBeInTheDocument();
+    expect(screen.getByText('Jogador6')).toBeInTheDocument();
+    expect(screen.getByText('Jogador7')).toBeInTheDocument();
+    expect(screen.getByTestId('online-results-table')).toHaveClass('overflow-x-auto');
   });
 
   it('mostra o tempo mais rapido quando o jogador tem fastestMs', () => {
@@ -683,7 +685,7 @@ describe('GameOver - partida online', () => {
 
     renderGameOver({ summary: onlineSummary(makeOnlineMeta()) });
     expect(rowCard('Eu').className).toContain('bg-candy-yellow'); // proprio jogador
-    expect(rowCard('Rival').className).toContain('bg-white'); // demais
+    expect(rowCard('Rival').className).toContain('bg-white/10'); // demais
   });
 
   it('perfis clicaveis: botao chama onInspectProfile com o userId', async () => {
@@ -871,7 +873,7 @@ describe('GameOver - artistas parecidos e revanche', () => {
     expect(relatedArtists).not.toHaveBeenCalled();
   });
 
-  it('revanche online: abre a votacao do tema, marca a escolha e avisa o app', async () => {
+  it('revanche online: anfitriao ve votos e comeca com mesmo tema/configuracoes', async () => {
     const onRematch = vi.fn();
     const user = userEvent.setup();
     const session = makeSession({ settings: makeSettings({ multiplayer: 'solo' }) });
@@ -884,20 +886,29 @@ describe('GameOver - artistas parecidos e revanche', () => {
         onRematch={onRematch}
       />
     );
-    expect(screen.queryByText('Vote the next theme')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Rematch' }));
-    expect(screen.getByText('Vote the next theme')).toBeInTheDocument();
-    const trending = screen.getByRole('button', { name: 'Trending' });
-    await user.click(trending);
-    expect(trending).toHaveAttribute('aria-pressed', 'true');
-    expect(onRematch).toHaveBeenLastCalledWith(expect.objectContaining({ id: '0', name: 'Trending' }));
-    await user.click(screen.getByRole('button', { name: 'Same theme' }));
-    expect(onRematch).toHaveBeenLastCalledWith(session.source);
-    await user.click(screen.getByRole('button', { name: 'Pop' }));
-    expect(onRematch).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'pop' }));
-    await user.click(screen.getByRole('button', { name: 'Room playlist' }));
-    expect(onRematch).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'room' }));
-    await user.click(screen.getByRole('button', { name: 'Rematch' }));
-    expect(screen.queryByText('Vote the next theme')).not.toBeInTheDocument();
+    expect(screen.getByText('Rematch votes')).toBeInTheDocument();
+    expect(screen.getByText(/Rival · No rematch vote yet/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Start rematch/ }));
+    expect(onRematch).toHaveBeenCalledTimes(1);
+    expect(onRematch).toHaveBeenCalledWith(session.source);
+  });
+
+  it('revanche online: nao anfitriao vota sem comecar a partida', async () => {
+    const onRematch = vi.fn();
+    const user = userEvent.setup();
+    const meta = makeOnlineMeta({ hostActorKey: 'u:rival' });
+    renderWithProviders(
+      <GameOver
+        summary={makeSummary({ online: meta })}
+        record={makeRecord()}
+        onPlayAgain={noop}
+        onBackToHome={noop}
+        onRematch={onRematch}
+      />
+    );
+    const vote = screen.getByRole('button', { name: 'I want a rematch' });
+    await user.click(vote);
+    expect(screen.getByRole('button', { name: /Rematch vote sent/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(onRematch).not.toHaveBeenCalled();
   });
 });

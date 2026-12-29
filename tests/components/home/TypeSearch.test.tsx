@@ -59,7 +59,8 @@ describe('TypeSearch', () => {
   it('o campo grande usa a classe de destaque', () => {
     const { input } = setup({ large: true });
     expect(input.className).toContain('!min-h-[3.5rem]');
-    expect(input.className).toContain('!rounded-full');
+    expect(input.className).toContain('rounded-2xl');
+    expect(input.className).toContain('!pl-11');
   });
 
   it('no modo artista o placeholder nao menciona artistas e a busca nao chama searchArtists', async () => {

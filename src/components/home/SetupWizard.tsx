@@ -174,7 +174,7 @@ export default function SetupWizard({
               aria-current={step === id ? 'step' : undefined}
               onClick={() => setStep(id)}
               className={`flex h-10 w-10 items-center justify-center rounded-full border-[3px] border-ink font-display text-base font-bold text-ink shadow-pop-sm ${
-                step === id ? 'bg-candy-yellow' : 'bg-white/90'
+                step === id ? 'bg-candy-yellow' : 'bg-white/10 text-white'
               }`}
             >
               {index + 1}
@@ -206,9 +206,11 @@ export default function SetupWizard({
         {step === 'music' && <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">{musicPicker}</div>}
 
         {step === 'setup' && (
-          <div className="flex shrink-0 flex-col">
+          <div className="bento-panel flex min-h-0 flex-1 flex-col !p-3">
             <SettingsCard
               wide={false}
+              bare
+              stacked
               prefs={prefs}
               onChange={onChange}
               room={room}

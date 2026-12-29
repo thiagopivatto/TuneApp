@@ -359,7 +359,7 @@ export default function MusicPicker({
             />
             {!searchingAll && (
               <>
-                <div className="bento-category-grid grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                <div className="bento-category-grid grid flex-1 auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3">
                   <span className="sr-only">{t('groupWorld')}</span>
                   {categories.map((item) => (
                     <button
@@ -368,7 +368,7 @@ export default function MusicPicker({
                       aria-label={t(item.label)}
                       title={t(TYPE_HINTS[item.id])}
                       onClick={() => setCategory(item.id)}
-                      className={`bento-interactive flex min-h-10 items-center justify-start gap-2 rounded-xl border border-white/15 px-2.5 py-1.5 text-left shadow-none ${item.color}`}
+                      className={`bento-interactive flex min-h-[3.25rem] items-center justify-start gap-2 rounded-2xl border border-white/15 px-3 py-2 text-left shadow-pop-sm ${item.color}`}
                     >
                       <span aria-hidden="true" className="shrink-0 text-lg leading-none">{item.icon}</span>
                       <span className="min-w-0 font-display text-xs font-bold leading-tight">{t(item.label)}</span>

@@ -15,7 +15,7 @@ import Profile from './components/Profile';
 import StatsScreen from './components/stats/StatsScreen';
 import { buildQuestions, getTracksForSource } from './services/music';
 import { buildTasteCandidates } from './services/profile';
-import { createRoom, joinRoom } from './online/matchmaking';
+import { createRoom, fetchMatchBundle, joinRoom } from './online/matchmaking';
 import { GameSession, GameSummary } from './game/summary';
 import { GameRecordResult, addRecent, recordGame } from './storage/progress';
 import { addHistoryEntry } from './storage/history';
@@ -189,14 +189,16 @@ function AppContent() {
     [auth, t]
   );
 
-  /* --------- Auto-entrar quando abrir link compartilhado ?room=CODIGO ----- */
+  /* ---- Auto-entrar por link compartilhado /CODIGO (e legado ?room=CODIGO) ---- */
   useEffect(() => {
     if (auth.loading) return;
     const params = new URLSearchParams(window.location.search);
-    const roomParam = params.get('room');
+    const queryRoom = params.get('room');
+    const pathRoom = window.location.pathname.match(/^\/([A-Za-z0-9]{4,8})\/?$/)?.[1];
+    const roomParam = queryRoom ?? (pathRoom && pathRoom.toLowerCase() !== 'admin' ? pathRoom : null);
     if (!roomParam) return;
 
-    window.history.replaceState({}, '', window.location.pathname);
+    if (queryRoom) window.history.replaceState({}, '', window.location.pathname);
     if (auth.isConfigured) {
       void handleOnlineStart({
         kind: 'join_room',
@@ -248,6 +250,19 @@ function AppContent() {
   const returnToLobby = async (source: Source): Promise<boolean> => {
     const matchId = result?.summary.online?.matchId;
     if (matchId && supabase) {
+      const bundle = await Promise.resolve().then(() => fetchMatchBundle(matchId)).catch(() => null);
+      if (bundle?.match?.status === 'lobby') {
+        setLobbyState({
+          mode: 'room',
+          matchId,
+          queuePlaylist: result?.summary.online?.playlist ?? 'casual',
+          regions: [auth.region],
+          preferredSource: source,
+        });
+        setResult(null);
+        setScreen('online_lobby');
+        return true;
+      }
       const { error } = await supabase.rpc('rematch_match', {
         p_match_id: matchId,
         p_actor_key: auth.actorKey,
@@ -265,13 +280,16 @@ function AppContent() {
         setScreen('online_lobby');
         return true;
       }
+      setError(t('startGameError'));
     }
     return false;
   };
 
   const handleRematch = async (source: Source) => {
     if (await returnToLobby(source)) return;
-    if (lastOnlineReq) {
+    // Com partida online existente, nao cria outra sala silenciosamente: o erro
+    // ja foi mostrado e a tela de resultados continua disponivel para tentar de novo.
+    if (!result?.summary.online && lastOnlineReq) {
       await handleOnlineStart({ ...lastOnlineReq, preferredSource: source });
     }
   };
@@ -281,11 +299,7 @@ function AppContent() {
     if (summary?.online) {
       // "Voltar para o lobby": mesma sala, mesmo código e mesmos jogadores, com a música atual.
       if (await returnToLobby(summary.session.source)) return;
-      if (lastOnlineReq) {
-        return handleOnlineStart(
-          lastOnlineReq.kind === 'join_room' ? { ...lastOnlineReq, kind: 'queue', playlist: 'casual' } : lastOnlineReq
-        );
-      }
+      return Promise.resolve();
     }
     if (!session) return Promise.resolve();
     return startGame(session.source, session.settings, 'over');
@@ -328,6 +342,9 @@ function AppContent() {
 
   const handleHome = useCallback(() => {
     audioEngine.stopAll();
+    if (/^\/[A-Za-z0-9]{4,8}\/?$/.test(window.location.pathname) && window.location.pathname !== '/admin') {
+      window.history.replaceState({}, '', '/');
+    }
     auth.setPresenceActivity('online');
     setScreen('home');
     setSession(null);

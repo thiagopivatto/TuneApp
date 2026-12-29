@@ -516,6 +516,7 @@ export function useOnlineMatch(matchId: string, onFinish: (summary: GameSummary)
               playlist: match?.playlist ?? 'casual',
               isRanked: Boolean(match?.isRanked),
               selfActorKey: auth.actorKey,
+              hostActorKey: match?.hostActorKey,
               players: effectivePlayers,
               matchesPlayedAfter: prevMatches + 1,
             },

@@ -4,7 +4,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import LoadingSpinner from '../LoadingSpinner';
 import { Card, EmptyState } from '../ui';
 import SourceGrid from './SourceGrid';
-import { INPUT_CLASS } from './styles';
+import { INPUT_CLASS, SEARCH_ICON_CLASS, SEARCH_WRAP_CLASS } from './styles';
 
 type Status = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -48,15 +48,18 @@ export default function SearchPanel({ search, placeholder, selected, onSelect }:
 
   return (
     <div className="h-full min-h-0 flex flex-col gap-3">
-      <input
-        type="text"
+      <div className={SEARCH_WRAP_CLASS}>
+        <span aria-hidden="true" className={SEARCH_ICON_CLASS}>⌕</span>
+        <input
+          type="text"
         value={query}
         onChange={handleChange}
         placeholder={placeholder}
         aria-label={placeholder}
         autoComplete="off"
-        className={`shrink-0 ${INPUT_CLASS}`}
-      />
+          className={`${INPUT_CLASS} !pl-11`}
+        />
+      </div>
 
       <div className="flex-1 min-h-0 scroll-y pb-2">
         {status === 'loading' && (

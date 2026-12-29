@@ -68,11 +68,7 @@ export default function SoloHome({
     if (prefs.mode === 'artist' && source?.type === 'artist') setSource(null);
   }, [prefs.mode, source]);
 
-  const marathon = prefs.mode === 'marathon';
   const modeName = t(`mode_${prefs.mode}` as TranslationKey);
-  const settingsName = marathon
-    ? t('marathonClock', { n: prefs.marathonSeconds })
-    : t(`diff_${prefs.difficulty}` as TranslationKey);
   const onSettingsChange = (patch: Partial<StoredPrefs>) => {
     onChange(patch);
     setSelection((current) => ({
@@ -90,14 +86,6 @@ export default function SoloHome({
         ? selection.marathonSeconds
         : selection.questionsCount;
   const readyToPlay = selection.mode && Boolean(source) && selection.difficulty && countReady && selection.choices;
-  const settingsChoice = marathon
-    ? selection.marathonSeconds
-      ? settingsName
-      : undefined
-    : selection.difficulty
-      ? settingsName
-      : undefined;
-
   const playButton = (
     <PlayButton
       variant={wide ? 'hero' : 'bar'}
@@ -134,7 +122,8 @@ export default function SoloHome({
 
   const modePicker = (
     <ModePicker
-      compact
+      compact={!wide}
+      list={wide}
       columns={3}
       value={selection.mode ? prefs.mode : null}
       multiplayer="solo"
@@ -151,10 +140,9 @@ export default function SoloHome({
           musicChoice={source?.name}
           settingsTitle={t('stepSettings')}
           modeChoice={selection.mode ? modeName : undefined}
-          settingsChoice={settingsChoice}
           modes={modePicker}
           music={musicPicker}
-          settings={<SettingsCard wide stacked bare tabular prefs={prefs} onChange={onSettingsChange} selection={selection} room={false} lobbyEdit={false} />}
+          settings={<SettingsCard wide stacked bare prefs={prefs} onChange={onSettingsChange} selection={selection} room={false} lobbyEdit={false} />}
           play={playButton}
         />
       </div>
@@ -185,10 +173,10 @@ export default function SoloHome({
         <div className="flex min-h-[2.25rem] items-center gap-2">
           <StepBadge step={3} />
           <h2 className="min-w-0 flex-1 font-display text-base font-bold leading-tight text-white text-outline">
-            {settingsChoice ? `${t('stepSettings')}: ${settingsChoice}` : t('stepSettings')}
+            {t('stepSettings')}
           </h2>
         </div>
-        <SettingsCard wide={false} bare tabular className="bento-mobile-settings" prefs={prefs} onChange={onSettingsChange} selection={selection} room={false} lobbyEdit={false} />
+        <SettingsCard wide={false} bare stacked className="bento-mobile-settings" prefs={prefs} onChange={onSettingsChange} selection={selection} room={false} lobbyEdit={false} />
       </section>
       <div className="bento-action-deck fixed inset-x-0 bottom-0 z-40 px-3 pt-3 pb-[max(.5rem,env(safe-area-inset-bottom))] lg:static lg:w-56 lg:shrink-0 lg:bg-transparent lg:p-0 lg:shadow-none">{playButton}</div>
     </div>

@@ -19,6 +19,7 @@ export interface OnlineMatchSummaryMeta {
   playlist: OnlineQueueType;
   isRanked: boolean;
   selfActorKey: string;
+  hostActorKey?: string;
   players: OnlineMatchPlayer[];
   matchesPlayedAfter: number;
 }

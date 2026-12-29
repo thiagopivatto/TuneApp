@@ -442,42 +442,15 @@ html.reduce-motion .caret {
 .bento-home .bento-settings-panel h2 {
   color: #fff !important;
 }
-.bento-home .bento-category-grid button {
-  min-height: 2.6rem;
-}
+.bento-home .bento-category-grid button { min-height: 3.25rem; height: 100%; }
 .bento-home .bento-music-content input {
-  min-height: 2.5rem !important;
-  height: 2.5rem;
-  border-radius: 0.75rem !important;
-  padding-inline: 0.9rem !important;
-  font-size: 0.9rem !important;
   border-width: 1px !important;
 }
 @media (min-width: 1024px) {
-  .bento-home [data-testid="wide-layout"] {
-    flex: 0 1 auto !important;
-  }
-  .bento-settings-panel {
-    display: grid !important;
-    grid-template-columns: auto minmax(0, 1fr) 11rem;
-    align-items: center;
-    column-gap: 1.25rem;
-    row-gap: 0.5rem;
-  }
-  .bento-settings-panel > header {
-    grid-column: 1;
-    grid-row: 1;
-    align-self: center;
-  }
-  .bento-settings-content {
-    grid-column: 2;
-    grid-row: 1;
-  }
-  .bento-settings-panel > .bento-play-slot {
-    grid-column: 3;
-    grid-row: 1;
-    width: 11rem;
-  }
+  .bento-home [data-testid="wide-layout"] { flex: 1 1 auto !important; min-height: 0; }
+  .bento-settings-panel { display: flex !important; flex-direction: column; }
+  .bento-settings-content { min-height: 0; }
+  .bento-settings-panel > .bento-play-slot { width: 100%; }
 }
 .bento-home .bento-play-slot .play-btn {
   min-height: 3.5rem;
@@ -526,3 +499,18 @@ html.reduce-motion .caret {
 }
 
 .bento-random-source { display: none; }
+
+/* Professional polish pass: shared motion, focus and responsive safeguards. */
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+button { transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease, opacity 140ms ease, box-shadow 140ms ease; }
+button:not(:disabled):active { transform: translateY(1px) scale(0.99); }
+:focus-visible { outline: 3px solid rgb(var(--k-yellow)); outline-offset: 2px; }
+.bento-panel, .bento-card, .bento-hud, .bento-topbar { transition: border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease; }
+.bento-setting-row { animation: step-in 260ms ease-out both; }
+.bento-setting-row:nth-child(2) { animation-delay: 35ms; }
+.bento-setting-row:nth-child(3) { animation-delay: 70ms; }
+.bento-setting-row:nth-child(4) { animation-delay: 105ms; }
+.results-scroll-x { scrollbar-gutter: stable; overscroll-behavior-x: contain; }
+@media (max-width: 1023px) {
+  .bento-home [data-testid="wide-layout"] { grid-template-columns: minmax(0,1fr) !important; }
+}

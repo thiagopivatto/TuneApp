@@ -9,21 +9,21 @@ describe('Mark', () => {
     expect(container.querySelector('rect')).toHaveAttribute('fill', '#ffe14a');
   });
 
-  it('no tamanho pequeno esconde o nome', () => {
+  it('no tamanho pequeno mantem a mesma logo com nome', () => {
     const { container } = render(<Mark size="sm" />);
     expect(container.querySelector('svg')).toHaveClass('h-7', 'w-7');
-    expect(container).not.toHaveTextContent('GTT');
+    expect(container).toHaveTextContent('GTT');
   });
 
-  it('a variante clara inverte as cores', () => {
+  it('a variante clara mantem o mesmo icone e so adapta o nome', () => {
     const { container } = render(<Mark light />);
-    expect(container.querySelector('rect')).toHaveAttribute('fill', '#1a1033');
+    expect(container.querySelector('rect')).toHaveAttribute('fill', '#ffe14a');
     expect(container.querySelector('span.font-display')).toHaveClass('text-white');
   });
 
   it('tamanho pequeno e claro combina as duas variantes', () => {
     const { container } = render(<Mark size="sm" light />);
     expect(container.querySelector('svg')).toHaveClass('h-7');
-    expect(container).not.toHaveTextContent('GTT');
+    expect(container).toHaveTextContent('GTT');
   });
 });

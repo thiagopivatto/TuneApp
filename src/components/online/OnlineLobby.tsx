@@ -25,6 +25,7 @@ import { useLanguage } from '../../context/LanguageContext';
 import UserStanding from '../game/UserStanding';
 import { Avatar, Button, Card, Chip } from '../ui';
 import MatchChatDrawer from './MatchChatDrawer';
+import useIsDesktop from '../../hooks/useIsDesktop';
 import type { TranslationKey } from '../../i18n/translations';
 
 interface Props {
@@ -66,6 +67,7 @@ export default function OnlineLobby({
 }: Props) {
   const { t } = useLanguage();
   const auth = useAuth();
+  const isDesktop = useIsDesktop();
 
   const [matchId, setMatchId] = useState<string | null>(initialMatchId);
   const [match, setMatch] = useState<OnlineMatch | null>(null);
@@ -224,6 +226,10 @@ export default function OnlineLobby({
   useEffect(() => {
     if (match?.code) {
       auth.setPresenceActivity('playing', match.playlist === 'private' ? match.code : undefined);
+      const code = match.code.trim().toUpperCase();
+      if (/^[A-Z0-9]{4,8}$/.test(code) && window.location.pathname !== `/${code}`) {
+        window.history.replaceState({}, '', `/${code}`);
+      }
     }
   }, [match?.code, match?.playlist, auth]);
 
@@ -452,7 +458,7 @@ export default function OnlineLobby({
 
   if (picking && editPrefs) {
     return (
-      <div className="flex h-full min-h-0 flex-col gap-2 px-3 py-3">
+      <div className="bento-screen mx-auto flex h-full min-h-0 w-full max-w-[90rem] flex-col gap-2 px-3 py-3">
         <div className="bento-hud flex shrink-0 items-center justify-between gap-2 p-1.5 sm:p-2">
           <Button variant="ghost" size="sm" onClick={() => setPicking(false)}>
             ← {t('back')}
@@ -488,20 +494,20 @@ export default function OnlineLobby({
     );
   }
   const isDoubles = match.playlist === 'doubles_2v2';
-  const shareUrl = `${window.location.origin}?room=${match.code}`;
+  const shareUrl = `${window.location.origin}/${match.code}`;
   const candidates =
     match.themeCandidates.length > 0
       ? match.themeCandidates
       : [{ id: '0', type: 'chart' as const, name: t('topHits'), emoji: '🔝' }];
 
   const renderPlayer = (p: OnlineMatchPlayer) => {
-    const teamTone = isDoubles ? (p.team === 0 ? 'bg-candy-blue/25' : 'bg-candy-orange/25') : 'bg-white';
+    const teamTone = isDoubles ? (p.team === 0 ? 'bg-candy-blue/25' : 'bg-candy-orange/25') : 'bg-white/10';
     const ready = readyOf(p);
     const mine = p.actorKey === auth.actorKey;
     return (
       <li
         key={p.actorKey}
-        className={`flex items-center gap-2 rounded-2xl border-[3px] border-ink p-1.5 sm:p-2 ${teamTone}`}
+        className={`bento-interactive flex items-center gap-2.5 rounded-2xl border border-white/15 p-2 text-white sm:p-2.5 ${teamTone}`}
       >
         <Avatar value={p.avatarUrl} size="md" />
         <div className="min-w-0 flex-1 leading-tight">
@@ -538,11 +544,11 @@ export default function OnlineLobby({
             aria-label={t('lobbyToggleReady')}
             onClick={() => void handleReady()}
             className={`flex h-9 shrink-0 items-center gap-1.5 rounded-full border-[3px] border-ink px-2.5 text-xs font-bold ${
-              ready ? 'bg-candy-green text-ink' : 'bg-white text-ink'
+              ready ? 'bg-candy-green text-ink shadow-pop-sm' : 'bg-white/10 text-white opacity-80'
             }`}
           >
             <span aria-hidden="true">{ready ? '✓' : '○'}</span>
-            {ready ? t('lobbyReady') : t('lobbyWaiting')}
+            {t('lobbyImReady')}
           </button>
         ) : (
           <Chip tone={ready ? 'green' : 'white'} className="shrink-0">
@@ -554,17 +560,17 @@ export default function OnlineLobby({
   };
 
   return (
-    <div className="bento-screen mx-auto flex h-full min-h-0 w-full max-w-4xl flex-col gap-2 px-3 py-2 sm:gap-3 sm:py-3">
+    <div className="bento-screen mx-auto flex h-full min-h-0 w-full max-w-[90rem] flex-col gap-2 px-3 py-2 sm:gap-3 sm:py-3">
       {/* Topo: sair + fila + contagem */}
       <div className="bento-topbar flex shrink-0 items-center justify-between gap-2 p-1.5 sm:p-2">
         <div className="flex min-w-0 items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={() => void handleCancel()} className="min-h-[40px] shrink-0">
+            ← {t('leaveLobbyBtn')}
+          </Button>
           <Mark size="sm" light />
           <QuickMuteButton />
           <NetworkPill status={networkStatus} />
         </div>
-        <Button variant="ghost" size="sm" onClick={() => void handleCancel()} className="min-h-[40px]">
-          ← {t('leaveLobbyBtn')}
-        </Button>
         <div className="flex min-w-0 items-center justify-end gap-1.5">
           <Chip tone="blue" className="truncate">
             {t(`playlist_${match.playlist}` as TranslationKey)}
@@ -578,17 +584,17 @@ export default function OnlineLobby({
       </div>
 
       {/* Codigo da sala em destaque + acoes pequenas na mesma linha */}
-      <Card tone="white" className="flex shrink-0 flex-col items-center gap-1.5 text-center !p-2.5">
+      <Card tone="white" className="bento-panel flex shrink-0 flex-col items-center gap-2 text-center !p-3 !text-white">
         <div className="flex items-baseline gap-2">
           <span className="text-[10px] font-extrabold uppercase tracking-widest opacity-60">{t('roomCodeShort')}</span>
           <div
             aria-label={`${t('roomCodeShort')}: ${match.code}`}
-            className="select-all font-display text-3xl font-bold leading-none tracking-[0.18em] text-grape-600 sm:text-5xl"
+            className="select-all font-display text-3xl font-bold leading-none tracking-[0.18em] text-candy-yellow sm:text-5xl"
           >
             {match.code}
           </div>
         </div>
-        <div className="grid w-full grid-cols-3 gap-1.5">
+        <div className="grid w-full max-w-2xl grid-cols-3 items-stretch gap-2">
           <Button variant="blue" size="sm" onClick={() => copy('code', match.code)} className="min-h-[40px] !px-2 text-xs">
             {copied === 'code' ? `✓ ${t('lobbyCopied')}` : t('lobbyCopyCode')}
           </Button>
@@ -625,8 +631,8 @@ export default function OnlineLobby({
       )}
 
       {/* Corpo: jogadores + votacao/fonte (cada painel rola por dentro quando faltar altura) */}
-      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-2 sm:gap-3 lg:grid-cols-2 lg:grid-rows-1">
-        <Card tone="paper" className="flex min-h-0 flex-col gap-1.5 !p-2.5">
+      <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)_auto] gap-2 sm:gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(17rem,0.72fr)] lg:grid-rows-1">
+        <Card tone="paper" className="bento-panel flex min-h-0 flex-col gap-2 !p-3 !text-white">
           <div className="bento-hud flex shrink-0 items-center justify-between gap-2 p-1.5 sm:p-2">
             <h3 className="font-display text-base font-bold sm:text-lg">
               {t('playersInRoom')} ({players.length}/{match.maxPlayers})
@@ -652,7 +658,7 @@ export default function OnlineLobby({
           </div>
         </Card>
 
-        <Card tone="paper" className="flex min-h-0 flex-col gap-1.5 !p-2.5 lg:min-h-0">
+        <Card tone="paper" className="bento-panel flex min-h-0 flex-col gap-2 !p-3 !text-white lg:min-h-0">
           <div className="shrink-0">
             <h3 className="font-display text-base font-bold sm:text-lg">
               {isRoom ? t('selectedSource') : t('themeVoteTitle')}
@@ -736,9 +742,14 @@ export default function OnlineLobby({
             )}
           </div>
         </Card>
+        {isDesktop && (
+          <aside className="bento-panel flex min-h-0 flex-col !p-3" aria-label={t('chatToggle')}>
+            <MatchChatDrawer docked lines={chat} draft={draft} onDraft={setDraft} onSend={() => void pushChat(draft)} />
+          </aside>
+        )}
       </div>
 
-      {/* Rodape: erro + uma unica linha de acoes (chat compacto + iniciar) */}
+      {/* Rodape: erro + uma unica linha de acoes (chat compacto no celular + iniciar) */}
       <div className="relative flex shrink-0 flex-col gap-1.5">
         {error && (
           <div role="alert" className="rounded-2xl border-[3px] border-ink bg-candy-red px-3 py-1.5 text-sm font-bold text-white">
@@ -747,7 +758,7 @@ export default function OnlineLobby({
         )}
 
         <div className="flex items-center gap-2">
-          <MatchChatDrawer compact lines={chat} draft={draft} onDraft={setDraft} onSend={() => void pushChat(draft)} />
+          {!isDesktop && <MatchChatDrawer compact lines={chat} draft={draft} onDraft={setDraft} onSend={() => void pushChat(draft)} />}
 
           {match.status === 'lobby' &&
             (isHost ? (
