@@ -415,14 +415,14 @@ describe('OnlineLobby - codigo da sala, link e convite', () => {
     expect(screen.getByText('Copy code')).toBeInTheDocument();
   });
 
-  it('copia o link ?room= e mostra o feedback so no botao do link', async () => {
+  it('copia o link /CODIGO e mostra o feedback so no botao do link', async () => {
     setBundle(makeMatch());
     renderLobby();
     await flush();
     const writeText = stubClipboard();
 
     fireEvent.click(screen.getByText('🔗 Share'));
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}?room=ABC123`);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/ABC123`);
     expect(screen.getByText('✓ Copied!')).toBeInTheDocument();
     expect(screen.getByText('Copy code')).toBeInTheDocument();
 
@@ -526,7 +526,7 @@ describe('OnlineLobby - lista de jogadores', () => {
     setBundle(makeMatch({ playlist: 'arena_ffa', isRanked: true }), [makePlayer({ displayName: 'Solo' })]);
     renderLobby();
     await flush();
-    expect(screen.getByText('Solo').closest('li')).toHaveClass('bg-white');
+    expect(screen.getByText('Solo').closest('li')).toHaveClass('bg-white/10');
     expect(screen.queryByText('Blue Team')).not.toBeInTheDocument();
   });
 
@@ -545,7 +545,7 @@ describe('OnlineLobby - lista de jogadores', () => {
     expect(ana).toHaveTextContent('✓ Ready');
     expect(within(me).queryByRole('img', { name: 'Host' })).not.toBeInTheDocument();
     expect(me).toHaveTextContent('You');
-    expect(me).toHaveTextContent('Waiting');
+    expect(me).toHaveTextContent("I'm ready");
   });
 });
 
@@ -1047,7 +1047,7 @@ describe('OnlineLobby - pronto, ranqueada, aviso de saida e compartilhar', () =>
 
     fireEvent.click(screen.getByText('🔗 Share'));
     await flush();
-    expect(share).toHaveBeenCalledWith({ title: expect.any(String), url: `${window.location.origin}?room=ABC123` });
+    expect(share).toHaveBeenCalledWith({ title: expect.any(String), url: `${window.location.origin}/ABC123` });
     expect(writeText).not.toHaveBeenCalled();
 
     share.mockRejectedValueOnce(new DOMException('cancel', 'AbortError'));
@@ -1058,7 +1058,7 @@ describe('OnlineLobby - pronto, ranqueada, aviso de saida e compartilhar', () =>
     share.mockRejectedValueOnce(new Error('falhou'));
     fireEvent.click(screen.getByText('🔗 Share'));
     await flush();
-    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}?room=ABC123`);
+    expect(writeText).toHaveBeenCalledWith(`${window.location.origin}/ABC123`);
     Reflect.deleteProperty(navigator, 'share');
   });
 

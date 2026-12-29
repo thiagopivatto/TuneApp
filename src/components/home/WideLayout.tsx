@@ -81,7 +81,6 @@ interface Props {
   settingsTitle: string;
   modeChoice?: string;
   musicChoice?: string;
-  settingsChoice?: string;
   modeOpen?: boolean;
   onToggleMode?: () => void;
   modeToggleLabel?: string;
@@ -103,7 +102,6 @@ export default function WideLayout({
   settingsTitle,
   modeChoice,
   musicChoice,
-  settingsChoice,
   modeOpen = true,
   onToggleMode,
   modeToggleLabel,
@@ -116,7 +114,7 @@ export default function WideLayout({
   return (
     <div
       data-testid="wide-layout"
-      className="grid min-h-0 flex-1 grid-cols-[minmax(19rem,1fr)_minmax(0,1.65fr)] grid-rows-[minmax(0,1fr)_auto] gap-3"
+      className="grid min-h-0 flex-1 grid-cols-[minmax(16rem,0.82fr)_minmax(0,1.45fr)_minmax(18rem,0.9fr)] grid-rows-[minmax(0,1fr)] gap-3"
     >
       <Block
         step={1}
@@ -144,9 +142,9 @@ export default function WideLayout({
         <div className="bento-music-content min-h-0 flex-1 overflow-y-auto pr-1">{music}</div>
       </Block>
 
-      <Block step={3} title={settingsTitle} choice={settingsChoice} tone="paper" className="bento-settings-panel col-span-2 flex-row items-center gap-4">
-        <div className="bento-settings-content min-w-0 flex-1">{settings}</div>
-        <div className="bento-play-slot w-44 shrink-0">{play}</div>
+      <Block step={3} title={settingsTitle} tone="paper" className="bento-settings-panel">
+        <div className="bento-settings-content flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto pr-0.5">{settings}</div>
+        <div className="bento-play-slot mt-auto w-full shrink-0 pt-2">{play}</div>
       </Block>
     </div>
   );

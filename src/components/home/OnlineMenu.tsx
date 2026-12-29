@@ -122,7 +122,7 @@ export default function OnlineMenu({
                 setTab(id);
               }}
               className={`min-h-11 rounded-2xl border-[3px] border-ink px-1 text-sm font-bold ${
-                tab === id ? 'bg-candy-yellow text-ink' : 'bg-white/80 text-ink'
+                tab === id ? 'bg-candy-yellow text-ink' : 'bg-white/10 text-white'
               }`}
             >
               {t(id === 'casual' ? 'onlineTabCasual' : id === 'ranked' ? 'onlineTabRanked' : 'onlineTabFriends')}
@@ -156,7 +156,7 @@ export default function OnlineMenu({
                     <button
                       type="button"
                       onClick={() => onJoinOpenRoom(room.code)}
-                      className="flex w-full items-center gap-2 rounded-2xl border-[3px] border-ink bg-white px-3 py-2 text-left text-ink"
+                      className="bento-interactive flex w-full items-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-3 py-2.5 text-left text-white"
                     >
                       <span className="min-w-0 flex-1">
                         <span className="block truncate font-display text-base font-bold">{room.hostName}</span>
@@ -212,7 +212,7 @@ export default function OnlineMenu({
                       onPrefsChange({ rankedPlaylist: id });
                     }}
                     className={`min-h-9 rounded-xl border-[3px] border-ink px-1 text-xs font-bold leading-tight ${
-                      rankedPlaylist === id ? 'bg-candy-yellow text-ink' : 'bg-white/80 text-ink'
+                      rankedPlaylist === id ? 'bg-candy-yellow text-ink' : 'bg-white/10 text-white'
                     }`}
                   >
                     {t(`playlist_${id}` as TranslationKey)}
@@ -232,7 +232,7 @@ export default function OnlineMenu({
           {onJoinFriendRoom && (
             <FriendsPanel onBack={() => setTab('casual')} onJoinRoom={onJoinFriendRoom} />
           )}
-          <Card tone="white" className="flex flex-col gap-2 !p-3">
+          <Card tone="white" className="bento-panel flex flex-col gap-2 !p-3 !text-white">
             <p className="text-sm font-semibold leading-snug">{t('guestOnlineOk')}</p>
             <p className="text-sm font-bold" data-testid="room-summary">
               {roomSummary}

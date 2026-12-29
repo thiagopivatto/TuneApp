@@ -74,7 +74,7 @@ export default function SettingsCard({
   const isOpen = collapsible ? open : true;
 
   const chrome = bare
-    ? 'gap-2'
+    ? 'h-full min-h-0 gap-2'
     : `rounded-3xl border-[3px] border-ink bg-white shadow-pop-sm ${
         wide ? 'max-h-[50vh] justify-center gap-2 overflow-y-auto p-3' : 'gap-1.5 p-2.5'
       }`;
@@ -204,7 +204,7 @@ export default function SettingsCard({
                     aria-label={t('powerUpsTitle')}
                     title={t('powerUpsTitle')}
                     onClick={() => setPowerUpsInfoOpen(true)}
-                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-white text-sm font-bold text-ink hover:bg-candy-yellow"
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/35 bg-white/10 text-[10px] font-black text-white hover:bg-candy-yellow hover:text-ink"
                   >
                     <span aria-hidden="true">i</span>
                   </button>
@@ -289,7 +289,7 @@ export default function SettingsCard({
                       aria-label={t('powerUpsTitle')}
                       title={t('powerUpsTitle')}
                       onClick={() => setPowerUpsInfoOpen(true)}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-white text-sm font-bold text-ink hover:bg-candy-yellow"
+                      className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/35 bg-white/10 text-[10px] font-black text-white hover:bg-candy-yellow hover:text-ink"
                     >
                       <span aria-hidden="true">i</span>
                     </button>
@@ -336,7 +336,7 @@ export default function SettingsCard({
       {isOpen && tabular && tabularContent}
       {isOpen && !tabular && (
         <>
-          <div className={`grid gap-1.5 sm:gap-2 ${wide && !stacked ? 'lg:grid-cols-4 lg:gap-x-3' : ''} ${stacked ? 'gap-y-2.5 sm:gap-y-2.5' : ''}`}>
+          <div className={`grid min-h-0 flex-1 gap-2 ${wide && !stacked ? 'lg:grid-cols-4 lg:gap-x-3' : ''} ${stacked ? 'auto-rows-fr' : ''}`}>
             <PillRow
               label={t('difficulty')}
               value={selection && !selection.difficulty ? null : prefs.difficulty}
@@ -383,19 +383,17 @@ export default function SettingsCard({
             />
             {/* Power-ups só no solo: a sala online não tem barra deles. */}
             {!room && (
-              <div className="flex items-center gap-2">
-                <div className="min-w-0 flex-1">
-                  <ToggleRow
-                    label={t('powerUps')}
-                    checked={prefs.powerUps}
-                    onChange={(powerUps) => onChange({ powerUps })}
-                    stacked={stacked}
-                  />
-                </div>
-                <button type="button" aria-haspopup="dialog" aria-label={t('powerUpsTitle')} title={t('powerUpsTitle')} onClick={() => setPowerUpsInfoOpen(true)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border-2 border-ink bg-white text-sm font-bold text-ink hover:bg-candy-yellow">
-                  <span aria-hidden="true">i</span>
-                </button>
-              </div>
+              <ToggleRow
+                label={t('powerUps')}
+                checked={prefs.powerUps}
+                onChange={(powerUps) => onChange({ powerUps })}
+                stacked={stacked}
+                info={(
+                  <button type="button" aria-haspopup="dialog" aria-label={t('powerUpsTitle')} title={t('powerUpsTitle')} onClick={() => setPowerUpsInfoOpen(true)} className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border border-white/35 bg-white/10 text-[10px] font-black text-white transition hover:bg-candy-yellow hover:text-ink">
+                    <span aria-hidden="true">i</span>
+                  </button>
+                )}
+              />
             )}
           </div>
           <p className={`text-xs font-semibold leading-snug opacity-70 ${stacked ? 'hidden xl:block' : ''}`}>

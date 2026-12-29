@@ -15,6 +15,8 @@ interface Props {
   onSend: () => void;
   /** Só um botão redondo com o ícone; o painel abre por cima, sem empurrar o resto da tela. */
   compact?: boolean;
+  /** Desktop: painel sempre visível, sem botão de abrir/fechar. */
+  docked?: boolean;
 }
 
 /**
@@ -22,7 +24,7 @@ interface Props {
  * ações (o contêiner posicionado mais próximo), sem tomar altura fixa da tela. Só tem campo de texto:
  * sem frases prontas e sem reações.
  */
-export default function MatchChatDrawer({ lines, draft, onDraft, onSend, compact = false }: Props) {
+export default function MatchChatDrawer({ lines, draft, onDraft, onSend, compact = false, docked = false }: Props) {
   const { t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [unread, setUnread] = useState(0);
@@ -49,17 +51,17 @@ export default function MatchChatDrawer({ lines, draft, onDraft, onSend, compact
       </span>
     ) : null;
 
-  const panel = open ? (
+  const panel = open || docked ? (
     <div
-      className={`flex flex-col gap-2 rounded-3xl border-[3px] border-ink bg-white p-2 text-ink shadow-pop-sm ${
-        compact ? 'absolute inset-x-0 bottom-full z-20 mb-2' : 'w-full'
+      className={`flex flex-col gap-2 rounded-3xl border border-white/15 bg-grape-900/55 p-2.5 text-white shadow-pop-sm backdrop-blur ${
+        docked ? 'h-full min-h-0 w-full' : compact ? 'absolute inset-x-0 bottom-full z-20 mb-2' : 'w-full'
       }`}
     >
-      <div className="flex max-h-40 flex-col gap-1 overflow-y-auto" aria-live="polite">
+      <div className={`flex flex-col gap-1 overflow-y-auto ${docked ? "min-h-0 flex-1" : "max-h-40"}`} aria-live="polite">
         {lines.length === 0 && <p className="text-xs font-semibold opacity-60">{t('lobbyChatEmpty')}</p>}
         {lines.map((msg) => (
           <p key={msg.id} className="break-words text-sm font-semibold leading-snug">
-            <b className="text-grape-700">{msg.sender}:</b> <span>{msg.text}</span>
+            <b className="text-candy-yellow">{msg.sender}:</b> <span>{msg.text}</span>
           </p>
         ))}
       </div>
@@ -70,7 +72,7 @@ export default function MatchChatDrawer({ lines, draft, onDraft, onSend, compact
           placeholder={t('lobbyChatPlaceholder')}
           aria-label={t('lobbyChatPlaceholder')}
           onChange={(event) => onDraft(event.target.value)}
-          className="h-10 min-w-0 flex-1 rounded-2xl border-[3px] border-ink bg-white px-3 text-sm font-semibold text-ink"
+          className="h-10 min-w-0 flex-1 rounded-2xl border border-white/15 bg-white/10 px-3 text-sm font-semibold text-white placeholder:text-white/45 focus:border-candy-yellow/70 focus:outline-none focus:ring-4 focus:ring-candy-yellow/20"
         />
         <Button type="submit" variant="blue" size="sm" disabled={!draft.trim()}>
           {t('lobbyChatSend')}
@@ -78,6 +80,17 @@ export default function MatchChatDrawer({ lines, draft, onDraft, onSend, compact
       </form>
     </div>
   ) : null;
+
+  if (docked) {
+    return (
+      <div className="flex h-full min-h-0 w-full flex-col gap-2" data-testid="match-chat-docked">
+        <h3 className="flex shrink-0 items-center gap-2 font-display text-base font-bold text-white">
+          <span aria-hidden="true">💬</span> {t('chatToggle')}
+        </h3>
+        {panel}
+      </div>
+    );
+  }
 
   if (compact) {
     return (

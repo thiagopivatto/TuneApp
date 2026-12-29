@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { GameSummary } from '../game/summary';
 import { Source } from '../types/game';
@@ -17,6 +17,8 @@ import { Avatar, Button, Card, Chip, StatTile } from './ui';
 import Mark from './brand/Mark';
 import type { TranslationKey } from '../i18n/translations';
 import { buildShareCard, renderShareImage, shareOrSaveImage } from '../game/shareImage';
+import { supabase } from '../lib/supabase';
+import type { RealtimeChannel } from '@supabase/supabase-js';
 
 interface Props {
   summary: GameSummary;
@@ -83,8 +85,12 @@ export default function GameOver({
   }, []);
 
   const [similar, setSimilar] = useState<Source[]>([]);
-  const [voting, setVoting] = useState(false);
-  const [picked, setPicked] = useState(0);
+  const [rematchVotes, setRematchVotes] = useState<Record<string, boolean>>({});
+  const [myRematchVote, setMyRematchVote] = useState(false);
+  const [startingRematch, setStartingRematch] = useState(false);
+  const [returningLobby, setReturningLobby] = useState(false);
+  const rematchChannelRef = useRef<RealtimeChannel | null>(null);
+  const isRematchHost = !onlineMeta?.hostActorKey || onlineMeta.hostActorKey === onlineMeta.selfActorKey;
   useEffect(() => {
     const counts = new Map<string, { id: string; n: number }>();
     for (const round of summary.history) {
@@ -105,6 +111,47 @@ export default function GameOver({
     // onPlaySource muda de identidade a cada render; a busca depende só da partida.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [summary]);
+
+  useEffect(() => {
+    if (!onlineMeta || !supabase) return;
+    const channel = supabase
+      .channel(`match-lobby:${onlineMeta.matchId}`)
+      .on('broadcast', { event: 'rematch_vote' }, ({ payload }) => {
+        const vote = payload as { actorKey?: string; wantsRematch?: boolean };
+        if (!vote.actorKey) return;
+        setRematchVotes((prev) => ({ ...prev, [vote.actorKey!]: Boolean(vote.wantsRematch) }));
+      })
+      .on('broadcast', { event: 'rematch_start' }, () => {
+        if (!isRematchHost) onPlayAgain();
+      })
+      .subscribe();
+    rematchChannelRef.current = channel;
+    return () => {
+      rematchChannelRef.current = null;
+      void supabase?.removeChannel(channel);
+    };
+    // onPlayAgain e recriado pelo pai; a assinatura depende da sala e do papel.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [onlineMeta?.matchId, isRematchHost]);
+
+  const toggleRematchVote = async () => {
+    if (!onlineMeta) return;
+    const next = !myRematchVote;
+    setMyRematchVote(next);
+    setRematchVotes((prev) => ({ ...prev, [onlineMeta.selfActorKey]: next }));
+    await rematchChannelRef.current?.send({
+      type: 'broadcast',
+      event: 'rematch_vote',
+      payload: { actorKey: onlineMeta.selfActorKey, wantsRematch: next },
+    });
+  };
+
+  const startRematch = async () => {
+    if (!onRematch || startingRematch) return;
+    setStartingRematch(true);
+    await rematchChannelRef.current?.send({ type: 'broadcast', event: 'rematch_start', payload: {} });
+    onRematch(summary.session.source);
+  };
 
   const winner = summary.winnerId !== null ? summary.players[summary.winnerId] : null;
   const newAchievements = record.newAchievements
@@ -155,7 +202,7 @@ export default function GameOver({
     <div className="bento-screen h-full overflow-hidden">
       <Confetti burstKey={confettiKey} amount={multi ? 160 : 130} />
 
-      <div className="mx-auto flex h-full max-w-6xl flex-col gap-2 overflow-hidden px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:gap-2.5 sm:px-5 sm:py-3">
+      <div className="mx-auto flex h-full w-full max-w-7xl flex-col gap-2 overflow-hidden px-3 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:gap-2.5 sm:px-5 sm:py-3">
         <motion.div
           initial={reduceMotion ? false : { opacity: 0, y: 14 }}
           animate={{ opacity: 1, y: 0 }}
@@ -175,65 +222,71 @@ export default function GameOver({
 
         {/* Painel principal: no celular tudo empilhado; no desktop duas colunas com lista completa e sem cortes. */}
         <div className="flex min-h-0 flex-1 flex-col gap-2 max-lg:scroll-y lg:flex-row lg:overflow-hidden">
-          <div className="flex shrink-0 flex-col gap-2 lg:w-5/12 lg:min-h-0 lg:overflow-y-auto lg:pr-1">
+          <div className="flex min-w-0 shrink-0 flex-col gap-2 lg:w-[42%] lg:min-h-0 lg:overflow-y-auto lg:pr-1">
             {onlineMeta ? (
               <>
                 {onlineMeta.isRanked && onlineSelf && (
                   <RankProgressBanner player={onlineSelf} matchesPlayedAfter={onlineMeta.matchesPlayedAfter} />
                 )}
 
-                <ul className="grid grid-cols-2 gap-1.5 sm:gap-2">
-                  {onlineMeta.players.slice(0, 6).map((p) => {
-                    const isChamp = p.placement === 1;
-                    const isMe = p.actorKey === onlineMeta.selfActorKey;
-                    const tone =
-                      onlineMeta.playlist === 'doubles_2v2' ? (p.team === 0 ? 'blue' : 'pink') : isMe ? 'yellow' : 'white';
-                    return (
-                      <li key={p.actorKey}>
-                        <Card tone={tone} className="flex items-center gap-1.5 !p-1.5 min-h-[3rem] shadow-pop-sm sm:gap-2 sm:!p-2">
-                          <span className="w-7 shrink-0 text-center font-display text-lg font-bold">
-                            #{p.placement ?? 1}
-                          </span>
-                          <Avatar value={p.avatarUrl} size="sm" />
-                          <div className="min-w-0 flex-1 leading-tight">
-                            <div className="flex items-center gap-1 min-w-0">
-                              {p.userId && onInspectProfile ? (
-                                <button
-                                  type="button"
-                                  onClick={() => onInspectProfile(p.userId!)}
-                                  className="min-w-0 truncate py-1.5 -my-1.5 text-left text-sm font-bold underline-offset-2 hover:underline"
-                                >
-                                  {p.displayName}
-                                </button>
-                              ) : (
-                                <span className="min-w-0 truncate text-sm font-bold">{p.displayName}</span>
-                              )}
-                              {isChamp && (
-                                <span role="img" aria-label={t('overWinner')} className="shrink-0">
-                                  👑
+                <div className="results-scroll-x bento-panel overflow-x-auto !p-2" data-testid="online-results-table">
+                  <table className="w-full border-separate border-spacing-1 text-white" style={{ minWidth: `${Math.max(22, onlineMeta.players.length * 8.5)}rem` }}>
+                    <thead>
+                      <tr>
+                        {onlineMeta.players.map((p) => {
+                          const isChamp = p.placement === 1;
+                          const isMe = p.actorKey === onlineMeta.selfActorKey;
+                          return (
+                            <th key={p.actorKey} scope="col" title={p.actorKey} className={`min-w-32 rounded-2xl border border-white/15 px-2 py-2 align-top ${onlineMeta.playlist === 'doubles_2v2' ? (p.team === 0 ? 'bg-candy-blue/35' : 'bg-candy-pink/35') : isMe ? 'bg-candy-yellow text-ink' : 'bg-white/10'}`}>
+                              <span className="flex flex-col items-center gap-1">
+                                <Avatar value={p.avatarUrl} size="sm" />
+                                {p.userId && onInspectProfile ? (
+                                  <button type="button" onClick={() => onInspectProfile(p.userId!)} className="max-w-28 truncate text-sm font-bold underline-offset-2 hover:underline">
+                                    {p.displayName}
+                                  </button>
+                                ) : (
+                                  <span className="max-w-28 truncate text-sm font-bold">{p.displayName}</span>
+                                )}
+                                <span className="flex items-center gap-1 text-xs font-bold opacity-80">
+                                  #{p.placement ?? 1}
+                                  {isChamp && <span role="img" aria-label={t('overWinner')}>👑</span>}
+                                  {isMe && <Chip tone="grape">{t('overYou')}</Chip>}
                                 </span>
-                              )}
-                              {isMe && <Chip tone="grape">{t('overYou')}</Chip>}
-                            </div>
-                            <div className="text-xs font-semibold opacity-70">
-                              {p.correct}/{summary.totalQuestions}
-                            </div>
-                            {p.fastestMs !== null && (
-                              <div className="text-xs font-semibold tabular-nums">{(p.fastestMs / 1000).toFixed(1)}s</div>
-                            )}
+                              </span>
+                            </th>
+                          );
+                        })}
+                      </tr>
+                    </thead>
+                    <tbody className="text-center">
+                      <tr>
+                        {onlineMeta.players.map((p) => (
+                          <td key={p.actorKey} className="rounded-xl bg-white/10 px-2 py-2 font-display text-2xl font-bold tabular-nums">{p.score}</td>
+                        ))}
+                      </tr>
+                      <tr>
+                        {onlineMeta.players.map((p) => (
+                          <td key={p.actorKey} className="rounded-xl bg-white/5 px-2 py-1.5 text-xs font-bold text-white/85">
+                            <span className="block">{p.correct}/{summary.totalQuestions}</span>
+                            {p.fastestMs !== null && <span className="block">{(p.fastestMs / 1000).toFixed(1)}s</span>}
                             {onlineMeta.players.length > 2 && p.placement !== null && p.placement <= 3 && (
-                              <div className="text-sm" aria-hidden="true">
-                                {['🥇', '🥈', '🥉'][p.placement - 1]}
-                              </div>
+                              <span className="block">{['🥇', '🥈', '🥉'][p.placement - 1]}</span>
                             )}
-                          </div>
-                          {onlineMeta.isRanked && <RankEmblem tier={p.tierAfter ?? p.tierBefore} size="xs" />}
-                          <span className="font-display text-xl font-bold tabular-nums">{p.score}</span>
-                        </Card>
-                      </li>
-                    );
-                  })}
-                </ul>
+                          </td>
+                        ))}
+                      </tr>
+                      {onlineMeta.isRanked && (
+                        <tr>
+                          {onlineMeta.players.map((p) => (
+                            <td key={p.actorKey} className="rounded-xl bg-white/5 px-2 py-1.5">
+                              <span className="inline-flex justify-center"><RankEmblem tier={p.tierAfter ?? p.tierBefore} size="xs" /></span>
+                            </td>
+                          ))}
+                        </tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </>
             ) : !multi ? (
               <>
@@ -331,13 +384,13 @@ export default function GameOver({
             <h2 className="shrink-0 border-b border-ink/15 bg-grape-100 px-3 py-1.5 font-display text-sm font-bold sm:text-base">
               {t('songsPlayed')}
             </h2>
-            <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-1 gap-1.5 overflow-y-auto p-2 scroll-y sm:grid-cols-2">
+            <ul className="grid min-h-0 flex-1 auto-rows-min grid-cols-1 gap-1.5 overflow-y-auto overflow-x-hidden p-2 scroll-y xl:grid-cols-2">
               {summary.history.map((round, index) => {
                 const track = round.question.track;
                 const info = summary.details[track.id];
                 const album = info?.albumTitle ?? track.album.title;
                 return (
-                  <li key={`${round.question.id}-${index}`} className="flex min-w-0 items-center gap-2 rounded-xl border border-ink/10 bg-grape-50 px-2 py-1.5">
+                  <li key={`${round.question.id}-${index}`} className="flex min-w-0 items-center gap-2 overflow-hidden rounded-xl border border-ink/10 bg-grape-50 px-2 py-1.5">
                     <img
                       src={track.album.cover}
                       alt=""
@@ -352,7 +405,7 @@ export default function GameOver({
                         {info?.year ? ` · ${info.year}` : ''}
                       </span>
                     </span>
-                    <span className="flex shrink-0 flex-wrap items-center justify-end gap-0.5 sm:gap-1">
+                    <span className="flex max-w-[45%] shrink flex-wrap items-center justify-end gap-0.5 sm:gap-1">
                       {round.answers.map((answer) => {
                         const player = summary.players[answer.playerId];
                         return (
@@ -415,37 +468,50 @@ export default function GameOver({
 
         <div className="bento-action-deck grid shrink-0 grid-cols-3 gap-1.5 p-1.5 sm:gap-2 sm:p-2">
           {onlineMeta && onRematch && (
-            <Button variant="pink" size="md" className="col-span-3" onClick={() => setVoting((open) => !open)}>
-              {t('rematch')}
-            </Button>
-          )}
-          {voting && onRematch && (
-            <div className="col-span-3 grid grid-cols-2 gap-1.5">
-              <p className="col-span-2 text-xs font-bold text-white">{t('rematchPick')}</p>
-              {[
-                { source: summary.session.source, label: t('rematchCurrent') },
-                { source: { id: 'room', type: 'chart' as const, name: t('rematchRoom'), emoji: '📀' }, label: t('rematchRoom') },
-                { source: { id: 'pop', type: 'genre' as const, name: 'Pop', emoji: '🎤' }, label: t('rematchGenre') },
-                { source: { id: '0', type: 'chart' as const, name: t('rematchTrending'), emoji: '🔥' }, label: t('rematchTrending') },
-              ].map((option, index) => (
-                <button
-                  key={option.label}
-                  type="button"
-                  aria-pressed={picked === index}
-                  onClick={() => {
-                    setPicked(index);
-                    onRematch(option.source);
-                  }}
-                  className={`rounded-2xl border-[3px] border-ink px-2 py-1.5 text-sm font-bold text-ink ${
-                    picked === index ? 'bg-candy-yellow' : 'bg-white'
-                  }`}
+            <div className="col-span-3 flex flex-col gap-2">
+              {isRematchHost ? (
+                <>
+                  <div className="rounded-2xl border border-white/15 bg-white/10 p-2.5 text-white">
+                    <p className="text-xs font-bold uppercase tracking-wide text-white/70">{t('rematchVotesTitle')}</p>
+                    <ul className="mt-1.5 flex flex-wrap gap-1.5">
+                      {onlineMeta.players
+                        .filter((player) => player.actorKey !== onlineMeta.selfActorKey)
+                        .map((player) => {
+                          const voted = Boolean(rematchVotes[player.actorKey]);
+                          return (
+                            <li key={player.actorKey} className={`rounded-full px-2.5 py-1 text-xs font-bold ${voted ? 'bg-candy-green text-ink' : 'bg-white/10 text-white/75'}`}>
+                              {voted ? '✓' : '…'} {player.displayName} · {voted ? t('rematchVoted') : t('rematchWaitingVote')}
+                            </li>
+                          );
+                        })}
+                    </ul>
+                  </div>
+                  <Button variant="pink" size="md" disabled={startingRematch} onClick={() => void startRematch()}>
+                    {startingRematch ? '...' : `${t('rematchStart')} · ${t('rematchCurrent')}`}
+                  </Button>
+                </>
+              ) : (
+                <Button
+                  variant={myRematchVote ? 'green' : 'pink'}
+                  size="md"
+                  aria-pressed={myRematchVote}
+                  onClick={() => void toggleRematchVote()}
                 >
-                  {option.label}
-                </button>
-              ))}
+                  {myRematchVote ? `✓ ${t('rematchVoted')}` : t('rematchVote')}
+                </Button>
+              )}
             </div>
           )}
-          <Button variant="primary" size="md" onClick={onPlayAgain} className="col-span-3 sm:min-h-[3.25rem] sm:text-lg">
+          <Button
+            variant="primary"
+            size="md"
+            disabled={returningLobby}
+            onClick={() => {
+              setReturningLobby(true);
+              onPlayAgain();
+            }}
+            className="col-span-3 sm:min-h-[3.25rem] sm:text-lg"
+          >
             {onlineMeta ? t('backToLobby') : t('playAgain')}
           </Button>
           <Button

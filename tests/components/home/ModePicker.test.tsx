@@ -82,7 +82,7 @@ describe('ModePicker', () => {
       GAME_MODES.map((mode) => MODE_NAMES[mode])
     );
     for (const button of buttons) {
-      expect(button).toHaveClass('min-h-[4.25rem]', 'flex-col', 'rounded-2xl', 'border-[3px]', 'p-1.5');
+      expect(button).toHaveClass('min-h-[4.75rem]', 'flex-col', 'rounded-2xl', 'border', 'px-2', 'py-2.5');
       expect(button).not.toHaveTextContent(pt.mode_classic_desc);
       expect(button).toHaveAttribute('title');
     }

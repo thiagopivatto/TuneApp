@@ -17,6 +17,7 @@ const m = vi.hoisted(() => ({
   buildTasteCandidates: vi.fn(),
   createRoom: vi.fn(),
   joinRoom: vi.fn(),
+  fetchMatchBundle: vi.fn(async () => ({ match: null, players: [], rounds: [] })),
   addHistoryEntry: vi.fn(),
   buildHistoryEntry: vi.fn(),
   saveHistoryEntryCloud: vi.fn(),
@@ -81,7 +82,7 @@ vi.mock('../src/services/music', () => ({
   buildQuestions: m.buildQuestions,
 }));
 vi.mock('../src/services/profile', () => ({ buildTasteCandidates: m.buildTasteCandidates }));
-vi.mock('../src/online/matchmaking', () => ({ createRoom: m.createRoom, joinRoom: m.joinRoom }));
+vi.mock('../src/online/matchmaking', () => ({ createRoom: m.createRoom, joinRoom: m.joinRoom, fetchMatchBundle: m.fetchMatchBundle }));
 vi.mock('../src/storage/progress', () => ({ addRecent: m.addRecent, recordGame: m.recordGame }));
 vi.mock('../src/audio/context', () => ({ unlockAudio: m.unlockAudio }));
 vi.mock('../src/audio/audioEngine', () => ({ audioEngine: { stopAll: m.stopAll, setVolume: m.setVolume } }));
@@ -370,14 +371,15 @@ describe('App: fim de partida e GameOver', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(T.notEnoughTracks);
   });
 
-  it('GameOver: partida marcada como online sem requisicao anterior cai no fluxo solo', async () => {
+  it('GameOver: partida online sem requisicao anterior nao cai no fluxo solo', async () => {
     setAuth();
     render(<App />);
     await startSoloGame();
     await finishSolo(makeSummary({ online: { matchId: 'm' } }));
     await call('GameOver', 'onPlayAgain');
-    expect(m.getTracksForSource).toHaveBeenCalledTimes(2);
+    expect(m.getTracksForSource).toHaveBeenCalledTimes(1);
     expect(m.createRoom).not.toHaveBeenCalled();
+    expectScreen('stub-GameOver');
   });
 
   it('GameOver: sem sessao nem partida online, jogar de novo nao faz nada', async () => {
@@ -605,14 +607,14 @@ describe('App: online (fila, sala, lobby)', () => {
     expect(m.joinRoom).not.toHaveBeenCalled();
   });
 
-  it('GameOver online apos entrar em sala: jogar de novo vira fila casual', async () => {
+  it('GameOver online apos entrar em sala: sem RPC nao vira fila casual', async () => {
     setAuth();
     render(<App />);
     await call('Home', 'onOnlineStart', JOIN_REQ);
     await call('OnlineLobby', 'onMatchPlaying', 'm1');
     await call('OnlineGame', 'onFinish', makeSummary({ online: { matchId: 'm1' } }));
     await call('GameOver', 'onPlayAgain');
-    expect(appProbe.props.OnlineLobby).toMatchObject({ mode: 'queue', queuePlaylist: 'casual', initialMatchId: null });
+    expectScreen('stub-GameOver');
     expect(m.joinRoom).toHaveBeenCalledTimes(1);
   });
 });
@@ -676,21 +678,21 @@ describe('App: voltar para o lobby (mesma sala)', () => {
     });
   });
 
-  it('se o servidor recusar, cai no fluxo antigo da fila em vez de ficar travado', async () => {
+  it('se o servidor recusar, permanece nos resultados e mostra erro', async () => {
     m.rpc.mockResolvedValue({ error: { message: 'NOT_IN_MATCH' } });
     m.client.current = { rpc: m.rpc };
     await finishOnline();
     await call('GameOver', 'onPlayAgain');
-    expect(appProbe.props.OnlineLobby).not.toMatchObject({ initialMatchId: 'room-1' });
+    expectScreen('stub-GameOver');
   });
 
-  it('se a revanche for recusada, recria o pedido online com a musica escolhida', async () => {
+  it('se a revanche for recusada, nao recria outra sala silenciosamente', async () => {
     m.rpc.mockResolvedValue({ error: { message: 'NOT_IN_MATCH' } });
     m.client.current = { rpc: m.rpc };
     await finishOnline();
     await call('GameOver', 'onRematch', SOURCE);
-    expect(appProbe.props.OnlineLobby).toMatchObject({ preferredSource: SOURCE });
-    expect(appProbe.props.OnlineLobby).not.toMatchObject({ initialMatchId: 'room-1' });
+    expectScreen('stub-GameOver');
+    expect(m.createRoom).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -740,7 +742,7 @@ describe('App: perfil aberto fora da Home', () => {
   });
 });
 
-describe('App: link compartilhado ?room=CODIGO', () => {
+describe('App: link compartilhado /CODIGO e legado ?room=CODIGO', () => {
   it('entra automaticamente na sala (codigo normalizado) e limpa a URL', async () => {
     setAuth({ region: 'EU' });
     window.history.replaceState({}, '', '/jogo?room=%20abcd%20&x=1');
@@ -750,6 +752,15 @@ describe('App: link compartilhado ?room=CODIGO', () => {
     expect(appProbe.props.OnlineLobby).toMatchObject({ mode: 'room', initialMatchId: 'match-joined', regions: ['EU'] });
     expect(window.location.search).toBe('');
     expect(window.location.pathname).toBe('/jogo');
+  });
+
+  it('entra automaticamente por /CODIGO e mantem a URL da sala', async () => {
+    setAuth({ region: 'EU' });
+    window.history.replaceState({}, '', '/abcd123');
+    render(<App />);
+    expect(await screen.findByTestId('stub-OnlineLobby')).toBeInTheDocument();
+    expect(m.joinRoom).toHaveBeenCalledWith(expect.objectContaining({ code: 'ABCD123' }));
+    expect(window.location.pathname).toBe('/abcd123');
   });
 
   it('espera o fim do carregamento da autenticacao antes de entrar', async () => {

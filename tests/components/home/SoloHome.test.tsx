@@ -170,7 +170,7 @@ describe('SoloHome', () => {
     expect(screen.getByTestId('solo-play')).toBeDisabled();
   });
 
-  it('na maratona o título dos ajustes mostra o relógio depois de escolhido', async () => {
+  it('na maratona a seleção fica ao lado do título do tempo, nao dos ajustes', async () => {
     const user = userEvent.setup();
     renderWithProviders(
       <SoloHome
@@ -185,6 +185,7 @@ describe('SoloHome', () => {
     );
     expect(screen.getByRole('heading', { level: 2, name: pt.stepSettings })).toBeInTheDocument();
     await user.click(screen.getByRole('radio', { name: '120s' }));
-    expect(screen.getByRole('heading', { level: 2, name: `${pt.stepSettings}: ${pt.marathonClock.replace('{n}', '120')}` })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 2, name: pt.stepSettings })).toBeInTheDocument();
+    expect(screen.getByText((_, el) => el?.textContent === `${pt.marathonTime}: 120s`)).toBeInTheDocument();
   });
 });

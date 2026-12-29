@@ -167,17 +167,22 @@ describe('OnlineGame - carregamento', () => {
   });
 });
 
-describe('OnlineGame - sem chat durante a partida', () => {
-  it.each(['loading', 'countdown', 'question', 'reveal'] as const)('fase %s: nao existe botao de chat nem reacoes', (phase) => {
+describe('OnlineGame - chat durante a partida', () => {
+  it.each(['countdown', 'question', 'reveal'] as const)('fase %s: celular mantem o botaozinho de chat, sem reacoes', (phase) => {
     renderGame({ phase, countdown: 3 });
-    expect(screen.queryByRole('button', { name: /chat/i })).not.toBeInTheDocument();
-    expect(screen.queryByTestId('match-chat')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /chat/i })).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: /reaction/i })).not.toBeInTheDocument();
   });
 
-  it('o codigo da partida nao cria canal de chat/reacoes', () => {
+  it('fase loading nao mostra chat', () => {
+    renderGame({ phase: 'loading', countdown: 3 });
+    expect(screen.queryByRole('button', { name: /chat/i })).not.toBeInTheDocument();
+  });
+
+  it('o codigo da partida usa o chat da sala, sem reacoes', () => {
     const source = readFileSync(path.resolve(__dirname, '../../../src/components/online/OnlineGame.tsx'), 'utf8');
-    expect(source).not.toMatch(/MatchChatDrawer|quick_chat|match-react/);
+    expect(source).toMatch(/OnlineMatchChat/);
+    expect(source).not.toMatch(/quick_chat|match-react/);
   });
 });
 

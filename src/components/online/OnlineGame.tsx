@@ -39,6 +39,8 @@ import Mark from '../brand/Mark';
 import QuickMuteButton from '../ui/QuickMuteButton';
 import NetworkPill from './NetworkPill';
 import OnlineScoreboard from './OnlineScoreboard';
+import OnlineMatchChat from './OnlineMatchChat';
+import useIsDesktop from '../../hooks/useIsDesktop';
 import type { TranslationKey } from '../../i18n/translations';
 
 interface Props {
@@ -52,6 +54,7 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
   const { volume, isMuted } = useVolume();
   const auth = useAuth();
   const reduceMotion = useReducedMotion();
+  const isDesktop = useIsDesktop();
   const shake = useAnimationControls();
 
   const [showQuit, setShowQuit] = useState(false);
@@ -246,8 +249,9 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
 
       <motion.div
         animate={shake}
-        className="relative z-10 mx-auto flex h-full w-full max-w-[72rem] flex-col gap-1 overflow-y-auto overflow-x-hidden px-3 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] sm:gap-2 sm:px-4 sm:py-2"
+        className="relative z-10 mx-auto grid h-full w-full max-w-[92rem] grid-cols-1 gap-2 overflow-hidden px-3 py-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] sm:px-4 sm:py-2 lg:grid-cols-[minmax(0,1fr)_19rem]"
       >
+        <div className="flex min-h-0 min-w-0 flex-col gap-1 overflow-y-auto overflow-x-hidden sm:gap-2">
         {/* Cabecalho enxuto */}
         <div className="bento-hud shrink-0 flex items-center justify-between gap-2 px-2 py-1.5">
           <div className="flex items-center gap-2 min-w-0">
@@ -356,7 +360,18 @@ export default function OnlineGame({ matchId, onFinish, onQuit }: Props) {
             />
           </div>
         </div>
+        </div>
+        {isDesktop && (
+          <aside className="bento-panel flex min-h-0 flex-col !p-3" aria-label={t('chatToggle')}>
+            <OnlineMatchChat matchId={matchId} docked />
+          </aside>
+        )}
       </motion.div>
+      {!isDesktop && (
+        <div className="absolute bottom-3 right-3 z-30">
+          <OnlineMatchChat matchId={matchId} />
+        </div>
+      )}
 
       {/* Contagem inicial */}
       <AnimatePresence>

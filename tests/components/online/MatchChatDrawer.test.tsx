@@ -65,6 +65,16 @@ describe('MatchChatDrawer', () => {
     expect(screen.getByText('1')).toBeInTheDocument();
   });
 
+  it('no modo docked fica sempre visivel, sem botao de abrir/fechar', () => {
+    renderWithProviders(
+      <MatchChatDrawer docked lines={[{ id: '1', sender: 'Ana', text: 'oi' }]} draft="" onDraft={vi.fn()} onSend={vi.fn()} />
+    );
+    expect(screen.getByText(en.chatToggle)).toBeInTheDocument();
+    expect(screen.getByText('oi')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: en.lobbyChatPlaceholder })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: en.chatClose })).toBeNull();
+  });
+
   it('no modo compacto o icone abre o painel flutuante', async () => {
     const { user } = setup(true);
     await user.click(screen.getByRole('button', { name: en.chatToggle }));

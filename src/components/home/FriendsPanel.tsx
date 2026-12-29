@@ -135,7 +135,7 @@ export default function FriendsPanel({ onBack, onJoinRoom }: Props) {
 
   if (auth.isGuest || !auth.user) {
     return (
-      <section className="flex flex-col gap-2 rounded-3xl border-[3px] border-ink bg-white p-3 text-ink">
+      <section className="bento-panel flex h-full min-h-0 flex-col gap-2 !p-3 text-white">
         <Button variant="light" size="sm" onClick={onBack}>
           {t('socialBack')}
         </Button>
@@ -148,7 +148,7 @@ export default function FriendsPanel({ onBack, onJoinRoom }: Props) {
   const inboxCount = requests.length + roomInvites.length;
 
   return (
-    <section className="flex flex-col gap-2 rounded-3xl border-[3px] border-ink bg-white p-3 text-ink">
+    <section className="bento-panel flex h-full min-h-0 flex-col gap-2 !p-3 text-white">
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-display text-xl font-bold">
           {t('socialTitle')} <span className="text-sm opacity-60">{accepted.length}</span>
@@ -173,7 +173,7 @@ export default function FriendsPanel({ onBack, onJoinRoom }: Props) {
           {requests.map((friend) => (
             <li
               key={friend.friendshipId}
-              className="flex items-center gap-2 rounded-2xl border-[3px] border-ink bg-grape-50 px-2 py-1"
+              className="bento-interactive flex items-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-2.5 py-2"
             >
               <span aria-hidden="true">👋</span>
               <span className="min-w-0 flex-1 truncate text-sm font-bold">{friend.profile.displayName}</span>
@@ -219,7 +219,7 @@ export default function FriendsPanel({ onBack, onJoinRoom }: Props) {
           onChange={(event) => setFriendQuery(event.target.value)}
           placeholder={t('socialFindFriend')}
           aria-label={t('socialFindFriend')}
-          className="h-10 rounded-2xl border-[3px] border-ink px-3 text-sm font-semibold"
+          className="h-11 rounded-2xl border border-white/15 bg-white/10 px-3 text-sm font-semibold text-white placeholder:text-white/50 focus:border-candy-yellow focus:outline-none"
         />
       )}
 
@@ -232,7 +232,7 @@ export default function FriendsPanel({ onBack, onJoinRoom }: Props) {
             const state: PresenceState = live?.status ?? 'offline';
             const label = state === 'playing' ? t('socialPlaying') : state === 'offline' ? t('socialOffline') : t('socialOnline');
             return (
-              <li key={friend.friendshipId} className="flex items-center gap-2 rounded-2xl border-[3px] border-ink px-2 py-1">
+              <li key={friend.friendshipId} className="bento-interactive flex items-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-2.5 py-2">
                 <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setOpenId(friend.profile.id)}>
                   <span className="block truncate font-bold">{friend.profile.displayName}</span>
                   <span className="block truncate text-xs font-semibold opacity-70">
@@ -273,7 +273,7 @@ export default function FriendsPanel({ onBack, onJoinRoom }: Props) {
             onChange={(event) => setAddQuery(event.target.value)}
             placeholder={t('friendsAddHint')}
             aria-label={t('friendsAddHint')}
-            className="h-11 rounded-2xl border-[3px] border-ink px-3 text-sm font-semibold"
+            className="h-11 rounded-2xl border border-white/15 bg-white/10 px-3 text-sm font-semibold text-white placeholder:text-white/50 focus:border-candy-yellow focus:outline-none"
           />
           {addQuery.trim().replace(/^@/, '').length < 2 ? (
             <p className="text-xs font-semibold opacity-70">{t('friendsAddShort')}</p>
@@ -284,7 +284,7 @@ export default function FriendsPanel({ onBack, onJoinRoom }: Props) {
               {hits.map((hit) => {
                 const sent = sentIds.includes(hit.id);
                 return (
-                  <li key={hit.id} className="flex items-center gap-2 rounded-2xl border-[3px] border-ink px-2 py-1">
+                  <li key={hit.id} className="bento-interactive flex items-center gap-2 rounded-2xl border border-white/15 bg-white/10 px-2.5 py-2">
                     <span className="text-xl" aria-hidden="true">
                       {hit.avatarUrl}
                     </span>
@@ -303,13 +303,13 @@ export default function FriendsPanel({ onBack, onJoinRoom }: Props) {
         </div>
       </Modal>
       {open && (
-        <div className="flex flex-col gap-2 rounded-2xl border-[3px] border-ink bg-grape-50 p-2">
+        <div className="flex flex-col gap-2 rounded-2xl border border-white/15 bg-white/10 p-3">
           <h3 className="font-display text-lg font-bold">
             {t('socialChat')} · {open.profile.displayName}
           </h3>
           <ul className="flex max-h-40 flex-col gap-1 overflow-y-auto">
             {messages.map((message) => (
-              <li key={message.id} className="rounded-xl bg-white px-2 py-1 text-sm">
+              <li key={message.id} className="rounded-xl bg-white/10 px-2.5 py-1.5 text-sm">
                 <p>{message.body}</p>
                 <div className="flex gap-1">
                   {CHAT_EMOJIS.map((emoji) => (
@@ -341,7 +341,7 @@ export default function FriendsPanel({ onBack, onJoinRoom }: Props) {
               value={draft}
               onChange={(event) => setDraft(event.target.value)}
               aria-label={t('socialMessage')}
-              className="h-10 min-w-0 flex-1 rounded-2xl border-[3px] border-ink px-3 text-sm"
+              className="h-11 min-w-0 flex-1 rounded-2xl border border-white/15 bg-white/10 px-3 text-sm text-white placeholder:text-white/50 focus:border-candy-yellow focus:outline-none"
             />
             <Button type="submit" size="sm" variant="primary">
               {t('socialSend')}
