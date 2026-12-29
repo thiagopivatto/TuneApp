@@ -284,13 +284,19 @@ export async function fetchMatchBundle(matchId: string): Promise<{
   };
 }
 
-export async function submitThemeVote(matchId: string, actorKey: string, choiceIndex: number): Promise<void> {
-  if (!supabase) return;
-  await supabase.rpc('vote_match_theme', {
+export async function submitThemeVote(
+  matchId: string,
+  actorKey: string,
+  choiceIndex: number,
+): Promise<Record<string, number> | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('vote_match_theme', {
     p_match_id: matchId,
     p_actor_key: actorKey,
     p_choice_index: choiceIndex,
   });
+  if (error || !data || typeof data !== 'object') return null;
+  return data as Record<string, number>;
 }
 
 export function pickWinningTheme(match: OnlineMatch): Source {

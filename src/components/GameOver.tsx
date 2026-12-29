@@ -18,6 +18,7 @@ import Mark from './brand/Mark';
 import type { TranslationKey } from '../i18n/translations';
 import { buildShareCard, renderShareImage, shareOrSaveImage } from '../game/shareImage';
 import { supabase } from '../lib/supabase';
+import { fetchMatchBundle, submitThemeVote } from '../online/matchmaking';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 
 interface Props {
@@ -114,6 +115,22 @@ export default function GameOver({
 
   useEffect(() => {
     if (!onlineMeta || !supabase) return;
+    void fetchMatchBundle(onlineMeta.matchId)
+      .then((bundle) => {
+        const votes = bundle.match?.themeVotes ?? {};
+        const persisted: Record<string, boolean> = {};
+        for (const [actorKey, choice] of Object.entries(votes)) {
+          if (choice === 100) persisted[actorKey] = true;
+          if (choice === 101) persisted[actorKey] = false;
+        }
+        if (Object.keys(persisted).length > 0) {
+          setRematchVotes((prev) => ({ ...persisted, ...prev }));
+          if (persisted[onlineMeta.selfActorKey] !== undefined) {
+            setMyRematchVote(Boolean(persisted[onlineMeta.selfActorKey]));
+          }
+        }
+      })
+      .catch(() => undefined);
     const channel = supabase
       .channel(`match-lobby:${onlineMeta.matchId}`)
       .on('broadcast', { event: 'rematch_vote' }, ({ payload }) => {
@@ -139,6 +156,9 @@ export default function GameOver({
     const next = !myRematchVote;
     setMyRematchVote(next);
     setRematchVotes((prev) => ({ ...prev, [onlineMeta.selfActorKey]: next }));
+    // Persistido (migration 010) para o admin ver mesmo se chegar depois;
+    // broadcast continua como aviso imediato e fallback sem a migration.
+    void submitThemeVote(onlineMeta.matchId, onlineMeta.selfActorKey, next ? 100 : 101);
     await rematchChannelRef.current?.send({
       type: 'broadcast',
       event: 'rematch_vote',

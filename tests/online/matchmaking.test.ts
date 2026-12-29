@@ -118,7 +118,7 @@ describe('matchmaking sem Supabase configurado', () => {
 
   it('leaveQueue, submitThemeVote e advanceOnlineMatchRound sao no-ops silenciosos', async () => {
     await expect(leaveQueue('a')).resolves.toBeUndefined();
-    await expect(submitThemeVote('m', 'a', 1)).resolves.toBeUndefined();
+    await expect(submitThemeVote('m', 'a', 1)).resolves.toBeNull();
     await expect(advanceOnlineMatchRound('m', 1)).resolves.toBeUndefined();
   });
 
